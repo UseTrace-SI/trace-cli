@@ -988,7 +988,7 @@ func runTUI(repoPath string) error {
 }
 
 func isInteractiveTTY() bool {
-	return isCharDevice(os.Stdin) && isCharDevice(os.Stdout)
+	return !accessible() && isCharDevice(os.Stdin) && isCharDevice(os.Stdout)
 }
 
 func isCharDevice(f *os.File) bool {
