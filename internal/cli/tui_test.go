@@ -70,4 +70,23 @@ func TestTUINavigationFilterAndTabs(t *testing.T) {
 	if !strings.Contains(m.View(), "+new") {
 		t.Fatalf("full diff view missing diff content:\n%s", m.View())
 	}
+
+	// Open Command Palette with ':' and filter for "doctor".
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m = next.(tuiModel)
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(":")})
+	m = next.(tuiModel)
+	if m.view != tuiModePalette {
+		t.Fatalf("expected palette view, got %d", m.view)
+	}
+	for _, r := range "doctor" {
+		next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m = next.(tuiModel)
+	}
+	if got := m.filteredPalette(); len(got) != 1 || got[0].cmd != "doctor" {
+		t.Fatalf("unexpected palette filter result: %+v", got)
+	}
+	if !strings.Contains(m.View(), "Command Palette") || !strings.Contains(m.View(), "doctor") {
+		t.Fatalf("palette view missing expected content:\n%s", m.View())
+	}
 }
