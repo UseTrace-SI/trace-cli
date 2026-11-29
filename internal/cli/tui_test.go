@@ -97,3 +97,30 @@ func TestAccessibleDisablesInteractiveTUI(t *testing.T) {
 		t.Fatal("expected ACCESSIBLE=1 to disable interactive TUI auto-launch")
 	}
 }
+
+func TestTUIUninitializedAndPaletteBounds(t *testing.T) {
+	m := tuiModel{root: "/tmp/uninit", width: 100, height: 28, uninitialized: true, tab: tuiTabStatus}
+	if cmd := m.Init(); cmd != nil {
+		t.Fatal("uninitialized TUI should not fail on Init")
+	}
+	if !strings.Contains(m.View(), "Repository:") {
+		t.Fatalf("uninitialized status view unexpected:\n%s", m.View())
+	}
+	// Open palette with Ctrl+P, type unmatched query, press Up/Down safely.
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
+	m = next.(tuiModel)
+	if m.view != tuiModePalette {
+		t.Fatalf("Ctrl+P did not open palette: view=%d", m.view)
+	}
+	for _, r := range "zzznomatch" {
+		next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m = next.(tuiModel)
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = next.(tuiModel)
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	m = next.(tuiModel)
+	if !strings.Contains(m.View(), "custom command: trace zzznomatch") {
+		t.Fatalf("palette custom-command hint missing:\n%s", m.View())
+	}
+}
