@@ -13,6 +13,7 @@ var patterns = []struct {
 	kind string
 	rx   *regexp.Regexp
 }{
+	{"private", regexp.MustCompile(`(?is)<private>.*?</private>`)},
 	{"private-key", regexp.MustCompile(`(?s)(-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----.*?-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|-----BEGIN PGP PRIVATE KEY BLOCK-----.*?-----END PGP PRIVATE KEY BLOCK-----)`)},
 	{"aws-key", token(`(?:AKIA|ASIA)[A-Z0-9]{16}\b`)},
 	{"github-token", token(`(?:ghp_|gho_|ghu_|ghs_|ghr_|github_pat_)[A-Za-z0-9_]{20,}\b`)},
@@ -62,6 +63,7 @@ func tokenAfterNonWord(body string) *regexp.Regexp {
 // Necessary literal fragments cheaply rule out patterns before invoking the
 // regexp engine on large transcripts. A fragment alone never causes redaction.
 var patternHints = map[string][]string{
+	"private":             {"</"},
 	"private-key":         {"PRIVATE KEY-----", "PGP PRIVATE KEY BLOCK-----"},
 	"aws-key":             {"AKIA", "ASIA"},
 	"github-token":        {"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"},
