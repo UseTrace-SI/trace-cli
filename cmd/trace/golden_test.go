@@ -300,6 +300,13 @@ func (s *sandbox) git(dir string, args ...string) {
 	}
 }
 
+const defaultGitExclude = "# git ls-files --others --exclude-from=.git/info/exclude\n" +
+	"# Lines that start with '#' are comments.\n" +
+	"# For a project mostly in C, the following would be a good set of\n" +
+	"# exclude patterns (uncomment them if you want to use them):\n" +
+	"# *.[oa]\n" +
+	"# *~\n"
+
 // repo creates a committed Git repository with one source file and a
 // subdirectory.
 func (s *sandbox) repo(name string) string {
@@ -309,6 +316,24 @@ func (s *sandbox) repo(name string) string {
 		s.t.Fatal(err)
 	}
 	s.git(root, "init", "-q")
+	// Normalize Git template directories and .git/info/exclude so golden
+	// snapshots are independent of the host's git templateDir and umask.
+	for _, rel := range []string{".git/hooks", ".git/info"} {
+		dir := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(dir, 0775); err != nil {
+			s.t.Fatal(err)
+		}
+		if err := os.Chmod(dir, 0775); err != nil {
+			s.t.Fatal(err)
+		}
+	}
+	excludePath := filepath.Join(root, ".git", "info", "exclude")
+	if err := os.WriteFile(excludePath, []byte(defaultGitExclude), 0664); err != nil {
+		s.t.Fatal(err)
+	}
+	if err := os.Chmod(excludePath, 0664); err != nil {
+		s.t.Fatal(err)
+	}
 	writeFile(s.t, filepath.Join(root, "a.go"), "package a\n")
 	writeFile(s.t, filepath.Join(root, "sub", "b.go"), "package sub\n")
 	s.git(root, "add", "-A")
