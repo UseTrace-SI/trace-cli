@@ -73,6 +73,12 @@ func logCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return json.NewEncoder(c.OutOrStdout()).Encode(out)
 		}
 		for _, r := range out {
+			if accessible() {
+				if _, err := fmt.Fprintf(c.OutOrStdout(), "Step %d at %s by %s, %d files changed. Prompt: %s\n", r.Step, time.UnixMilli(r.Time).Format(time.RFC3339), r.Agent, r.FilesChanged, r.Prompt); err != nil {
+					return err
+				}
+				continue
+			}
 			if _, err := fmt.Fprintf(c.OutOrStdout(), "%d\t%s\t%s\t%d files\t%s\n", r.Step, time.UnixMilli(r.Time).Format(time.RFC3339), r.Agent, r.FilesChanged, r.Prompt); err != nil {
 				return err
 			}
