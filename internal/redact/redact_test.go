@@ -190,3 +190,27 @@ func TestRedactionMarkersAreStable(t *testing.T) {
 		})
 	}
 }
+
+func TestPrivateTagsRedacted(t *testing.T) {
+	for _, tc := range []struct {
+		name, input, secret string
+	}{
+		{"inline", "keep <private>sensitive note</private> rest", "sensitive note"},
+		{"multiline", "before\n<PRIVATE>\nline1\nline2\n</PRIVATE>\nafter", "line1"},
+		{"mixed case with token", "msg <Private>ghp_abcdefghijklmnopqrstuvwxyz012345</Private> end", "ghp_abcdefghijklmnopqrstuvwxyz012345"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			redactor := Redactor{}
+			once := redactor.Text(tc.input)
+			if strings.Contains(once, tc.secret) || !strings.Contains(once, "⟨redacted:private:") {
+				t.Fatalf("private tag not redacted: %q", once)
+			}
+			if twice := redactor.Text(once); twice != once {
+				t.Fatalf("redaction changed on second pass: %q -> %q", once, twice)
+			}
+		})
+	}
+	if got := (Redactor{}).Text("ordinary <div>html</div>"); got != "ordinary <div>html</div>" {
+		t.Fatalf("false positive on non-private tag: %q", got)
+	}
+}
