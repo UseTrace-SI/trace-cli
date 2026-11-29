@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os/exec"
 	"regexp"
 	"sort"
 	"strconv"
@@ -89,6 +90,11 @@ func (e *Engine) ResolveResumeTarget(arg string, kind ResumeTargetKind) (int64, 
 	}
 	session, err := e.findSession(arg)
 	if err != nil {
+		if kind == ResumeAuto && errors.Is(err, errNoSession) {
+			if branchStep, ok := e.resolveBranchStep(arg); ok {
+				return branchStep, nil
+			}
+		}
 		return 0, err
 	}
 	var latest sql.NullInt64
@@ -102,6 +108,33 @@ func (e *Engine) ResolveResumeTarget(arg string, kind ResumeTargetKind) (int64, 
 }
 
 var errNoSession = errors.New("no session matches")
+
+// resolveBranchStep resolves a local Git branch name to the latest recorded
+// keyframe whose git_head lies in the branch's recent commit history.
+func (e *Engine) resolveBranchStep(branch string) (int64, bool) {
+	if branch == "" || strings.HasPrefix(branch, "-") || strings.ContainsAny(branch, "\x00\n\r") {
+		return 0, false
+	}
+	out, err := exec.Command("git", "-C", e.Root, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch).Output()
+	if err != nil {
+		return 0, false
+	}
+	tip := strings.TrimSpace(string(out))
+	if tip == "" {
+		return 0, false
+	}
+	logOut, err := exec.Command("git", "-C", e.Root, "rev-list", "-n", "50", tip).Output()
+	if err != nil {
+		return 0, false
+	}
+	for _, sha := range strings.Fields(string(logOut)) {
+		var seq sql.NullInt64
+		if err := e.DB.QueryRow(`SELECT MAX(seq) FROM keyframes WHERE git_head=?`, sha).Scan(&seq); err == nil && seq.Valid {
+			return seq.Int64, true
+		}
+	}
+	return 0, false
+}
 
 // minNumericSessionPrefix is the shortest number also tried as a session ID
 // prefix without --session.
