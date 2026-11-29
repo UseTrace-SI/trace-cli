@@ -395,3 +395,31 @@ func TestExtractTodos(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveResumeTargetByBranch(t *testing.T) {
+	e, root := handoffRepo(t)
+	step := lastStep(t, e)
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %s: %v", args, out, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("checkout", "-q", "-b", "feature/auth")
+	git("add", "-A")
+	git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "init")
+	head := git("rev-parse", "HEAD")
+	if _, err := e.DB.Exec("UPDATE keyframes SET git_head=? WHERE seq=?", head, step); err != nil {
+		t.Fatal(err)
+	}
+	got, err := e.ResolveResumeTarget("feature/auth", ResumeAuto)
+	if err != nil || got != step {
+		t.Fatalf("ResolveResumeTarget(feature/auth) = %d, %v; want %d", got, err, step)
+	}
+	if _, err := e.ResolveResumeTarget("feature/auth", ResumeSession); err == nil {
+		t.Fatalf("expected ResumeSession to reject branch name")
+	}
+}
