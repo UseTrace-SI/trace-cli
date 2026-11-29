@@ -13,6 +13,7 @@ import (
 
 func agentCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	cmd := &cobra.Command{Use: "agent"}
+	var force bool
 	add := &cobra.Command{Use: "add <name>", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
@@ -24,6 +25,9 @@ func agentCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		agent, ok := adapters.ForProject(args[0])
 		if !ok {
 			return fmt.Errorf("unsupported agent %q", args[0])
+		}
+		if force {
+			_ = removeProjectAgent(agent, root)
 		}
 		if err := addProjectAgent(agent, root); err != nil {
 			return err
@@ -47,6 +51,7 @@ func agentCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		return err
 	}}
 	cmd.AddCommand(add)
+	add.Flags().BoolVar(&force, "force", false, "reinstall hooks even if already installed")
 	remove := &cobra.Command{Use: "remove <name>", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
