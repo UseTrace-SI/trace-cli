@@ -3,12 +3,14 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 
 	"github.com/spf13/cobra"
 )
 
 func agentHelpCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
-	return &cobra.Command{Use: "agent-help", RunE: func(c *cobra.Command, _ []string) error {
+	var outFile string
+	cmd := &cobra.Command{Use: "agent-help", RunE: func(c *cobra.Command, _ []string) error {
 		text := `Trace agent help
 
 Commands:
@@ -40,10 +42,22 @@ Commands:
 MCP tools (trace mcp, stdio, read-only):
   list_checkpoints, get_turn, get_context, why_line, search_history, get_messages
 `
+		if outFile != "" {
+			if err := os.WriteFile(outFile, []byte(text), 0644); err != nil {
+				return fmt.Errorf("writing agent guide: %w", err)
+			}
+			if *jsonOutput {
+				return json.NewEncoder(c.OutOrStdout()).Encode(map[string]string{"file": outFile})
+			}
+			_, err := fmt.Fprintf(c.OutOrStdout(), "Wrote agent guide to %s\n", outFile)
+			return err
+		}
 		if *jsonOutput {
 			return json.NewEncoder(c.OutOrStdout()).Encode(map[string]string{"help": text})
 		}
 		_, err := fmt.Fprint(c.OutOrStdout(), text)
 		return err
 	}}
+	cmd.Flags().StringVar(&outFile, "write", "", "write the agent guide to a file (e.g. CLAUDE.md or .cursorrules)")
+	return cmd
 }

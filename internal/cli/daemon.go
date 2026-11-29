@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -117,6 +118,21 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}
 		defer logfile.Close()
 		logger := slog.New(slog.NewTextHandler(logfile, nil))
+		// Honor TRACE_LOG_LEVEL (debug/info/warn/error) and ACCESSIBLE (screen-reader-friendly) env vars.
+		if lvl := strings.ToLower(strings.TrimSpace(os.Getenv("TRACE_LOG_LEVEL"))); lvl != "" {
+			var level slog.Level
+			switch lvl {
+			case "debug":
+				level = slog.LevelDebug
+			case "info":
+				level = slog.LevelInfo
+			case "warn", "warning":
+				level = slog.LevelWarn
+			case "error":
+				level = slog.LevelError
+			}
+			logger = slog.New(slog.NewTextHandler(logfile, &slog.HandlerOptions{Level: level}))
+		}
 		redact.EnsureMarkerKey()
 		e, err := engine.Open(root)
 		if err != nil {
