@@ -16,7 +16,19 @@ import (
 )
 
 func configCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
-	cmd := &cobra.Command{Use: "config", Short: "Read or change repository settings"}
+	cmd := &cobra.Command{Use: "config", Short: "Read or change repository settings", RunE: func(c *cobra.Command, _ []string) error {
+		root, err := initializedRoot(*repoPath)
+		if err != nil {
+			return err
+		}
+		if *jsonOutput {
+			return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{
+				"commit_trailer": gitx.TrailerEnabled(root),
+			})
+		}
+		_, err = fmt.Fprintf(c.OutOrStdout(), "commit-trailer %s\n", onOff(gitx.TrailerEnabled(root)))
+		return err
+	}}
 	report := func(c *cobra.Command, key string, on bool) error {
 		if *jsonOutput {
 			return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"key": key, "value": onOff(on)})

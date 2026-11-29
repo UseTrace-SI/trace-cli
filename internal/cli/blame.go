@@ -94,6 +94,12 @@ func blameCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 					commit += "*"
 				}
 			}
+			if accessible() {
+				if _, err := fmt.Fprintf(c.OutOrStdout(), "line %d: %s, commit %s, confidence %s | %s\n", line.Line, label, commit, line.Confidence, text[i]); err != nil {
+					return err
+				}
+				continue
+			}
 			if _, err := fmt.Fprintf(c.OutOrStdout(), "%5d %-18s %-9s %-10s | %s\n", line.Line, label, commit, line.Confidence, text[i]); err != nil {
 				return err
 			}

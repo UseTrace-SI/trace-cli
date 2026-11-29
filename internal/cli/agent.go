@@ -75,6 +75,7 @@ func agentCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		return err
 	}}
 	cmd.AddCommand(remove)
+	registerExternalAgents(cmd, repoPath, jsonOutput)
 	return cmd
 }
 
