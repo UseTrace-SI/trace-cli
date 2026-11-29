@@ -1,0 +1,73 @@
+package cli
+
+import (
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+func TestTUINavigationFilterAndTabs(t *testing.T) {
+	m := tuiModel{
+		root:   "/tmp/demo-repo",
+		width:  120,
+		height: 32,
+		steps: []tuiStep{
+			{seq: 3, agent: "claude-code", prompt: "Add SCIP importer"},
+			{seq: 2, agent: "codex", prompt: "Fix golden tests"},
+			{seq: 1, agent: "cursor", prompt: "Init auth module"},
+		},
+		sessionCount: 2,
+		detailSeq:    3,
+		detailText:   "Step #3 [claude-code]\nPrompt:\nAdd SCIP importer\n",
+		diffText:     "--- a/scip.go\n+++ b/scip.go\n@@ -1 +1 @@\n-old\n+new\n",
+	}
+
+	view := m.View()
+	if !strings.Contains(view, "TRACE TUI") || !strings.Contains(view, "Add SCIP importer") {
+		t.Fatalf("unexpected initial TUI view:\n%s", view)
+	}
+
+	// Filter with '/' -> "codex" -> Enter.
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
+	m = next.(tuiModel)
+	if m.view != tuiModeFilter {
+		t.Fatalf("expected filter mode, got %d", m.view)
+	}
+	for _, r := range "codex" {
+		next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m = next.(tuiModel)
+	}
+	filtered := m.filteredSteps()
+	if len(filtered) != 1 || filtered[0].seq != 2 {
+		t.Fatalf("expected only codex step #2, got %+v", filtered)
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = next.(tuiModel)
+	if m.view != tuiModeNormal {
+		t.Fatalf("expected normal mode after enter, got %d", m.view)
+	}
+
+	// Switch to Status tab ('4') and verify counts + shortcuts render.
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("4")})
+	m = next.(tuiModel)
+	if m.tab != tuiTabStatus {
+		t.Fatalf("expected status tab, got %d", m.tab)
+	}
+	statusView := m.View()
+	if !strings.Contains(statusView, "Keyframes:   3") || !strings.Contains(statusView, "Sessions:    2") {
+		t.Fatalf("status tab missing counts:\n%s", statusView)
+	}
+
+	// Switch back to Timeline ('1') and toggle full diff via tuiDiffMsg.
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("1")})
+	m = next.(tuiModel)
+	next, _ = m.Update(tuiDiffMsg{text: "--- a/scip.go\n+++ b/scip.go\n@@ -1 +1 @@\n-old\n+new\n"})
+	m = next.(tuiModel)
+	if m.view != tuiModeFullDiff {
+		t.Fatalf("expected full diff mode, got %d", m.view)
+	}
+	if !strings.Contains(m.View(), "+new") {
+		t.Fatalf("full diff view missing diff content:\n%s", m.View())
+	}
+}
