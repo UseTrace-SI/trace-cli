@@ -90,3 +90,10 @@ func TestTUINavigationFilterAndTabs(t *testing.T) {
 		t.Fatalf("palette view missing expected content:\n%s", m.View())
 	}
 }
+
+func TestAccessibleDisablesInteractiveTUI(t *testing.T) {
+	t.Setenv("ACCESSIBLE", "1")
+	if isInteractiveTTY() {
+		t.Fatal("expected ACCESSIBLE=1 to disable interactive TUI auto-launch")
+	}
+}
