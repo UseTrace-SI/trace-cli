@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -35,7 +36,27 @@ const (
 	tuiModeWhyResult = 4
 	tuiModeFilter    = 5
 	tuiModeRewind    = 6
+	tuiModePalette   = 7
+	tuiModeCmdOutput = 8
 )
+
+type tuiPaletteItem struct {
+	cmd  string
+	desc string
+}
+
+var tuiPaletteCommands = []tuiPaletteItem{
+	{cmd: "doctor", desc: "Diagnose hooks, daemon, spool, and redaction key"},
+	{cmd: "companions refresh", desc: "Re-index Trace Brain memories and Trace Graph symbols"},
+	{cmd: "sync status", desc: "Check cloud sync status and pending uploads"},
+	{cmd: "sync", desc: "Upload local history to hosted platform now"},
+	{cmd: "agents", desc: "List detected and enabled AI coding agents"},
+	{cmd: "status", desc: "Show repository, daemon, and session status"},
+	{cmd: "stats", desc: "Show turn, session, and agent statistics"},
+	{cmd: "review --no-launch", desc: "Preview multi-agent headless code review plan"},
+	{cmd: "gc --dry-run", desc: "Preview garbage collection of expired keyframes"},
+	{cmd: "init", desc: "Initialize Trace in this repository"},
+}
 
 type tuiStep struct {
 	seq       int64
@@ -63,6 +84,12 @@ type tuiModel struct {
 	whyInput      string
 	whyText       string
 	rewindPreview string
+	rewindSeq     int64
+	paletteInput  string
+	paletteCursor int
+	cmdTitle      string
+	cmdOutput     string
+	uninitialized bool
 	brainQuery    string
 	brainCtx      companions.MemoryContext
 	graphQuery    string
@@ -86,7 +113,15 @@ type tuiStepDetailMsg struct {
 }
 type tuiDiffMsg struct{ text string }
 type tuiWhyMsg struct{ text string }
-type tuiRewindPreviewMsg struct{ text string }
+type tuiRewindPreviewMsg struct {
+	seq  int64
+	text string
+}
+type tuiCmdOutputMsg struct {
+	title  string
+	output string
+	reload bool
+}
 type tuiContextMsg struct {
 	tab   int
 	brain companions.MemoryContext
@@ -250,7 +285,43 @@ func tuiLoadRewindPreview(root string, seq int64) tea.Cmd {
 				fmt.Fprintf(&b, "  %s %s\n", marker, f)
 			}
 		}
-		return tuiRewindPreviewMsg{text: b.String()}
+		return tuiRewindPreviewMsg{seq: seq, text: b.String()}
+	}
+}
+
+func tuiExecCommand(root, cmdLine string, reload bool) tea.Cmd {
+	return func() tea.Msg {
+		fields := strings.Fields(strings.TrimSpace(cmdLine))
+		if len(fields) == 0 {
+			return tuiCmdOutputMsg{title: "trace", output: "(empty command)"}
+		}
+		exe, err := os.Executable()
+		if err != nil {
+			exe = "trace"
+		}
+		args := []string{}
+		if root != "" {
+			args = append(args, "--repo", root)
+		}
+		args = append(args, fields...)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, exe, args...)
+		if root != "" {
+			cmd.Dir = root
+		}
+		out, err := cmd.CombinedOutput()
+		text := strings.TrimSpace(string(out))
+		if err != nil {
+			if text != "" {
+				text += "\n\n"
+			}
+			text += fmt.Sprintf("exit error: %v", err)
+		}
+		if text == "" {
+			text = "(completed with no output)"
+		}
+		return tuiCmdOutputMsg{title: "trace " + strings.Join(fields, " "), output: text, reload: reload}
 	}
 }
 
@@ -271,7 +342,12 @@ func tuiQueryCompanions(root string, tab int, query string) tea.Cmd {
 	}
 }
 
-func (m tuiModel) Init() tea.Cmd { return tuiInit(m.root) }
+func (m tuiModel) Init() tea.Cmd {
+	if m.uninitialized {
+		return nil
+	}
+	return tuiInit(m.root)
+}
 
 func (m tuiModel) filteredSteps() []tuiStep {
 	q := strings.ToLower(strings.TrimSpace(m.filterQuery))
@@ -325,9 +401,20 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.scrollRight = 0
 		return m, nil
 	case tuiRewindPreviewMsg:
+		m.rewindSeq = msg.seq
 		m.rewindPreview = msg.text
 		m.view = tuiModeRewind
 		m.scrollRight = 0
+		return m, nil
+	case tuiCmdOutputMsg:
+		m.cmdTitle = msg.title
+		m.cmdOutput = msg.output
+		m.view = tuiModeCmdOutput
+		m.scrollRight = 0
+		m.statusMsg = ""
+		if msg.reload && m.root != "" {
+			return m, tuiInit(m.root)
+		}
 		return m, nil
 	case tuiContextMsg:
 		m.brainCtx = msg.brain
@@ -341,9 +428,31 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.view == tuiModeFilter {
 			return m.handleFilterInput(msg)
 		}
+		if m.view == tuiModePalette {
+			return m.handlePaletteInput(msg)
+		}
 		switch msg.String() {
 		case "q", "ctrl+c":
 			return m, tea.Quit
+		case ":", "ctrl+p":
+			m.view = tuiModePalette
+			m.paletteInput = ""
+			m.paletteCursor = 0
+			return m, nil
+		case "D":
+			m.statusMsg = "Running trace doctor..."
+			return m, tuiExecCommand(m.root, "doctor", false)
+		case "R":
+			m.statusMsg = "Refreshing Brain & Graph companions..."
+			return m, tuiExecCommand(m.root, "companions refresh", true)
+		case "S":
+			m.statusMsg = "Checking sync status..."
+			return m, tuiExecCommand(m.root, "sync status", false)
+		case "y":
+			if m.view == tuiModeRewind && m.rewindSeq > 0 {
+				m.statusMsg = fmt.Sprintf("Rewinding to step #%d...", m.rewindSeq)
+				return m, tuiExecCommand(m.root, fmt.Sprintf("rewind %d", m.rewindSeq), true)
+			}
 		case "1":
 			m.tab, m.view, m.scrollRight = tuiTabTimeline, tuiModeNormal, 0
 			return m, nil
@@ -438,6 +547,62 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (m tuiModel) filteredPalette() []tuiPaletteItem {
+	q := strings.ToLower(strings.TrimSpace(m.paletteInput))
+	if q == "" {
+		return tuiPaletteCommands
+	}
+	var out []tuiPaletteItem
+	for _, item := range tuiPaletteCommands {
+		if strings.Contains(strings.ToLower(item.cmd), q) || strings.Contains(strings.ToLower(item.desc), q) {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+func (m tuiModel) handlePaletteInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	items := m.filteredPalette()
+	switch msg.Type {
+	case tea.KeyCtrlC:
+		return m, tea.Quit
+	case tea.KeyEsc:
+		m.view = tuiModeNormal
+	case tea.KeyUp:
+		if m.paletteCursor > 0 {
+			m.paletteCursor--
+		}
+	case tea.KeyDown:
+		if m.paletteCursor < len(items)-1 {
+			m.paletteCursor++
+		}
+	case tea.KeyBackspace:
+		runes := []rune(m.paletteInput)
+		if len(runes) > 0 {
+			m.paletteInput = string(runes[:len(runes)-1])
+			m.paletteCursor = 0
+		}
+	case tea.KeyEnter:
+		cmdLine := strings.TrimSpace(m.paletteInput)
+		if len(items) > 0 && m.paletteCursor >= 0 && m.paletteCursor < len(items) {
+			if cmdLine == "" || strings.HasPrefix(items[m.paletteCursor].cmd, cmdLine) {
+				cmdLine = items[m.paletteCursor].cmd
+			}
+		}
+		if cmdLine == "" {
+			m.view = tuiModeNormal
+			return m, nil
+		}
+		m.statusMsg = "Running trace " + cmdLine + "..."
+		reload := strings.HasPrefix(cmdLine, "init") || strings.HasPrefix(cmdLine, "rewind") || strings.HasPrefix(cmdLine, "companions")
+		return m, tuiExecCommand(m.root, cmdLine, reload)
+	default:
+		m.paletteInput += string(msg.Runes)
+		m.paletteCursor = 0
+	}
+	return m, nil
+}
+
 func (m tuiModel) handleWhyInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.Type {
 	case tea.KeyCtrlC:
@@ -520,7 +685,27 @@ func (m tuiModel) View() string {
 	case tuiModeWhyResult:
 		body = tuiBorderStyle.Width(w - 2).Render(sliceLines(m.whyText, m.scrollRight, bodyH-2))
 	case tuiModeRewind:
-		body = tuiBorderStyle.Width(w - 2).Render(sliceLines(m.rewindPreview, m.scrollRight, bodyH-2))
+		body = tuiBorderStyle.Width(w - 2).Render(sliceLines(m.rewindPreview+"\nPress [y] to apply this rewind, or [esc] to cancel.", m.scrollRight, bodyH-2))
+	case tuiModePalette:
+		var pb strings.Builder
+		pb.WriteString(lipgloss.NewStyle().Bold(true).Render("Command Palette — run any Trace operation") + "\n\n")
+		pb.WriteString("trace> " + m.paletteInput + "█\n\n")
+		items := m.filteredPalette()
+		if len(items) == 0 {
+			pb.WriteString(tuiDimStyle.Render("Press [enter] to run custom command: trace " + m.paletteInput + "\n"))
+		} else {
+			for i, item := range items {
+				line := fmt.Sprintf("  %-22s  %s", item.cmd, item.desc)
+				if i == m.paletteCursor {
+					line = tuiSelectStyle.Render("> " + fmt.Sprintf("%-22s  %s", item.cmd, item.desc))
+				}
+				pb.WriteString(line + "\n")
+			}
+		}
+		body = tuiBorderStyle.Width(w - 2).Render(pb.String())
+	case tuiModeCmdOutput:
+		headerLine := lipgloss.NewStyle().Bold(true).Render("$ "+m.cmdTitle) + "\n\n"
+		body = tuiBorderStyle.Width(w - 2).Render(sliceLines(headerLine+m.cmdOutput, m.scrollRight, bodyH-2))
 	case tuiModeFullDiff:
 		diffView := colorizeDiff(m.diffText)
 		if strings.TrimSpace(diffView) == "" {
@@ -687,15 +872,19 @@ func (m tuiModel) renderFooter() string {
 	switch m.view {
 	case tuiModeFilter:
 		return tuiFooterStyle.Render("[enter] apply filter   [esc] cancel")
-	case tuiModeFullDiff, tuiModeWhyResult, tuiModeRewind:
-		return tuiFooterStyle.Render("[↑/↓/PgUp/PgDn] scroll   [esc] back   [q] quit")
+	case tuiModePalette:
+		return tuiFooterStyle.Render("[↑/↓] select   [enter] run command   [esc] cancel")
+	case tuiModeRewind:
+		return tuiFooterStyle.Render("[y] confirm rewind   [↑/↓] scroll   [esc] cancel   [q] quit")
+	case tuiModeFullDiff, tuiModeWhyResult, tuiModeCmdOutput:
+		return tuiFooterStyle.Render("[↑/↓/PgUp/PgDn] scroll   [:] command palette   [esc] back   [q] quit")
 	case tuiModeWhyInput:
 		return tuiFooterStyle.Render("[enter] lookup   [esc] cancel")
 	default:
 		if m.tab == tuiTabTimeline {
-			return tuiFooterStyle.Render("[↑/↓] step  [PgUp/Dn] scroll  [/] filter  [d] full diff  [w] why  [r] rewind preview  [1-4] tabs  [q] quit")
+			return tuiFooterStyle.Render("[:] commands  [↑/↓] step  [/] filter  [d] diff  [w] why  [r] rewind  [R] refresh  [D] doctor  [1-4] tabs  [q] quit")
 		}
-		return tuiFooterStyle.Render("[/] search  [↑/↓] scroll  [1-4/Tab] switch tabs  [q] quit")
+		return tuiFooterStyle.Render("[:] commands  [/] search  [↑/↓] scroll  [R] refresh  [D] doctor  [S] sync  [1-4/Tab] tabs  [q] quit")
 	}
 }
 
@@ -777,18 +966,44 @@ func truncate(s string, n int) string {
 	return string(runes[:n-1]) + "…"
 }
 
+func runTUI(repoPath string) error {
+	root, err := initializedRoot(repoPath)
+	uninit := false
+	if err != nil {
+		// Still open the TUI control plane even outside an initialized repo so
+		// the user can press ':' and run `init` or `doctor` directly.
+		if wd, wdErr := os.Getwd(); wdErr == nil {
+			root = wd
+		}
+		uninit = true
+	}
+	m := tuiModel{root: root, width: 100, height: 30, uninitialized: uninit}
+	if uninit {
+		m.tab = tuiTabStatus
+		m.statusMsg = "Not initialized yet — press [:] and run `init` to start tracking this repo."
+	}
+	p := tea.NewProgram(m, tea.WithAltScreen())
+	_, err = p.Run()
+	return err
+}
+
+func isInteractiveTTY() bool {
+	return isCharDevice(os.Stdin) && isCharDevice(os.Stdout)
+}
+
+func isCharDevice(f *os.File) bool {
+	if f == nil {
+		return false
+	}
+	info, err := f.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
 func tuiCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	return &cobra.Command{
 		Use: "tui",
 		RunE: func(c *cobra.Command, _ []string) error {
-			root, err := initializedRoot(*repoPath)
-			if err != nil {
-				return err
-			}
-			m := tuiModel{root: root, width: 100, height: 30}
-			p := tea.NewProgram(m, tea.WithAltScreen())
-			_, err = p.Run()
-			return err
+			return runTUI(*repoPath)
 		},
 	}
 }
