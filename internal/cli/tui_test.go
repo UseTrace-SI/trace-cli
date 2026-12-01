@@ -7,11 +7,11 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-func TestTUINavigationFilterAndTabs(t *testing.T) {
+func TestTUINavigationSlashCommandsAndTabs(t *testing.T) {
 	m := tuiModel{
 		root:   "/tmp/demo-repo",
 		width:  120,
-		height: 32,
+		height: 34,
 		steps: []tuiStep{
 			{seq: 3, agent: "claude-code", prompt: "Add SCIP importer"},
 			{seq: 2, agent: "codex", prompt: "Fix golden tests"},
@@ -19,17 +19,34 @@ func TestTUINavigationFilterAndTabs(t *testing.T) {
 		},
 		sessionCount: 2,
 		detailSeq:    3,
-		detailText:   "Step #3 [claude-code]\nPrompt:\nAdd SCIP importer\n",
+		detailText:   "Step #3 · claude-code\nPrompt\nAdd SCIP importer\n",
 		diffText:     "--- a/scip.go\n+++ b/scip.go\n@@ -1 +1 @@\n-old\n+new\n",
+		statsInfo: tuiStatsInfo{
+			turns: 3,
+			ops:   4,
+			attribution: &attributionSummary{
+				AttributedOps:   3,
+				UnattributedOps: 1,
+				AgentFiles:      2,
+				TotalFiles:      3,
+				AIPercent:       75.0,
+				ByAgent: []agentAttribution{
+					{Agent: "claude-code", Sessions: 1, Turns: 2, Ops: 2, FilesTouched: 2},
+					{Agent: "codex", Sessions: 1, Turns: 1, Ops: 1, FilesTouched: 1},
+				},
+			},
+		},
 	}
 
 	view := m.View()
-	if !strings.Contains(view, "TRACE TUI") || !strings.Contains(view, "Add SCIP importer") {
-		t.Fatalf("unexpected initial TUI view:\n%s", view)
+	for _, want := range []string{"TRACE", "1 Timeline", "4 Sync", "5 Stats", "Add SCIP importer", "Type "} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("initial TUI view missing %q:\n%s", want, view)
+		}
 	}
 
-	// Filter with '/' -> "codex" -> Enter.
-	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
+	// Quick filter with 'f' -> "codex" -> Enter.
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("f")})
 	m = next.(tuiModel)
 	if m.view != tuiModeFilter {
 		t.Fatalf("expected filter mode, got %d", m.view)
@@ -48,46 +65,76 @@ func TestTUINavigationFilterAndTabs(t *testing.T) {
 		t.Fatalf("expected normal mode after enter, got %d", m.view)
 	}
 
-	// Switch to Status tab ('4') and verify counts + shortcuts render.
+	// Switch to Sync tab ('4') and verify clean local-only / action guidance.
 	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("4")})
 	m = next.(tuiModel)
-	if m.tab != tuiTabStatus {
-		t.Fatalf("expected status tab, got %d", m.tab)
+	if m.tab != tuiTabSync {
+		t.Fatalf("expected sync tab, got %d", m.tab)
 	}
-	statusView := m.View()
-	if !strings.Contains(statusView, "Keyframes:   3") || !strings.Contains(statusView, "Sessions:    2") {
-		t.Fatalf("status tab missing counts:\n%s", statusView)
+	if !strings.Contains(m.View(), "Sync & Auth") || !strings.Contains(m.View(), "/push") || !strings.Contains(m.View(), "/logout") {
+		t.Fatalf("sync tab missing expected controls:\n%s", m.View())
 	}
 
-	// Switch back to Timeline ('1') and toggle full diff via tuiDiffMsg.
+	// Switch to Stats tab ('5') and verify counts + AI attribution bar.
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("5")})
+	m = next.(tuiModel)
+	if m.tab != tuiTabStats {
+		t.Fatalf("expected stats tab, got %d", m.tab)
+	}
+	statsView := m.View()
+	for _, want := range []string{"Keyframes    3", "Sessions  2", "AI Code Attribution", "75.0%", "claude-code"} {
+		if !strings.Contains(statsView, want) {
+			t.Fatalf("stats tab missing %q:\n%s", want, statsView)
+		}
+	}
+
+	// Open '/' slash-command bar, type "push", verify live autocomplete.
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
+	m = next.(tuiModel)
+	if m.view != tuiModeSlash {
+		t.Fatalf("expected slash mode, got %d", m.view)
+	}
+	for _, r := range "push" {
+		next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m = next.(tuiModel)
+	}
+	got := m.filteredSlashCommands()
+	if len(got) == 0 || got[0].name != "/push" {
+		t.Fatalf("expected /push first in slash autocomplete, got %+v", got)
+	}
+	if !strings.Contains(m.View(), "› /push") {
+		t.Fatalf("slash bar missing active input:\n%s", m.View())
+	}
+
+	// Execute '/help' via slash bar.
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m = next.(tuiModel)
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
+	m = next.(tuiModel)
+	for _, r := range "help" {
+		next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m = next.(tuiModel)
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = next.(tuiModel)
+	if m.view != tuiModeHelp || !strings.Contains(m.View(), "Shortcuts & /commands") {
+		t.Fatalf("expected help overlay after /help, view=%d", m.view)
+	}
+
+	// Switch back to Timeline ('1') and verify full diff + rewind modal options.
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m = next.(tuiModel)
 	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("1")})
 	m = next.(tuiModel)
 	next, _ = m.Update(tuiDiffMsg{text: "--- a/scip.go\n+++ b/scip.go\n@@ -1 +1 @@\n-old\n+new\n"})
 	m = next.(tuiModel)
-	if m.view != tuiModeFullDiff {
-		t.Fatalf("expected full diff mode, got %d", m.view)
+	if m.view != tuiModeFullDiff || !strings.Contains(m.View(), "+new") {
+		t.Fatalf("full diff view failed: mode=%d", m.view)
 	}
-	if !strings.Contains(m.View(), "+new") {
-		t.Fatalf("full diff view missing diff content:\n%s", m.View())
-	}
-
-	// Open Command Palette with ':' and filter for "doctor".
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	next, _ = m.Update(tuiRewindPreviewMsg{seq: 2, codeOnly: true, text: "Rewind Dry-Run Preview -> Step #2"})
 	m = next.(tuiModel)
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(":")})
-	m = next.(tuiModel)
-	if m.view != tuiModePalette {
-		t.Fatalf("expected palette view, got %d", m.view)
-	}
-	for _, r := range "doctor" {
-		next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
-		m = next.(tuiModel)
-	}
-	if got := m.filteredPalette(); len(got) != 1 || got[0].cmd != "doctor" {
-		t.Fatalf("unexpected palette filter result: %+v", got)
-	}
-	if !strings.Contains(m.View(), "Command Palette") || !strings.Contains(m.View(), "doctor") {
-		t.Fatalf("palette view missing expected content:\n%s", m.View())
+	if m.view != tuiModeRewind || !strings.Contains(m.View(), "code-only rewind (--code-only)") {
+		t.Fatalf("rewind modal missing code-only action:\n%s", m.View())
 	}
 }
 
@@ -98,19 +145,16 @@ func TestAccessibleDisablesInteractiveTUI(t *testing.T) {
 	}
 }
 
-func TestTUIUninitializedAndPaletteBounds(t *testing.T) {
-	m := tuiModel{root: "/tmp/uninit", width: 100, height: 28, uninitialized: true, tab: tuiTabStatus}
-	if cmd := m.Init(); cmd != nil {
-		t.Fatal("uninitialized TUI should not fail on Init")
+func TestTUIUninitializedAndSlashCustomCommand(t *testing.T) {
+	m := tuiModel{root: "/tmp/uninit", width: 104, height: 30, uninitialized: true, tab: tuiTabSync}
+	if !strings.Contains(m.View(), "uninitialized") {
+		t.Fatalf("uninitialized view should guide user:\n%s", m.View())
 	}
-	if !strings.Contains(m.View(), "Repository:") {
-		t.Fatalf("uninitialized status view unexpected:\n%s", m.View())
-	}
-	// Open palette with Ctrl+P, type unmatched query, press Up/Down safely.
+	// Open slash bar with Ctrl+P, type unmatched query, verify custom command fallback.
 	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
 	m = next.(tuiModel)
-	if m.view != tuiModePalette {
-		t.Fatalf("Ctrl+P did not open palette: view=%d", m.view)
+	if m.view != tuiModeSlash {
+		t.Fatalf("Ctrl+P did not open slash bar: view=%d", m.view)
 	}
 	for _, r := range "zzznomatch" {
 		next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
@@ -120,7 +164,7 @@ func TestTUIUninitializedAndPaletteBounds(t *testing.T) {
 	m = next.(tuiModel)
 	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
 	m = next.(tuiModel)
-	if !strings.Contains(m.View(), "custom command: trace zzznomatch") {
-		t.Fatalf("palette custom-command hint missing:\n%s", m.View())
+	if !strings.Contains(m.View(), "Run custom command: trace zzznomatch") {
+		t.Fatalf("slash bar custom-command hint missing:\n%s", m.View())
 	}
 }

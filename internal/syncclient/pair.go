@@ -144,3 +144,73 @@ func WaitPairing(ctx context.Context, client *http.Client, endpoint string, pair
 		}
 	}
 }
+
+// WhoamiResult describes a live personal CLI connection verified by the server.
+type WhoamiResult struct {
+	Authenticated bool   `json:"authenticated"`
+	ConnectionID  string `json:"connection_id"`
+	Repo          string `json:"repo"`
+	Device        string `json:"device"`
+	Scope         string `json:"scope"`
+	CreatedAt     int64  `json:"created_at"`
+	ExpiresAt     int64  `json:"expires_at"`
+}
+
+// Whoami verifies a personal CLI bearer token against GET /v1/cli/whoami.
+func Whoami(ctx context.Context, client *http.Client, endpoint, token string) (WhoamiResult, error) {
+	if token == "" {
+		return WhoamiResult{}, errors.New("missing bearer token")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(endpoint, "/")+"/v1/cli/whoami", nil)
+	if err != nil {
+		return WhoamiResult{}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	if client == nil {
+		client = &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return WhoamiResult{}, fmt.Errorf("contacting Trace: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return WhoamiResult{}, errors.New("connection revoked or expired on server")
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return WhoamiResult{}, fmt.Errorf("whoami failed: %s", resp.Status)
+	}
+	var out WhoamiResult
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 8192)).Decode(&out); err != nil {
+		return WhoamiResult{}, fmt.Errorf("reading whoami response: %w", err)
+	}
+	return out, nil
+}
+
+// RevokeConnection revokes the current CLI bearer token on the server via POST /v1/cli/logout.
+func RevokeConnection(ctx context.Context, client *http.Client, endpoint, token string) error {
+	if token == "" {
+		return nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(endpoint, "/")+"/v1/cli/logout", bytes.NewReader([]byte("{}")))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	if client == nil {
+		client = &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("contacting Trace: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusNotFound {
+		return nil
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return fmt.Errorf("logout failed: %s", resp.Status)
+	}
+	return nil
+}

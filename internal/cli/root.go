@@ -47,6 +47,8 @@ func Execute(version, commit, date string) int {
 	root.AddCommand(updateCommand(&repoPath, &jsonOutput, version))
 	root.AddCommand(exportCommand(&repoPath, &jsonOutput))
 	root.AddCommand(loginCommand(&repoPath, &jsonOutput))
+	root.AddCommand(logoutCommand(&repoPath, &jsonOutput))
+	root.AddCommand(whoamiCommand(&repoPath, &jsonOutput))
 	root.AddCommand(connectCommand(&repoPath, &jsonOutput))
 	root.AddCommand(syncCommand(&repoPath, &jsonOutput))
 	root.AddCommand(agentCommand(&repoPath, &jsonOutput))

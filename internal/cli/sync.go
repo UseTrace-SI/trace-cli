@@ -604,8 +604,73 @@ func syncCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}})
 	}
 
+	cmd.AddCommand(syncPushCommand(repoPath, jsonOutput))
 	cmd.AddCommand(syncStatusCommand(repoPath, jsonOutput))
 	cmd.AddCommand(pullCommand(repoPath, jsonOutput))
+	return cmd
+}
+
+func syncPushCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
+	var dryRun bool
+	cmd := &cobra.Command{
+		Use:   "push",
+		Short: "Refresh local context and upload history to your Trace dashboard",
+		Args:  cobra.NoArgs,
+		RunE: func(c *cobra.Command, _ []string) error {
+			root, err := initializedRoot(*repoPath)
+			if err != nil {
+				return err
+			}
+			if dryRun {
+				return printUploadPreview(c.Context(), root, c.OutOrStdout(), *jsonOutput)
+			}
+			cfg, err := readSyncConfig(root)
+			if err != nil {
+				return fmt.Errorf("reading sync login; run trace login first: %w", err)
+			}
+			tokenProvider, err := syncTokenProvider(cfg)
+			if err != nil {
+				return err
+			}
+			token, err := tokenProvider(c.Context())
+			if err != nil {
+				return err
+			}
+			e, err := engine.Open(root)
+			if err != nil {
+				return err
+			}
+			defer e.Close()
+			if cfg.Mode == "personal" {
+				// Best-effort companion snapshot refresh before pushing so /workspace sees fresh context.
+				snapCtx, cancel := context.WithTimeout(c.Context(), 5*time.Second)
+				_ = saveCompanionSnapshot(snapCtx, e)
+				cancel()
+			}
+			client := &syncclient.Client{Config: cfg, Token: token, TraceDir: repo.TraceDir(root), DB: e.DB.DB, Blobs: e.Blobs}
+			if cfg.GitHubApp {
+				client.TokenProvider = tokenProvider
+			}
+			if cfg.Mode == "pro" {
+				client.Cipher, err = configuredCipher(client.TraceDir, cfg)
+				if err != nil {
+					return err
+				}
+			}
+			ctx, stop := signal.NotifyContext(c.Context(), os.Interrupt)
+			defer stop()
+			blobs, rows, err := client.Sync(ctx)
+			if err != nil {
+				return err
+			}
+			if *jsonOutput {
+				return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"pushed": true, "blobs": blobs, "rows": rows, "remote": cfg.Remote})
+			}
+			_, err = fmt.Fprintf(c.OutOrStdout(), "Pushed %d blobs and %d rows to %s.\n", blobs, rows, cfg.Remote)
+			return err
+		},
+	}
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "preview uploads without sending data")
 	return cmd
 }
 
