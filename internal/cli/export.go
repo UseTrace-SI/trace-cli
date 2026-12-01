@@ -45,8 +45,11 @@ func exportCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if format == "markdown" {
 			return exportMarkdown(c, *repoPath, out, session, *jsonOutput)
 		}
+		if format == "pr-markdown" {
+			return exportPRMarkdown(c, *repoPath, out, session, *jsonOutput)
+		}
 		if format != "agent-trace" {
-			return fmt.Errorf("unsupported export format %q (want agent-trace, markdown or bundle)", format)
+			return fmt.Errorf("unsupported export format %q (want agent-trace, markdown, pr-markdown or bundle)", format)
 		}
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
@@ -97,9 +100,9 @@ func exportCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}
 		return err
 	}}
-	cmd.Flags().StringVar(&format, "format", "agent-trace", "export format: agent-trace, markdown or bundle")
-	cmd.Flags().StringVar(&out, "out", "", "output path (agent-trace: stdout when omitted or -)")
-	cmd.Flags().StringVar(&session, "session", "", "markdown: export only this session ID")
+	cmd.Flags().StringVar(&format, "format", "agent-trace", "export format: agent-trace, markdown, pr-markdown or bundle")
+	cmd.Flags().StringVar(&out, "out", "", "output path (agent-trace/pr-markdown: stdout when omitted or -)")
+	cmd.Flags().StringVar(&session, "session", "", "markdown/pr-markdown: export only this session ID (pr-markdown defaults to latest)")
 	cmd.Flags().StringVar(&rev, "rev", "", "agent-trace: commit or A..B range to export (default: the working tree)")
 	cmd.Flags().BoolVar(&publish, "publish", false, "write a commit-ready (redacted) session log under trace-history/")
 	cmd.Flags().BoolVar(&includeExcluded, "include-excluded-history", false, "bundle: keep snapshots of since-excluded credential files instead of leaving them out")
@@ -206,5 +209,58 @@ func exportMarkdown(c *cobra.Command, repoPath, dir, session string, jsonOutput 
 		return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"dir": dir, "format": "markdown", "files": files})
 	}
 	_, err = fmt.Fprintf(c.OutOrStdout(), "Exported %d session(s) to %s\n", len(files), dir)
+	return err
+}
+
+// exportPRMarkdown renders a concise, redacted PR summary for a session
+// (defaulting to the latest session) to stdout or a private file.
+func exportPRMarkdown(c *cobra.Command, repoPath, out, session string, jsonOutput bool) error {
+	root, err := initializedRoot(repoPath)
+	if err != nil {
+		return err
+	}
+	e, err := engine.Open(root)
+	if err != nil {
+		return err
+	}
+	defer e.Close()
+	if session == "" {
+		session, err = traceexport.LatestSession(e.DB)
+		if err != nil {
+			return err
+		}
+		if session == "" {
+			return fmt.Errorf("no sessions recorded")
+		}
+	}
+	if !safeSessionID.MatchString(session) {
+		return fmt.Errorf("invalid session ID %q", session)
+	}
+	text, err := traceexport.SessionPRMarkdown(e.DB, root, session)
+	if err != nil {
+		return err
+	}
+	if out == "" || out == "-" {
+		if jsonOutput {
+			return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{
+				"format":   "pr-markdown",
+				"session":  session,
+				"markdown": text,
+			})
+		}
+		_, err = io.WriteString(c.OutOrStdout(), text)
+		return err
+	}
+	if err := writePrivateFile(out, func(w io.Writer) error { _, err := io.WriteString(w, text); return err }); err != nil {
+		return err
+	}
+	if jsonOutput {
+		return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{
+			"path":    out,
+			"format":  "pr-markdown",
+			"session": session,
+		})
+	}
+	_, err = fmt.Fprintf(c.OutOrStdout(), "Exported PR markdown for session %s to %s\n", session, out)
 	return err
 }

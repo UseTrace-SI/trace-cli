@@ -48,4 +48,45 @@ func TestSessionMarkdownGolden(t *testing.T) {
 	if err != nil || len(ids) != 1 || ids[0] != "s" {
 		t.Fatalf("sessions %v %v", ids, err)
 	}
+	latest, err := LatestSession(db)
+	if err != nil || latest != "s" {
+		t.Fatalf("latest session %q %v", latest, err)
+	}
+}
+
+func TestSessionPRMarkdownRedacted(t *testing.T) {
+	t.Setenv("TRACE_HOME", t.TempDir())
+	root, db, _ := fixture(t)
+	for _, q := range []string{
+		"UPDATE turns SET prompt='fix | table with AKIAIOSFODNN7EXAMPLE',started_at=1769178600000,ended_at=1769178660000 WHERE id='t1'",
+		"UPDATE sessions SET started_at=1769178600000,ended_at=1769178700000 WHERE id='s'",
+		"INSERT INTO keyframes(id,turn_id,seq,manifest_hash,tag,created_at) VALUES('k','t1',3,'h','turn',2)",
+		"INSERT INTO messages(id,session_id,turn_id,role,content,at) VALUES('m1','s','t1','assistant','Updated f.txt safely',6)",
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := SessionPRMarkdown(db, root, "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, leak := range []string{"AKIAIOSFODNN7EXAMPLE", ".env", "secret/key.txt"} {
+		if strings.Contains(got, leak) {
+			t.Fatalf("leaked %q:\n%s", leak, got)
+		}
+	}
+	for _, want := range []string{
+		"## Trace PR Summary",
+		"- **Session:** `s`",
+		"| # | Step | Prompt | Files |",
+		`fix \| table with`,
+		"`f.txt`",
+		"<details>",
+		"Updated f.txt safely",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %q in PR markdown:\n%s", want, got)
+		}
+	}
 }

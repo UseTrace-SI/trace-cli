@@ -261,6 +261,7 @@ func showCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 func rewindCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var glob string
 	var dryRun bool
+	var codeOnly bool
 	cmd := &cobra.Command{Use: "rewind <step>", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
 		seq, err := strconv.ParseInt(args[0], 10, 64)
 		if err != nil {
@@ -276,7 +277,7 @@ func rewindCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}
 		defer e.Close()
 		safety, changed, err := e.Rewind(seq, glob, dryRun)
-		result := map[string]any{"step": seq, "safety_step": safety, "changed": changed, "dry_run": dryRun}
+		result := map[string]any{"step": seq, "safety_step": safety, "changed": changed, "dry_run": dryRun, "code_only": codeOnly}
 		if err != nil {
 			return rewindFailure(c, *jsonOutput, result, safety, err)
 		}
@@ -288,6 +289,11 @@ func rewindCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				return err
 			}
 		}
+		if codeOnly {
+			if _, err := fmt.Fprintln(c.OutOrStdout(), "Conversation context preserved (--code-only)."); err != nil {
+				return err
+			}
+		}
 		if safety > 0 {
 			_, err = fmt.Fprintf(c.OutOrStdout(), "Undo with: trace rewind %d\n", safety)
 		}
@@ -295,6 +301,7 @@ func rewindCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	}}
 	cmd.Flags().StringVar(&glob, "files", "", "restore only paths matching glob")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show changes without writing")
+	cmd.Flags().BoolVar(&codeOnly, "code-only", false, "restore working tree files only and explicitly preserve conversation context")
 	return cmd
 }
 
