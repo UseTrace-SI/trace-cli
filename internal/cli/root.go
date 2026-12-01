@@ -11,7 +11,18 @@ import (
 func Execute(version, commit, date string) int {
 	var jsonOutput bool
 	var repoPath string
-	root := &cobra.Command{Use: "trace", Short: "Local coding-agent history", SilenceUsage: true, SilenceErrors: true}
+	root := &cobra.Command{
+		Use:           "trace",
+		Short:         "Local coding-agent history",
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(c *cobra.Command, _ []string) error {
+			if isInteractiveTTY() {
+				return runTUI(repoPath)
+			}
+			return c.Help()
+		},
+	}
 	root.PersistentFlags().BoolVar(&jsonOutput, "json", false, "machine-readable output")
 	root.PersistentFlags().StringVar(&repoPath, "repo", "", "repository root")
 	root.AddCommand(versionCommand(version, commit, date, &jsonOutput))

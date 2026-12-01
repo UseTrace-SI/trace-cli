@@ -105,7 +105,31 @@ func syncTokenProvider(cfg syncclient.Config) (func(context.Context) (string, er
 		return nil, err
 	}
 	return func(ctx context.Context) (string, error) {
-		if credentials.ExpiresAt == 0 || credentials.ExpiresAt > time.Now().Add(time.Minute).UnixMilli() {
+		const personalRenewWindow = 14 * 24 * time.Hour
+		now := time.Now()
+		if credentials.ExpiresAt == 0 || credentials.ExpiresAt > now.Add(time.Minute).UnixMilli() {
+			// Sliding renewal for personal tokens nearing expiry (within 14 days).
+			if cfg.Mode == "personal" && credentials.ExpiresAt > 0 && credentials.ExpiresAt < now.Add(personalRenewWindow).UnixMilli() {
+				renewCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+				updated, err := syncclient.RefreshPersonalConnection(renewCtx, nil, cfg.Endpoint, credentials.AccessToken)
+				cancel()
+				if err == nil {
+					if saveErr := syncclient.SaveCredentials(cfg.CredentialKey(), updated); saveErr == nil {
+						credentials = updated
+						if cfg.Device {
+							if p, pErr := userstate.Path("device.json"); pErr == nil {
+								if raw, rErr := os.ReadFile(p); rErr == nil {
+									var diskCfg syncclient.Config
+									if json.Unmarshal(raw, &diskCfg) == nil && diskCfg.ConnectionID == updated.ConnectionID {
+										diskCfg.ConnectionExpiresAt = updated.ExpiresAt
+										_ = writeSyncConfig(p, diskCfg)
+									}
+								}
+							}
+						}
+					}
+				}
+			}
 			return credentials.AccessToken, nil
 		}
 		if !cfg.GitHubApp {

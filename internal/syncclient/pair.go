@@ -214,3 +214,39 @@ func RevokeConnection(ctx context.Context, client *http.Client, endpoint, token 
 	}
 	return nil
 }
+
+// RefreshPersonalConnection rotates a valid personal CLI bearer token for a
+// fresh 90-day credential via POST /v1/cli/refresh.
+func RefreshPersonalConnection(ctx context.Context, client *http.Client, endpoint, token string) (Credentials, error) {
+	if token == "" {
+		return Credentials{}, errors.New("missing bearer token")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(endpoint, "/")+"/v1/cli/refresh", bytes.NewReader([]byte("{}")))
+	if err != nil {
+		return Credentials{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	if client == nil {
+		client = &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return Credentials{}, fmt.Errorf("contacting Trace: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return Credentials{}, errors.New("connection revoked or expired; run trace login again")
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return Credentials{}, fmt.Errorf("refresh failed: %s", resp.Status)
+	}
+	var out Credentials
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 8192)).Decode(&out); err != nil {
+		return Credentials{}, fmt.Errorf("reading refresh response: %w", err)
+	}
+	if out.ConnectionID == "" || !strings.HasPrefix(out.AccessToken, "trace_") || len(out.AccessToken) != 49 || out.ExpiresAt <= time.Now().UnixMilli() {
+		return Credentials{}, errors.New("trace server returned an invalid refreshed credential")
+	}
+	return out, nil
+}

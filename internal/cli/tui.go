@@ -73,14 +73,19 @@ var tuiSlashCommands = []tuiSlashCmd{
 
 	// History, Blame & Time-Travel
 	{name: "/why", usage: "/why <file:line>", category: "history", desc: "Rewrite-proof blame from line to prompt"},
+	{name: "/show", usage: "/show [step]", category: "history", desc: "Show prompt, reasoning, symbols, and diff for a step"},
 	{name: "/diff", usage: "/diff", category: "history", desc: "Open full colorized diff of selected step"},
 	{name: "/rewind", usage: "/rewind [step]", category: "history", desc: "Safe dry-run rewind preview (full or code-only)"},
 	{name: "/rewind-code", usage: "/rewind-code [step]", category: "history", desc: "Preview decoupled code-only rewind (preserves chat)"},
+	{name: "/fork", usage: "/fork [step]", category: "history", desc: "Branch a saved step into a separate Git worktree"},
 	{name: "/export-pr", usage: "/export-pr", category: "history", desc: "Generate redacted GitHub PR Markdown summary"},
 	{name: "/filter", usage: "/filter <text>", category: "history", desc: "Filter steps, memories, or symbols"},
+	{name: "/clear", usage: "/clear", category: "history", desc: "Clear active filter and notifications"},
 
 	// Brain & Graph
 	{name: "/brain", usage: "/brain [query]", category: "brain", desc: "Open Brain tab or search memories"},
+	{name: "/remember", usage: "/remember <note>", category: "brain", desc: "Save a redacted manual memory in Trace Brain"},
+	{name: "/brain-facts", usage: "/brain-facts", category: "brain", desc: "List active temporal facts in Trace Brain"},
 	{name: "/brain-stale", usage: "/brain-stale", category: "brain", desc: "Cross-check Brain facts against Graph for drift"},
 	{name: "/brain-export", usage: "/brain-export", category: "brain", desc: "Export redacted Brain memories & facts as Markdown"},
 	{name: "/graph", usage: "/graph [query]", category: "graph", desc: "Open Graph tab or search symbols"},
@@ -89,6 +94,9 @@ var tuiSlashCommands = []tuiSlashCmd{
 	// Navigation & System
 	{name: "/timeline", usage: "/timeline", category: "view", desc: "Switch to Timeline view"},
 	{name: "/stats", usage: "/stats", category: "view", desc: "Open AI Attribution & Stats view"},
+	{name: "/stats-ai", usage: "/stats-ai", category: "view", desc: "Print detailed per-agent AI attribution report"},
+	{name: "/enable", usage: "/enable", category: "system", desc: "Enable Trace recording and automatic sync"},
+	{name: "/disable", usage: "/disable", category: "system", desc: "Pause Trace recording and automatic uploads"},
 	{name: "/refresh", usage: "/refresh", category: "system", desc: "Re-index Brain memories and Graph symbols"},
 	{name: "/doctor", usage: "/doctor", category: "system", desc: "Diagnose hooks, daemon, spool, and redaction"},
 	{name: "/agents", usage: "/agents", category: "system", desc: "List detected and enabled AI coding agents"},
@@ -154,6 +162,8 @@ type tuiModel struct {
 	rewindCode    bool
 	slashInput    string
 	slashCursor   int
+	slashHistory  []string
+	historyIdx    int
 	cmdTitle      string
 	cmdOutput     string
 	uninitialized bool
@@ -167,6 +177,7 @@ type tuiModel struct {
 	busy          bool
 	busyLabel     string
 	spinFrame     int
+	tickCount     int
 	toast         string
 	toastIsErr    bool
 	err           error
@@ -670,8 +681,13 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 		return m, nil
 	case tuiTickMsg:
+		m.tickCount++
 		if m.busy {
 			m.spinFrame = (m.spinFrame + 1) % len(tuiSpinnerFrames)
+		}
+		// Quietly refresh live state every ~5s without interrupting typing or modals.
+		if m.tickCount%42 == 0 && !m.busy && !m.uninitialized && m.view == tuiModeNormal {
+			return m, tea.Batch(tuiInit(m.root), tuiTick())
 		}
 		return m, tuiTick()
 	case tuiErrMsg:
@@ -776,36 +792,141 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (m tuiModel) tabSpans() [5][2]int {
+	// Line 1 layout: " TRACE " + " " + repo + "   " + each tab (" " + label + " " + " ")
+	prefixW := len(" TRACE ") + 1 + len([]rune(nonEmpty(filepath.Base(m.root), "workspace"))) + 3
+	labels := [5]string{"1 Timeline", "2 Brain", "3 Graph", "4 Sync", "5 Stats"}
+	var spans [5][2]int
+	x := prefixW
+	for i, lbl := range labels {
+		w := len([]rune(lbl)) + 2 // Padding(0,1)
+		spans[i] = [2]int{x, x + w}
+		x += w + 1
+	}
+	return spans
+}
+
 func (m tuiModel) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+	w := m.width
+	if w < 64 {
+		w = 104
+	}
+	h := m.height
+	if h < 18 {
+		h = 32
+	}
+	leftW := w * 36 / 100
+	if m.tab == tuiTabBrain {
+		leftW = w * 42 / 100
+	} else if m.tab == tuiTabGraph {
+		leftW = w * 44 / 100
+	}
+	if leftW < 28 {
+		leftW = 28
+	}
+
 	switch msg.Button {
 	case tea.MouseButtonWheelUp:
-		if m.view == tuiModeNormal && m.pane == tuiPaneLeft && m.tab == tuiTabTimeline {
-			visible := m.filteredSteps()
-			if m.cursor > 0 && len(visible) > 0 {
-				m.cursor--
-				return m, tuiLoadStepDetail(m.root, visible[m.cursor].seq)
+		if m.view == tuiModeNormal && msg.X < leftW+2 {
+			switch m.tab {
+			case tuiTabTimeline:
+				visible := m.filteredSteps()
+				if m.cursor > 0 && len(visible) > 0 {
+					m.cursor--
+					return m, tuiLoadStepDetail(m.root, visible[m.cursor].seq)
+				}
+			case tuiTabBrain:
+				if m.brainCursor > 0 {
+					m.brainCursor--
+					m.scrollRight = 0
+				}
+			case tuiTabGraph:
+				if m.graphCursor > 0 {
+					m.graphCursor--
+					m.scrollRight = 0
+				}
 			}
-		} else if m.scrollRight > 0 {
+			return m, nil
+		}
+		if m.scrollRight > 0 {
 			m.scrollRight -= 3
 			if m.scrollRight < 0 {
 				m.scrollRight = 0
 			}
 		}
 	case tea.MouseButtonWheelDown:
-		if m.view == tuiModeNormal && m.pane == tuiPaneLeft && m.tab == tuiTabTimeline {
-			visible := m.filteredSteps()
-			if m.cursor < len(visible)-1 {
-				m.cursor++
-				return m, tuiLoadStepDetail(m.root, visible[m.cursor].seq)
+		if m.view == tuiModeNormal && msg.X < leftW+2 {
+			switch m.tab {
+			case tuiTabTimeline:
+				visible := m.filteredSteps()
+				if m.cursor < len(visible)-1 {
+					m.cursor++
+					return m, tuiLoadStepDetail(m.root, visible[m.cursor].seq)
+				}
+			case tuiTabBrain:
+				if m.brainCursor < len(m.brainCtx.Memories)-1 {
+					m.brainCursor++
+					m.scrollRight = 0
+				}
+			case tuiTabGraph:
+				if m.graphCursor < len(m.graphCtx.Symbols)-1 {
+					m.graphCursor++
+					m.scrollRight = 0
+				}
 			}
-		} else {
-			m.scrollRight += 3
+			return m, nil
 		}
+		m.scrollRight += 3
 	case tea.MouseButtonLeft:
-		if msg.Action == tea.MouseActionPress && msg.Y == 0 {
-			// Clickable top tab strip approximation.
-			if msg.X >= m.width-20 {
-				return m, nil
+		if msg.Action != tea.MouseActionPress {
+			return m, nil
+		}
+		// Click on line 0: switch directly to clicked tab.
+		if msg.Y == 0 {
+			spans := m.tabSpans()
+			for i, sp := range spans {
+				if msg.X >= sp[0] && msg.X < sp[1] {
+					return m.switchTab(i)
+				}
+			}
+			return m, nil
+		}
+		// Click on bottom /command bar: focus slash mode immediately.
+		if msg.Y >= h-4 && msg.Y <= h-2 {
+			if m.view != tuiModeSlash {
+				m.view = tuiModeSlash
+				m.slashInput = ""
+				m.slashCursor = 0
+			}
+			return m, nil
+		}
+		// Click inside main split canvas: focus pane and select row when on left.
+		if m.view == tuiModeNormal && msg.Y >= 3 && msg.Y < h-4 {
+			if msg.X < leftW+2 {
+				m.pane = tuiPaneLeft
+				rowIdx := msg.Y - 4 // header(2) + border(1) + title(1)
+				if rowIdx >= 0 {
+					switch m.tab {
+					case tuiTabTimeline:
+						visible := m.filteredSteps()
+						if rowIdx < len(visible) {
+							m.cursor = rowIdx
+							return m, tuiLoadStepDetail(m.root, visible[m.cursor].seq)
+						}
+					case tuiTabBrain:
+						if rowIdx < len(m.brainCtx.Memories) {
+							m.brainCursor = rowIdx
+							m.scrollRight = 0
+						}
+					case tuiTabGraph:
+						if rowIdx < len(m.graphCtx.Symbols) {
+							m.graphCursor = rowIdx
+							m.scrollRight = 0
+						}
+					}
+				}
+			} else {
+				m.pane = tuiPaneRight
 			}
 		}
 	}
@@ -1045,6 +1166,13 @@ func (m tuiModel) executeSlashCommand(raw string) (tea.Model, tea.Cmd) {
 	}
 
 	m.view = tuiModeNormal
+	if raw != "" {
+		m.slashHistory = append(m.slashHistory, raw)
+		if len(m.slashHistory) > 50 {
+			m.slashHistory = m.slashHistory[len(m.slashHistory)-50:]
+		}
+	}
+	m.historyIdx = len(m.slashHistory)
 	m.slashInput = ""
 	m.slashCursor = 0
 
@@ -1055,6 +1183,13 @@ func (m tuiModel) executeSlashCommand(raw string) (tea.Model, tea.Cmd) {
 		m.view = tuiModeHelp
 		m.scrollRight = 0
 		return m, nil
+	case "clear":
+		m.filterQuery = ""
+		m.brainQuery = ""
+		m.graphQuery = ""
+		m.toast = ""
+		m.cursor = 0
+		return m, nil
 	case "timeline":
 		return m.switchTab(tuiTabTimeline)
 	case "sync":
@@ -1064,6 +1199,43 @@ func (m tuiModel) executeSlashCommand(raw string) (tea.Model, tea.Cmd) {
 			return m.startCmd("Running stats...", "", "stats "+rest, false)
 		}
 		return m.switchTab(tuiTabStats)
+	case "stats-ai":
+		return m.startCmd("Computing AI attribution...", "", "stats --ai-attribution", false)
+	case "enable":
+		return m.startCmd("Enabling Trace...", "", "enable", true)
+	case "disable":
+		return m.startCmd("Pausing Trace...", "", "disable", true)
+	case "show":
+		target := strings.TrimSpace(rest)
+		if target == "" {
+			visible := m.filteredSteps()
+			if len(visible) == 0 {
+				m.toast = "No step selected"
+				return m, nil
+			}
+			target = strconv.FormatInt(visible[m.cursor].seq, 10)
+		}
+		return m.startCmd("Inspecting step #"+target+"...", "", "show "+target, false)
+	case "fork":
+		target := strings.TrimSpace(rest)
+		if target == "" {
+			visible := m.filteredSteps()
+			if len(visible) == 0 {
+				m.toast = "No step available to fork"
+				return m, nil
+			}
+			target = strconv.FormatInt(visible[m.cursor].seq, 10)
+		}
+		return m.startCmd("Forking step #"+target+"...", "", "fork "+target+" --no-launch", false)
+	case "remember":
+		if strings.TrimSpace(rest) == "" {
+			m.toast = "Usage: /remember <note>"
+			m.toastIsErr = true
+			return m, nil
+		}
+		return m.startCmd("Saving Brain memory...", "trace-brain", "remember "+rest, true)
+	case "brain-facts":
+		return m.startCmd("Loading Brain facts...", "trace-brain", "facts list", false)
 	case "brain":
 		if rest != "" {
 			m.brainQuery = rest
@@ -1438,11 +1610,10 @@ func (m tuiModel) renderHeader(width int) string {
 func (m tuiModel) renderCommandBar(width int) string {
 	innerW := width - 2
 	if m.view != tuiModeSlash {
-		prompt := lipgloss.NewStyle().Foreground(colAccent).Bold(true).Render("› ") +
-			tuiDimStyle.Render("Type ") +
-			tuiKeyStyle.Render("/") +
-			tuiDimStyle.Render(" for commands  (/push, /login, /logout, /whoami, /why, /rewind, /export-pr, /help)")
-		return tuiBarStyle.Width(innerW).Render(truncate(prompt, width-6))
+		// Truncate plain text BEFORE applying ANSI styles so escape sequences are never sliced.
+		hintText := truncate("Type / for commands  (/push, /login, /logout, /whoami, /why, /rewind, /remember, /help)", max(12, width-8))
+		prompt := lipgloss.NewStyle().Foreground(colAccent).Bold(true).Render("› ") + tuiDimStyle.Render(hintText)
+		return tuiBarStyle.Width(innerW).Render(prompt)
 	}
 
 	// Active slash command bar with clean live autocomplete menu right above the input.
