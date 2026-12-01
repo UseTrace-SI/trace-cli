@@ -227,6 +227,17 @@ func LookupWithLearned(ctx context.Context, root, path, query string, limit int,
 	}
 	brain.Status = run(ctx, root, "trace-brain", brainTimeout, &brain, brainArgs...).Status
 	code.Status = run(ctx, root, "trace-graph", 2*time.Second, &code, "--db", DBPath(root, "graph"), "--repo", root, "context", "--path", path, "--query", query, "--limit", strconv.Itoa(limit)).Status
+	// Natural-language task queries (e.g. "authentication") often match Brain
+	// memories without matching literal symbol names inside --path. When both
+	// are given and the combined lookup finds zero symbols, fall back to the
+	// file's indexed symbols so the caller still gets code context for --path.
+	if code.Status == "ready" && path != "" && query != "" && len(code.Symbols) == 0 {
+		var byPath CodeContext
+		byPath.Status = run(ctx, root, "trace-graph", 2*time.Second, &byPath, "--db", DBPath(root, "graph"), "--repo", root, "context", "--path", path, "--limit", strconv.Itoa(limit)).Status
+		if byPath.Status == "ready" && len(byPath.Symbols) > 0 {
+			code = byPath
+		}
+	}
 	// Bound even a misbehaving executable that claims the supported protocol.
 	if len(brain.Memories) > limit {
 		brain.Status = "invalid_response"

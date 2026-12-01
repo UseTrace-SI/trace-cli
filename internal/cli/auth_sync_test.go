@@ -83,17 +83,35 @@ func TestWhoamiAndLogoutEndpointsAndCLI(t *testing.T) {
 		case "/v1/cli/logout":
 			revoked = true
 			_ = json.NewEncoder(w).Encode(map[string]any{"revoked": true})
+		case "/v1/cli/refresh":
+			if revoked {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			nextTok := "trace_" + strings.Repeat("c", 43)
+			token = nextTok
+			_ = json.NewEncoder(w).Encode(syncclient.Credentials{
+				Scope:        "account",
+				ConnectionID: "conn-xyz",
+				AccessToken:  nextTok,
+				ExpiresAt:    time.Now().Add(90 * 24 * time.Hour).UnixMilli(),
+			})
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
 	defer srv.Close()
 
-	// Verify syncclient.Whoami and syncclient.RevokeConnection directly.
+	// Verify syncclient.Whoami, RefreshPersonalConnection, and RevokeConnection directly.
 	info, err := syncclient.Whoami(context.Background(), srv.Client(), srv.URL, token)
 	if err != nil || !info.Authenticated || info.Device != "Workstation" {
 		t.Fatalf("Whoami failed: %+v err=%v", info, err)
 	}
+	rotated, err := syncclient.RefreshPersonalConnection(context.Background(), srv.Client(), srv.URL, token)
+	if err != nil || rotated.ConnectionID != "conn-xyz" || rotated.AccessToken == "trace_"+strings.Repeat("b", 43) {
+		t.Fatalf("RefreshPersonalConnection failed: %+v err=%v", rotated, err)
+	}
+	token = rotated.AccessToken
 	if err := syncclient.RevokeConnection(context.Background(), srv.Client(), srv.URL, token); err != nil {
 		t.Fatalf("RevokeConnection failed: %v", err)
 	}

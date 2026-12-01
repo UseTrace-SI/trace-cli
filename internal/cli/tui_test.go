@@ -168,3 +168,41 @@ func TestTUIUninitializedAndSlashCustomCommand(t *testing.T) {
 		t.Fatalf("slash bar custom-command hint missing:\n%s", m.View())
 	}
 }
+
+func TestTUIMouseClickTabsAndNarrowRender(t *testing.T) {
+	m := tuiModel{
+		root:   "/tmp/demo",
+		width:  68,
+		height: 22,
+		steps:  []tuiStep{{seq: 2, agent: "codex", prompt: "Second"}, {seq: 1, agent: "claude-code", prompt: "First"}},
+	}
+	// Narrow terminal render must not panic or corrupt ANSI escapes.
+	out := m.View()
+	if !strings.Contains(out, "TRACE") || !strings.Contains(out, "Second") {
+		t.Fatalf("narrow render unexpected:\n%s", out)
+	}
+
+	// Click on tab 4 (Sync) on line 0 using exact tabSpans.
+	spans := m.tabSpans()
+	next, _ := m.Update(tea.MouseMsg{X: spans[tuiTabSync][0] + 1, Y: 0, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	m = next.(tuiModel)
+	if m.tab != tuiTabSync {
+		t.Fatalf("expected mouse click to switch to Sync tab (%d), got %d", tuiTabSync, m.tab)
+	}
+
+	// Click on bottom command bar opens slash mode.
+	next, _ = m.Update(tea.MouseMsg{X: 10, Y: m.height - 3, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	m = next.(tuiModel)
+	if m.view != tuiModeSlash {
+		t.Fatalf("expected click on command bar to open slash mode, got %d", m.view)
+	}
+
+	// Execute /clear clears filter & toast cleanly.
+	m.filterQuery = "codex"
+	m.toast = "old toast"
+	next, _ = m.executeSlashCommand("/clear")
+	m = next.(tuiModel)
+	if m.filterQuery != "" || m.toast != "" {
+		t.Fatalf("expected /clear to clear filter and toast, got filter=%q toast=%q", m.filterQuery, m.toast)
+	}
+}
