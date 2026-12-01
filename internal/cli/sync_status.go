@@ -95,7 +95,7 @@ func syncStatusCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if *jsonOutput {
 			return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"remote": cfg.Remote, "mode": cfg.Mode, "automatic": automatic, "paused": paused, "device": cfg.Device, "pending_rows": pending, "health": h, "expired": expired, "credential_store_available": storeReady})
 		}
-		_, err = fmt.Fprintf(c.OutOrStdout(), "Project: %s (%s)\nAutomatic sync: %t\nTrace paused: %t\nPending rows: %d\nLast success: %d\nLast error: %s\n", cfg.Remote, cfg.Mode, automatic, paused, pending, h.LastSuccess, h.LastError)
+		_, err = fmt.Fprintf(c.OutOrStdout(), "Project: %s (%s)\nAutomatic sync: %t\nTrace paused: %t\nPending rows: %d\nLast success: %s\nLast error: %s\n", cfg.Remote, cfg.Mode, automatic, paused, pending, formatUnixMillis(h.LastSuccess), h.LastError)
 		if expired {
 			if cfg.Device {
 				fmt.Fprintln(c.OutOrStdout(), "Computer connection expired: run trace login again.")

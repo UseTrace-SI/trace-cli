@@ -234,3 +234,195 @@ func projectName(namespace, base, identity string) string {
 	digest := sha256.Sum256([]byte(identity))
 	return fmt.Sprintf("%s/%s-%x", namespace, slug, digest[:6])
 }
+
+func formatUnixMillis(ms int64) string {
+	if ms <= 0 {
+		return "never"
+	}
+	return time.UnixMilli(ms).UTC().Format(time.RFC3339)
+}
+
+func logoutCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
+	var offline, project bool
+	cmd := &cobra.Command{
+		Use:   "logout",
+		Short: "Revoke this computer's Trace login and clear saved sync credentials",
+		Args:  cobra.NoArgs,
+		RunE: func(c *cobra.Command, _ []string) error {
+			remoteRevoked := false
+			removedDevice := false
+			removedProject := false
+
+			revokeAndDelete := func(cfg syncclient.Config) {
+				if cfg.Endpoint != "" {
+					if !offline && cfg.Mode == "personal" {
+						if creds, err := syncclient.LoadConfigCredentials(cfg); err == nil && creds.AccessToken != "" {
+							ctx, cancel := context.WithTimeout(c.Context(), 5*time.Second)
+							if err := syncclient.RevokeConnection(ctx, nil, cfg.Endpoint, creds.AccessToken); err == nil {
+								remoteRevoked = true
+							}
+							cancel()
+						}
+					}
+					_ = syncclient.DeleteCredentials(cfg.CredentialKey())
+				}
+			}
+
+			if path, err := userstate.Path("device.json"); err == nil {
+				if data, err := os.ReadFile(path); err == nil {
+					var cfg syncclient.Config
+					if json.Unmarshal(data, &cfg) == nil {
+						revokeAndDelete(cfg)
+					}
+					if err := os.Remove(path); err == nil {
+						removedDevice = true
+					}
+				}
+			}
+
+			if project {
+				if root, err := initializedRoot(*repoPath); err == nil {
+					lp := loginPath(root)
+					if data, err := os.ReadFile(lp); err == nil {
+						var cfg syncclient.Config
+						if json.Unmarshal(data, &cfg) == nil {
+							revokeAndDelete(cfg)
+						}
+						if err := os.Remove(lp); err == nil {
+							removedProject = true
+						}
+					}
+				}
+			}
+
+			if *jsonOutput {
+				return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{
+					"logged_out":      true,
+					"remote_revoked":  remoteRevoked,
+					"device_removed":  removedDevice,
+					"project_removed": removedProject,
+				})
+			}
+			if !removedDevice && !removedProject {
+				_, err := fmt.Fprintln(c.OutOrStdout(), "Already logged out (no saved login found).")
+				return err
+			}
+			status := "local credentials cleared"
+			if remoteRevoked {
+				status = "server connection revoked and local credentials cleared"
+			}
+			_, err := fmt.Fprintf(c.OutOrStdout(), "Logged out (%s).\n", status)
+			return err
+		},
+	}
+	cmd.Flags().BoolVar(&offline, "offline", false, "clear local credentials without contacting the server")
+	cmd.Flags().BoolVar(&project, "project", false, "also remove this repository's .trace/login.json connection")
+	return cmd
+}
+
+func whoamiCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
+	var offline bool
+	cmd := &cobra.Command{
+		Use:   "whoami",
+		Short: "Verify and display the active Trace login and connection status",
+		Args:  cobra.NoArgs,
+		RunE: func(c *cobra.Command, _ []string) error {
+			var cfg syncclient.Config
+			source := ""
+			if root, err := initializedRoot(*repoPath); err == nil {
+				if loaded, err := readSyncConfig(root); err == nil {
+					cfg = loaded
+					source = "project"
+					if loaded.Device {
+						source = "account"
+					}
+				}
+			}
+			if source == "" {
+				if path, err := userstate.Path("device.json"); err == nil {
+					if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &cfg) == nil && cfg.Endpoint != "" {
+						source = "account"
+					}
+				}
+			}
+			if source == "" {
+				if *jsonOutput {
+					return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{
+						"authenticated": false,
+						"paused":        userstate.Disabled(),
+					})
+				}
+				_, err := fmt.Fprintln(c.OutOrStdout(), "Not logged in. Run `trace login` to connect this computer.")
+				return err
+			}
+
+			localExpired := cfg.ConnectionExpiresAt > 0 && cfg.ConnectionExpiresAt <= time.Now().UnixMilli()
+			liveChecked := false
+			liveOK := false
+			liveErr := ""
+			var remoteInfo syncclient.WhoamiResult
+
+			if !offline && cfg.Mode == "personal" {
+				creds, err := syncclient.LoadConfigCredentials(cfg)
+				if err != nil {
+					liveErr = err.Error()
+				} else {
+					ctx, cancel := context.WithTimeout(c.Context(), 5*time.Second)
+					info, err := syncclient.Whoami(ctx, nil, cfg.Endpoint, creds.AccessToken)
+					cancel()
+					liveChecked = true
+					if err != nil {
+						liveErr = err.Error()
+					} else {
+						liveOK = info.Authenticated
+						remoteInfo = info
+					}
+				}
+			}
+
+			if *jsonOutput {
+				return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{
+					"authenticated": (!liveChecked && !localExpired) || liveOK,
+					"live_checked":  liveChecked,
+					"live_ok":       liveOK,
+					"live_error":    liveErr,
+					"endpoint":      cfg.Endpoint,
+					"mode":          cfg.Mode,
+					"scope":         source,
+					"device":        remoteInfo.Device,
+					"connection_id": cfg.ConnectionID,
+					"expires_at":    cfg.ConnectionExpiresAt,
+					"expired":       localExpired,
+					"paused":        userstate.Disabled(),
+				})
+			}
+
+			stateLabel := "saved locally"
+			if liveChecked {
+				if liveOK {
+					stateLabel = "verified live"
+				} else {
+					stateLabel = "invalid (" + liveErr + ")"
+				}
+			} else if localExpired {
+				stateLabel = "expired"
+			}
+			deviceName := remoteInfo.Device
+			if deviceName == "" {
+				deviceName = "this computer"
+			}
+			_, err := fmt.Fprintf(c.OutOrStdout(), "Status:     %s\nEndpoint:   %s\nScope:      %s (%s)\nDevice:     %s\nExpires:    %s\nTrace:      %s\n",
+				stateLabel,
+				cfg.Endpoint,
+				source,
+				cfg.Mode,
+				deviceName,
+				formatUnixMillis(cfg.ConnectionExpiresAt),
+				map[bool]string{true: "paused", false: "enabled"}[userstate.Disabled()],
+			)
+			return err
+		},
+	}
+	cmd.Flags().BoolVar(&offline, "offline", false, "inspect saved login metadata without contacting the server")
+	return cmd
+}

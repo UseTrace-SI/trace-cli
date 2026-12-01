@@ -56,7 +56,12 @@ func (cfg Config) Validate() error {
 		return errors.New("device login requires personal sync")
 	}
 	u, err := url.Parse(cfg.Endpoint)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+	host := ""
+	if u != nil {
+		host = strings.ToLower(u.Hostname())
+	}
+	allowLocalHTTP := os.Getenv("TRACE_ALLOW_INSECURE_LOCALHOST") == "1" && u != nil && u.Scheme == "http" && (host == "127.0.0.1" || host == "localhost")
+	if err != nil || (u.Scheme != "https" && !allowLocalHTTP) || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return errors.New("sync endpoint must be an HTTPS URL without credentials or query")
 	}
 	if cfg.Mode != "pro" && cfg.Mode != "team" && cfg.Mode != "personal" {

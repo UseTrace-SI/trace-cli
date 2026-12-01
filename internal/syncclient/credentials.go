@@ -5,9 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/UseTrace-SI/trace-cli/internal/userstate"
 )
 
 const service = "usetrace-sync"
@@ -99,21 +103,105 @@ func SaveToken(remote, token string) error {
 	return SaveCredentials(remote, Credentials{AccessToken: token})
 }
 
+func fallbackCredentialsPath() (string, error) {
+	return userstate.Path("credentials.json")
+}
+
+func readFallbackCredentialsMap() (map[string]Credentials, error) {
+	path, err := fallbackCredentialsPath()
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return map[string]Credentials{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]Credentials{}
+	if len(strings.TrimSpace(string(data))) == 0 {
+		return out, nil
+	}
+	if err := json.Unmarshal(data, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func writeFallbackCredentialsMap(entries map[string]Credentials) error {
+	path, err := fallbackCredentialsPath()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(entries, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".credentials-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if err := tmp.Chmod(0600); err != nil {
+		tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
 func SaveCredentials(remote string, credentials Credentials) error {
 	value, err := credentials.encode()
 	if remote == "" || err != nil {
 		return errors.New("missing sync credentials")
 	}
-	cmd, err := credentialSaveCommand(runtime.GOOS, remote, value)
+	if cmd, cmdErr := credentialSaveCommand(runtime.GOOS, remote, value); cmdErr == nil {
+		if runErr := cmd.Run(); runErr == nil {
+			if stored, loadErr := loadOSCredentials(remote); loadErr == nil && stored == credentials {
+				return nil
+			}
+		}
+	}
+	// Headless Linux (SSH/WSL/Docker without D-Bus secret-tool) or Windows:
+	// fall back safely to a private mode-0600 file in $TRACE_HOME.
+	entries, err := readFallbackCredentialsMap()
 	if err != nil {
-		return err
+		return fmt.Errorf("reading fallback credentials: %w", err)
 	}
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("saving token in OS credential store: %w", err)
+	entries[remote] = credentials
+	if err := writeFallbackCredentialsMap(entries); err != nil {
+		return fmt.Errorf("saving fallback credentials: %w", err)
 	}
-	stored, err := LoadCredentials(remote)
-	if err != nil || stored != credentials {
-		return errors.New("OS credential store did not preserve the connection; reconnect after unlocking the credential store")
+	return nil
+}
+
+func DeleteCredentials(remote string) error {
+	if remote == "" {
+		return nil
+	}
+	switch runtime.GOOS {
+	case "darwin":
+		_ = exec.Command("security", "delete-generic-password", "-a", remote, "-s", service).Run()
+	case "linux":
+		_ = exec.Command("secret-tool", "clear", service, remote).Run()
+	}
+	entries, err := readFallbackCredentialsMap()
+	if err != nil {
+		return nil
+	}
+	if _, ok := entries[remote]; ok {
+		delete(entries, remote)
+		return writeFallbackCredentialsMap(entries)
 	}
 	return nil
 }
@@ -153,7 +241,7 @@ func LoadToken(remote string) (string, error) {
 	return credentials.AccessToken, nil
 }
 
-func LoadCredentials(remote string) (Credentials, error) {
+func loadOSCredentials(remote string) (Credentials, error) {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "darwin":
@@ -168,4 +256,17 @@ func LoadCredentials(remote string) (Credentials, error) {
 		return Credentials{}, fmt.Errorf("loading token from OS credential store: %w", err)
 	}
 	return decodeCredentials(string(b))
+}
+
+func LoadCredentials(remote string) (Credentials, error) {
+	if creds, err := loadOSCredentials(remote); err == nil {
+		return creds, nil
+	}
+	entries, err := readFallbackCredentialsMap()
+	if err == nil {
+		if creds, ok := entries[remote]; ok && creds.AccessToken != "" {
+			return creds, nil
+		}
+	}
+	return Credentials{}, errors.New("no sync token found in OS credential store or fallback credentials file")
 }

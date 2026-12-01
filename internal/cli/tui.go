@@ -6,17 +6,23 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/companions"
+	"github.com/UseTrace-SI/trace-cli/internal/daemon"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	mcpserver "github.com/UseTrace-SI/trace-cli/internal/mcp"
+	"github.com/UseTrace-SI/trace-cli/internal/repo"
 	"github.com/UseTrace-SI/trace-cli/internal/restore"
+	"github.com/UseTrace-SI/trace-cli/internal/syncclient"
+	"github.com/UseTrace-SI/trace-cli/internal/userstate"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/spf13/cobra"
@@ -26,7 +32,8 @@ const (
 	tuiTabTimeline = 0
 	tuiTabBrain    = 1
 	tuiTabGraph    = 2
-	tuiTabStatus   = 3
+	tuiTabSync     = 3
+	tuiTabStats    = 4
 )
 
 const (
@@ -36,26 +43,58 @@ const (
 	tuiModeWhyResult = 4
 	tuiModeFilter    = 5
 	tuiModeRewind    = 6
-	tuiModePalette   = 7
+	tuiModeSlash     = 7
 	tuiModeCmdOutput = 8
+	tuiModeHelp      = 9
 )
 
-type tuiPaletteItem struct {
-	cmd  string
-	desc string
+const (
+	tuiPaneLeft  = 0
+	tuiPaneRight = 1
+)
+
+type tuiSlashCmd struct {
+	name     string // e.g. "/push"
+	usage    string // e.g. "/push" or "/why <file:line>"
+	category string // e.g. "sync", "auth", "history", "brain", "graph", "view", "system"
+	desc     string
 }
 
-var tuiPaletteCommands = []tuiPaletteItem{
-	{cmd: "doctor", desc: "Diagnose hooks, daemon, spool, and redaction key"},
-	{cmd: "companions refresh", desc: "Re-index Trace Brain memories and Trace Graph symbols"},
-	{cmd: "sync status", desc: "Check cloud sync status and pending uploads"},
-	{cmd: "sync", desc: "Upload local history to hosted platform now"},
-	{cmd: "agents", desc: "List detected and enabled AI coding agents"},
-	{cmd: "status", desc: "Show repository, daemon, and session status"},
-	{cmd: "stats", desc: "Show turn, session, and agent statistics"},
-	{cmd: "review --no-launch", desc: "Preview multi-agent headless code review plan"},
-	{cmd: "gc --dry-run", desc: "Preview garbage collection of expired keyframes"},
-	{cmd: "init", desc: "Initialize Trace in this repository"},
+var tuiSlashCommands = []tuiSlashCmd{
+	// Sync & Auth (Droid-style connection lifecycle)
+	{name: "/login", usage: "/login", category: "auth", desc: "Sign in to connect this computer to Trace"},
+	{name: "/logout", usage: "/logout", category: "auth", desc: "Revoke server token and clear saved login"},
+	{name: "/whoami", usage: "/whoami", category: "auth", desc: "Verify live connection, device, and expiry"},
+	{name: "/push", usage: "/push", category: "sync", desc: "Refresh context and upload local history now"},
+	{name: "/pull", usage: "/pull <dir>", category: "sync", desc: "Recover synced history into a fresh checkout"},
+	{name: "/sync", usage: "/sync", category: "sync", desc: "Open Sync & Auth panel"},
+	{name: "/sync-preview", usage: "/sync-preview", category: "sync", desc: "Preview upload scope & redaction (dry-run)"},
+	{name: "/auto-sync", usage: "/auto-sync on|off", category: "sync", desc: "Enable or disable background uploads for this repo"},
+
+	// History, Blame & Time-Travel
+	{name: "/why", usage: "/why <file:line>", category: "history", desc: "Rewrite-proof blame from line to prompt"},
+	{name: "/diff", usage: "/diff", category: "history", desc: "Open full colorized diff of selected step"},
+	{name: "/rewind", usage: "/rewind [step]", category: "history", desc: "Safe dry-run rewind preview (full or code-only)"},
+	{name: "/rewind-code", usage: "/rewind-code [step]", category: "history", desc: "Preview decoupled code-only rewind (preserves chat)"},
+	{name: "/export-pr", usage: "/export-pr", category: "history", desc: "Generate redacted GitHub PR Markdown summary"},
+	{name: "/filter", usage: "/filter <text>", category: "history", desc: "Filter steps, memories, or symbols"},
+
+	// Brain & Graph
+	{name: "/brain", usage: "/brain [query]", category: "brain", desc: "Open Brain tab or search memories"},
+	{name: "/brain-stale", usage: "/brain-stale", category: "brain", desc: "Cross-check Brain facts against Graph for drift"},
+	{name: "/brain-export", usage: "/brain-export", category: "brain", desc: "Export redacted Brain memories & facts as Markdown"},
+	{name: "/graph", usage: "/graph [query]", category: "graph", desc: "Open Graph tab or search symbols"},
+	{name: "/graph-report", usage: "/graph-report", category: "graph", desc: "Build self-contained offline HTML architecture report"},
+
+	// Navigation & System
+	{name: "/timeline", usage: "/timeline", category: "view", desc: "Switch to Timeline view"},
+	{name: "/stats", usage: "/stats", category: "view", desc: "Open AI Attribution & Stats view"},
+	{name: "/refresh", usage: "/refresh", category: "system", desc: "Re-index Brain memories and Graph symbols"},
+	{name: "/doctor", usage: "/doctor", category: "system", desc: "Diagnose hooks, daemon, spool, and redaction"},
+	{name: "/agents", usage: "/agents", category: "system", desc: "List detected and enabled AI coding agents"},
+	{name: "/init", usage: "/init", category: "system", desc: "Initialize Trace in this repository"},
+	{name: "/help", usage: "/help", category: "system", desc: "Show keyboard shortcuts and slash commands"},
+	{name: "/quit", usage: "/quit", category: "system", desc: "Exit Trace TUI"},
 }
 
 type tuiStep struct {
@@ -66,15 +105,42 @@ type tuiStep struct {
 	createdAt int64
 }
 
+type tuiSyncInfo struct {
+	configured bool
+	endpoint   string
+	remote     string
+	mode       string
+	device     bool
+	autoSync   bool
+	paused     bool
+	expired    bool
+	expiresAt  int64
+	pending    int64
+	health     syncclient.Health
+	daemonUp   bool
+}
+
+type tuiStatsInfo struct {
+	turns        int64
+	ops          int64
+	tokensIn     int64
+	tokensOut    int64
+	storageBytes int64
+	attribution  *attributionSummary
+}
+
 type tuiModel struct {
 	root          string
 	width         int
 	height        int
 	tab           int
 	view          int
+	pane          int
 	steps         []tuiStep
 	sessionCount  int
 	cursor        int
+	brainCursor   int
+	graphCursor   int
 	scrollRight   int
 	filterQuery   string
 	detailSeq     int64
@@ -85,8 +151,9 @@ type tuiModel struct {
 	whyText       string
 	rewindPreview string
 	rewindSeq     int64
-	paletteInput  string
-	paletteCursor int
+	rewindCode    bool
+	slashInput    string
+	slashCursor   int
 	cmdTitle      string
 	cmdOutput     string
 	uninitialized bool
@@ -95,7 +162,13 @@ type tuiModel struct {
 	graphQuery    string
 	graphCtx      companions.CodeContext
 	companionInfo companions.Report
-	statusMsg     string
+	syncInfo      tuiSyncInfo
+	statsInfo     tuiStatsInfo
+	busy          bool
+	busyLabel     string
+	spinFrame     int
+	toast         string
+	toastIsErr    bool
 	err           error
 }
 
@@ -103,6 +176,8 @@ type tuiLoadedMsg struct {
 	steps        []tuiStep
 	sessionCount int
 	companions   companions.Report
+	syncInfo     tuiSyncInfo
+	statsInfo    tuiStatsInfo
 }
 type tuiErrMsg struct{ err error }
 type tuiStepDetailMsg struct {
@@ -114,32 +189,174 @@ type tuiStepDetailMsg struct {
 type tuiDiffMsg struct{ text string }
 type tuiWhyMsg struct{ text string }
 type tuiRewindPreviewMsg struct {
-	seq  int64
-	text string
+	seq      int64
+	codeOnly bool
+	text     string
 }
 type tuiCmdOutputMsg struct {
 	title  string
 	output string
 	reload bool
+	toast  string
+	isErr  bool
 }
 type tuiContextMsg struct {
 	tab   int
 	brain companions.MemoryContext
 	graph companions.CodeContext
 }
+type tuiTickMsg time.Time
+type tuiExecDoneMsg struct {
+	label string
+	err   error
+}
 
+var tuiSpinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+
+// Clean, calm, editorial dark palette inspired by OpenCode, Charm Crush & Claude Code.
 var (
-	tuiHeaderStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("15")).Background(lipgloss.Color("62")).Padding(0, 1)
-	tuiTabActive   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("15")).Background(lipgloss.Color("63")).Padding(0, 1)
-	tuiTabIdle     = lipgloss.NewStyle().Foreground(lipgloss.Color("248")).Padding(0, 1)
-	tuiBorderStyle = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("240")).Padding(0, 1)
-	tuiSelectStyle = lipgloss.NewStyle().Bold(true).Reverse(true)
-	tuiFooterStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
-	tuiAddStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("42"))
-	tuiDelStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("196"))
-	tuiHunkStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("39")).Bold(true)
-	tuiDimStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("243"))
+	colAccent     = lipgloss.Color("#7AA2F7")
+	colText       = lipgloss.Color("#E6EDF3")
+	colMuted      = lipgloss.Color("#8B949E")
+	colSubtle     = lipgloss.Color("#484F58")
+	colBorder     = lipgloss.Color("#30363D")
+	colBorderAct  = lipgloss.Color("#7AA2F7")
+	colGreen      = lipgloss.Color("#73DACA")
+	colAmber      = lipgloss.Color("#E0AF68")
+	colRose       = lipgloss.Color("#F7768E")
+	colLavender   = lipgloss.Color("#BB9AF7")
+	colSelectBg   = lipgloss.Color("#1F2937")
+	colSurfaceBar = lipgloss.Color("#161B22")
+
+	tuiBrandStyle      = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#0D1117")).Background(colAccent).Padding(0, 1)
+	tuiRepoStyle       = lipgloss.NewStyle().Bold(true).Foreground(colText)
+	tuiTabActive       = lipgloss.NewStyle().Bold(true).Foreground(colText).Underline(true).Padding(0, 1)
+	tuiTabIdle         = lipgloss.NewStyle().Foreground(colMuted).Padding(0, 1)
+	tuiPanelStyle      = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colBorder).Padding(0, 1)
+	tuiPanelFocusStyle = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colBorderAct).Padding(0, 1)
+	tuiBarStyle        = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colBorder).Padding(0, 1)
+	tuiBarActiveStyle  = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colBorderAct).Padding(0, 1)
+	tuiSelectStyle     = lipgloss.NewStyle().Bold(true).Foreground(colText).Background(colSelectBg)
+	tuiTitleStyle      = lipgloss.NewStyle().Bold(true).Foreground(colText)
+	tuiLabelStyle      = lipgloss.NewStyle().Foreground(colMuted)
+	tuiDimStyle        = lipgloss.NewStyle().Foreground(colMuted)
+	tuiSubtleStyle     = lipgloss.NewStyle().Foreground(colSubtle)
+	tuiAddStyle        = lipgloss.NewStyle().Foreground(colGreen)
+	tuiDelStyle        = lipgloss.NewStyle().Foreground(colRose)
+	tuiHunkStyle       = lipgloss.NewStyle().Foreground(colAccent).Bold(true)
+	tuiOkDot           = lipgloss.NewStyle().Foreground(colGreen).Bold(true)
+	tuiWarnDot         = lipgloss.NewStyle().Foreground(colAmber).Bold(true)
+	tuiErrDot          = lipgloss.NewStyle().Foreground(colRose).Bold(true)
+	tuiBadgeCat        = lipgloss.NewStyle().Foreground(colLavender)
+	tuiKeyStyle        = lipgloss.NewStyle().Foreground(colText).Bold(true)
+	tuiFooterStyle     = lipgloss.NewStyle().Foreground(colMuted)
 )
+
+func tuiTick() tea.Cmd {
+	return tea.Tick(120*time.Millisecond, func(t time.Time) tea.Msg {
+		return tuiTickMsg(t)
+	})
+}
+
+func loadTUISyncInfo(root string, e *engine.Engine) tuiSyncInfo {
+	info := tuiSyncInfo{paused: userstate.Disabled()}
+	if root != "" {
+		dir := filepath.Join(root, ".trace")
+		conn, dialErr := net.DialTimeout("unix", filepath.Join(dir, "sock"), 5*time.Millisecond)
+		info.daemonUp = dialErr == nil || daemon.SpoolReady(dir)
+		if dialErr == nil {
+			conn.Close()
+		}
+	}
+	var cfg syncclient.Config
+	var err error
+	if root != "" {
+		cfg, err = readSyncConfig(root)
+	} else {
+		err = os.ErrNotExist
+	}
+	if err != nil {
+		// Fall back to global computer login when outside an initialized repo.
+		if path, pErr := userstate.Path("device.json"); pErr == nil {
+			if data, rErr := os.ReadFile(path); rErr == nil && json.Unmarshal(data, &cfg) == nil && cfg.Endpoint != "" {
+				err = nil
+			}
+		}
+	}
+	if err != nil {
+		return info
+	}
+	info.configured = true
+	info.endpoint = cfg.Endpoint
+	info.remote = cfg.Remote
+	info.mode = cfg.Mode
+	info.device = cfg.Device
+	info.autoSync = cfg.AutoSync && !info.paused
+	info.expiresAt = cfg.ConnectionExpiresAt
+	info.expired = cfg.ConnectionExpiresAt > 0 && cfg.ConnectionExpiresAt <= time.Now().UnixMilli()
+
+	if root == "" || e == nil {
+		return info
+	}
+	if h, hErr := syncclient.ReadHealth(repo.TraceDir(root)); hErr == nil && h.ConnectionID == cfg.ConnectionID {
+		info.health = h
+	}
+	var state syncclient.State
+	if data, rErr := os.ReadFile(filepath.Join(repo.TraceDir(root), "sync-state.json")); rErr == nil {
+		_ = json.Unmarshal(data, &state)
+	}
+	expected := cfg.Endpoint + "|" + cfg.Remote + "|" + cfg.Mode + "|v2"
+	if cfg.Mode == "personal" {
+		expected += "|" + cfg.ConnectionID
+	}
+	if state.Target != expected {
+		state.Cursors = nil
+	}
+	for _, table := range []string{"sessions", "turns", "keyframes", "ops", "commits", "messages", "sync_updates", "context_snapshots"} {
+		if table == "context_snapshots" && cfg.Mode != "personal" {
+			continue
+		}
+		query := "SELECT count(*) FROM " + table + " WHERE id>?"
+		args := []any{state.Cursors[table]}
+		if table == "commits" {
+			query = "SELECT count(*) FROM commits"
+			args = nil
+			if state.Cursors[table] != "" {
+				if at, sha, ok := strings.Cut(state.Cursors[table], ":"); ok {
+					if millis, pErr := strconv.ParseInt(at, 10, 64); pErr == nil {
+						query += " WHERE (at,sha)>(?,?)"
+						args = []any{millis, sha}
+					}
+				}
+			}
+		}
+		var count int64
+		if qErr := e.DB.QueryRow(query, args...).Scan(&count); qErr == nil {
+			info.pending += count
+		}
+	}
+	return info
+}
+
+func loadTUIStatsInfo(root string, e *engine.Engine) tuiStatsInfo {
+	var st tuiStatsInfo
+	if e == nil {
+		return st
+	}
+	_ = e.DB.QueryRow("SELECT COUNT(*) FROM turns").Scan(&st.turns)
+	_ = e.DB.QueryRow("SELECT COUNT(*) FROM ops").Scan(&st.ops)
+	_ = e.DB.QueryRow("SELECT COALESCE(SUM(tokens_in),0),COALESCE(SUM(tokens_out),0) FROM turns").Scan(&st.tokensIn, &st.tokensOut)
+	if attr, err := computeAttribution(e.DB.DB); err == nil {
+		st.attribution = attr
+	}
+	_ = filepath.Walk(repo.TraceDir(root), func(_ string, info os.FileInfo, err error) error {
+		if err == nil && !info.IsDir() {
+			st.storageBytes += info.Size()
+		}
+		return nil
+	})
+	return st
+}
 
 func tuiInit(root string) tea.Cmd {
 	return func() tea.Msg {
@@ -167,7 +384,13 @@ func tuiInit(root string) tea.Cmd {
 		if b, err := os.ReadFile(filepath.Join(root, ".trace", "companions", "status.json")); err == nil {
 			_ = json.Unmarshal(b, &comp)
 		}
-		return tuiLoadedMsg{steps: steps, sessionCount: sessions, companions: comp}
+		return tuiLoadedMsg{
+			steps:        steps,
+			sessionCount: sessions,
+			companions:   comp,
+			syncInfo:     loadTUISyncInfo(root, e),
+			statsInfo:    loadTUIStatsInfo(root, e),
+		}
 	}
 }
 
@@ -200,21 +423,21 @@ func tuiLoadStepDetail(root string, seq int64) tea.Cmd {
 			diff.WriteString(unifiedDiff(p, oldText, newText))
 		}
 		var detail strings.Builder
-		fmt.Fprintf(&detail, "Step #%d  [%s]  tag=%s\n", seq, nonEmpty(agent, "unknown"), nonEmpty(tag, "-"))
+		fmt.Fprintf(&detail, "Step #%d  ·  %s  ·  %s\n", seq, nonEmpty(agent, "unknown"), nonEmpty(tag, "turn"))
 		if strings.TrimSpace(prompt) != "" {
-			fmt.Fprintf(&detail, "\nPrompt:\n%s\n", strings.TrimSpace(prompt))
+			fmt.Fprintf(&detail, "\nPrompt\n%s\n", strings.TrimSpace(prompt))
 		}
 		if strings.TrimSpace(reasoning) != "" {
-			fmt.Fprintf(&detail, "\nReasoning:\n%s\n", truncate(strings.TrimSpace(reasoning), 600))
+			fmt.Fprintf(&detail, "\nReasoning\n%s\n", truncate(strings.TrimSpace(reasoning), 500))
 		}
 		if len(files) > 0 {
-			fmt.Fprintf(&detail, "\nChanged Files (%d):\n", len(files))
+			fmt.Fprintf(&detail, "\nFiles (%d)\n", len(files))
 			for i, f := range files {
-				if i >= 25 {
-					fmt.Fprintf(&detail, "  ... +%d more\n", len(files)-25)
+				if i >= 20 {
+					fmt.Fprintf(&detail, "  … +%d more\n", len(files)-20)
 					break
 				}
-				fmt.Fprintf(&detail, "  • %s\n", f)
+				fmt.Fprintf(&detail, "  · %s\n", f)
 			}
 		}
 		return tuiStepDetailMsg{seq: seq, detail: detail.String(), diff: diff.String(), files: files}
@@ -248,16 +471,16 @@ func tuiLoadDiff(root string, seq int64) tea.Cmd {
 	}
 }
 
-func tuiLoadRewindPreview(root string, seq int64) tea.Cmd {
+func tuiLoadRewindPreview(root string, seq int64, codeOnly bool) tea.Cmd {
 	return func() tea.Msg {
 		e, err := engine.Open(root)
 		if err != nil {
-			return tuiRewindPreviewMsg{text: fmt.Sprintf("error: %v", err)}
+			return tuiRewindPreviewMsg{seq: seq, codeOnly: codeOnly, text: fmt.Sprintf("error: %v", err)}
 		}
 		defer e.Close()
 		target, err := e.ManifestAt(seq)
 		if err != nil {
-			return tuiRewindPreviewMsg{text: fmt.Sprintf("cannot read keyframe #%d: %v", seq, err)}
+			return tuiRewindPreviewMsg{seq: seq, codeOnly: codeOnly, text: fmt.Sprintf("cannot read keyframe #%d: %v", seq, err)}
 		}
 		var latestSeq int64
 		latest := manifest.Manifest{}
@@ -266,10 +489,13 @@ func tuiLoadRewindPreview(root string, seq int64) tea.Cmd {
 		}
 		plan := restore.Plan(latest, target)
 		var b strings.Builder
-		fmt.Fprintf(&b, "Rewind Dry-Run Preview -> Step #%d (from latest #%d)\n", seq, latestSeq)
-		fmt.Fprintf(&b, "No files are modified here. Run `trace rewind %d` to apply.\n\n", seq)
+		modeNote := "Full rewind (creates safety keyframe first)"
+		if codeOnly {
+			modeNote = "Code-only rewind (--code-only · conversation context preserved)"
+		}
+		fmt.Fprintf(&b, "Rewind Dry-Run Preview  ->  Step #%d (from #%d)\n%s\n\n", seq, latestSeq, modeNote)
 		if len(plan) == 0 {
-			b.WriteString("Working state matches target keyframe (0 files changed).\n")
+			b.WriteString("Working tree already matches target keyframe (0 files changed).\n")
 		} else {
 			fmt.Fprintf(&b, "Files affected (%d):\n", len(plan))
 			for _, f := range plan {
@@ -285,23 +511,41 @@ func tuiLoadRewindPreview(root string, seq int64) tea.Cmd {
 				fmt.Fprintf(&b, "  %s %s\n", marker, f)
 			}
 		}
-		return tuiRewindPreviewMsg{seq: seq, text: b.String()}
+		return tuiRewindPreviewMsg{seq: seq, codeOnly: codeOnly, text: b.String()}
 	}
 }
 
 func tuiExecCommand(root, cmdLine string, reload bool) tea.Cmd {
+	return tuiExecBinary(root, "", cmdLine, reload)
+}
+
+func tuiExecBinary(root, binaryName, cmdLine string, reload bool) tea.Cmd {
 	return func() tea.Msg {
 		fields := strings.Fields(strings.TrimSpace(cmdLine))
 		if len(fields) == 0 {
 			return tuiCmdOutputMsg{title: "trace", output: "(empty command)"}
 		}
-		exe, err := os.Executable()
-		if err != nil {
-			exe = "trace"
-		}
+		exe := binaryName
+		titlePrefix := binaryName
 		args := []string{}
-		if root != "" {
-			args = append(args, "--repo", root)
+		if exe == "" {
+			var err error
+			exe, err = os.Executable()
+			if err != nil {
+				exe = "trace"
+			}
+			titlePrefix = "trace"
+			if root != "" {
+				args = append(args, "--repo", root)
+			}
+		} else {
+			// Look for sibling binary next to `trace` first, then PATH.
+			if self, err := os.Executable(); err == nil {
+				candidate := filepath.Join(filepath.Dir(self), exe)
+				if _, stErr := os.Stat(candidate); stErr == nil {
+					exe = candidate
+				}
+			}
 		}
 		args = append(args, fields...)
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -312,17 +556,48 @@ func tuiExecCommand(root, cmdLine string, reload bool) tea.Cmd {
 		}
 		out, err := cmd.CombinedOutput()
 		text := strings.TrimSpace(string(out))
+		isErr := err != nil
 		if err != nil {
 			if text != "" {
 				text += "\n\n"
 			}
-			text += fmt.Sprintf("exit error: %v", err)
+			text += fmt.Sprintf("error: %v", err)
 		}
 		if text == "" {
 			text = "(completed with no output)"
 		}
-		return tuiCmdOutputMsg{title: "trace " + strings.Join(fields, " "), output: text, reload: reload}
+		toast := titlePrefix + " " + fields[0] + " done"
+		if isErr {
+			toast = titlePrefix + " " + fields[0] + " failed"
+		}
+		return tuiCmdOutputMsg{
+			title:  titlePrefix + " " + strings.Join(fields, " "),
+			output: text,
+			reload: reload,
+			toast:  toast,
+			isErr:  isErr,
+		}
 	}
+}
+
+func tuiInteractiveExec(root string, args ...string) tea.Cmd {
+	exe, err := os.Executable()
+	if err != nil {
+		exe = "trace"
+	}
+	full := []string{}
+	if root != "" {
+		full = append(full, "--repo", root)
+	}
+	full = append(full, args...)
+	c := exec.Command(exe, full...)
+	if root != "" {
+		c.Dir = root
+	}
+	label := "trace " + strings.Join(args, " ")
+	return tea.ExecProcess(c, func(err error) tea.Msg {
+		return tuiExecDoneMsg{label: label, err: err}
+	})
 }
 
 func tuiQueryCompanions(root string, tab int, query string) tea.Cmd {
@@ -334,7 +609,7 @@ func tuiQueryCompanions(root string, tab int, query string) tea.Cmd {
 		defer e.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
-		out, err := mcpserver.GetContextWithLearned(ctx, e, mcpserver.ContextInput{Query: query, Limit: 20}, companions.LearnedOptions{})
+		out, err := mcpserver.GetContextWithLearned(ctx, e, mcpserver.ContextInput{Query: query, Limit: 30}, companions.LearnedOptions{})
 		if err != nil {
 			return tuiContextMsg{tab: tab}
 		}
@@ -344,9 +619,9 @@ func tuiQueryCompanions(root string, tab int, query string) tea.Cmd {
 
 func (m tuiModel) Init() tea.Cmd {
 	if m.uninitialized {
-		return nil
+		return tuiTick()
 	}
-	return tuiInit(m.root)
+	return tea.Batch(tuiInit(m.root), tuiTick())
 }
 
 func (m tuiModel) filteredSteps() []tuiStep {
@@ -366,21 +641,69 @@ func (m tuiModel) filteredSteps() []tuiStep {
 	return out
 }
 
+func (m tuiModel) filteredSlashCommands() []tuiSlashCmd {
+	raw := strings.TrimSpace(m.slashInput)
+	// Match against the first token (before any inline arguments).
+	token := raw
+	if idx := strings.IndexByte(token, ' '); idx >= 0 {
+		token = token[:idx]
+	}
+	q := strings.ToLower(strings.TrimPrefix(token, "/"))
+	if q == "" {
+		return tuiSlashCommands
+	}
+	var prefixMatches, containsMatches []tuiSlashCmd
+	for _, item := range tuiSlashCommands {
+		bare := strings.TrimPrefix(strings.ToLower(item.name), "/")
+		if strings.HasPrefix(bare, q) {
+			prefixMatches = append(prefixMatches, item)
+		} else if strings.Contains(bare, q) || strings.Contains(strings.ToLower(item.desc), q) || strings.Contains(strings.ToLower(item.category), q) {
+			containsMatches = append(containsMatches, item)
+		}
+	}
+	return append(prefixMatches, containsMatches...)
+}
+
 func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		return m, nil
+	case tuiTickMsg:
+		if m.busy {
+			m.spinFrame = (m.spinFrame + 1) % len(tuiSpinnerFrames)
+		}
+		return m, tuiTick()
 	case tuiErrMsg:
 		m.err = msg.err
 		return m, tea.Quit
+	case tuiExecDoneMsg:
+		m.busy = false
+		m.busyLabel = ""
+		if msg.err != nil {
+			m.toast = msg.label + " failed"
+			m.toastIsErr = true
+		} else {
+			m.toast = msg.label + " completed"
+			m.toastIsErr = false
+		}
+		if !m.uninitialized {
+			return m, tuiInit(m.root)
+		}
+		m.syncInfo = loadTUISyncInfo(m.root, nil)
+		return m, nil
 	case tuiLoadedMsg:
 		m.steps = msg.steps
 		m.sessionCount = msg.sessionCount
 		m.companionInfo = msg.companions
-		m.cursor = 0
+		m.syncInfo = msg.syncInfo
+		m.statsInfo = msg.statsInfo
+		m.uninitialized = false
+		if m.cursor >= len(m.steps) {
+			m.cursor = 0
+		}
 		if len(m.steps) > 0 {
-			return m, tuiLoadStepDetail(m.root, m.steps[0].seq)
+			return m, tuiLoadStepDetail(m.root, m.steps[m.cursor].seq)
 		}
 		return m, nil
 	case tuiStepDetailMsg:
@@ -399,9 +722,12 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.whyText = msg.text
 		m.view = tuiModeWhyResult
 		m.scrollRight = 0
+		m.busy = false
+		m.busyLabel = ""
 		return m, nil
 	case tuiRewindPreviewMsg:
 		m.rewindSeq = msg.seq
+		m.rewindCode = msg.codeOnly
 		m.rewindPreview = msg.text
 		m.view = tuiModeRewind
 		m.scrollRight = 0
@@ -411,7 +737,12 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.cmdOutput = msg.output
 		m.view = tuiModeCmdOutput
 		m.scrollRight = 0
-		m.statusMsg = ""
+		m.busy = false
+		m.busyLabel = ""
+		if msg.toast != "" {
+			m.toast = msg.toast
+			m.toastIsErr = msg.isErr
+		}
 		if msg.reload && m.root != "" {
 			return m, tuiInit(m.root)
 		}
@@ -419,8 +750,17 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tuiContextMsg:
 		m.brainCtx = msg.brain
 		m.graphCtx = msg.graph
-		m.statusMsg = ""
+		m.busy = false
+		m.busyLabel = ""
+		if m.brainCursor >= len(m.brainCtx.Memories) {
+			m.brainCursor = 0
+		}
+		if m.graphCursor >= len(m.graphCtx.Symbols) {
+			m.graphCursor = 0
+		}
 		return m, nil
+	case tea.MouseMsg:
+		return m.handleMouse(msg)
 	case tea.KeyMsg:
 		if m.view == tuiModeWhyInput {
 			return m.handleWhyInput(msg)
@@ -428,177 +768,471 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.view == tuiModeFilter {
 			return m.handleFilterInput(msg)
 		}
-		if m.view == tuiModePalette {
-			return m.handlePaletteInput(msg)
+		if m.view == tuiModeSlash {
+			return m.handleSlashInput(msg)
 		}
-		switch msg.String() {
-		case "q", "ctrl+c":
-			return m, tea.Quit
-		case ":", "ctrl+p":
-			m.view = tuiModePalette
-			m.paletteInput = ""
-			m.paletteCursor = 0
-			return m, nil
-		case "D":
-			m.statusMsg = "Running trace doctor..."
-			return m, tuiExecCommand(m.root, "doctor", false)
-		case "R":
-			m.statusMsg = "Refreshing Brain & Graph companions..."
-			return m, tuiExecCommand(m.root, "companions refresh", true)
-		case "S":
-			m.statusMsg = "Checking sync status..."
-			return m, tuiExecCommand(m.root, "sync status", false)
-		case "y":
-			if m.view == tuiModeRewind && m.rewindSeq > 0 {
-				m.statusMsg = fmt.Sprintf("Rewinding to step #%d...", m.rewindSeq)
-				return m, tuiExecCommand(m.root, fmt.Sprintf("rewind %d", m.rewindSeq), true)
-			}
-		case "1":
-			m.tab, m.view, m.scrollRight = tuiTabTimeline, tuiModeNormal, 0
-			return m, nil
-		case "2":
-			m.tab, m.view, m.scrollRight = tuiTabBrain, tuiModeNormal, 0
-			m.statusMsg = "Loading Brain memories..."
-			return m, tuiQueryCompanions(m.root, tuiTabBrain, m.brainQuery)
-		case "3":
-			m.tab, m.view, m.scrollRight = tuiTabGraph, tuiModeNormal, 0
-			m.statusMsg = "Loading Graph symbols..."
-			return m, tuiQueryCompanions(m.root, tuiTabGraph, m.graphQuery)
-		case "4":
-			m.tab, m.view, m.scrollRight = tuiTabStatus, tuiModeNormal, 0
-			return m, nil
-		case "tab":
-			m.tab = (m.tab + 1) % 4
-			m.view, m.scrollRight = tuiModeNormal, 0
-			if m.tab == tuiTabBrain {
-				m.statusMsg = "Loading Brain memories..."
-				return m, tuiQueryCompanions(m.root, tuiTabBrain, m.brainQuery)
-			}
-			if m.tab == tuiTabGraph {
-				m.statusMsg = "Loading Graph symbols..."
-				return m, tuiQueryCompanions(m.root, tuiTabGraph, m.graphQuery)
-			}
-			return m, nil
-		case "/":
-			if m.tab == tuiTabTimeline || m.tab == tuiTabBrain || m.tab == tuiTabGraph {
-				m.view = tuiModeFilter
-			}
-			return m, nil
-		case "up", "k":
-			if m.view == tuiModeFullDiff || m.view == tuiModeWhyResult || m.view == tuiModeRewind || m.tab != tuiTabTimeline {
-				if m.scrollRight > 0 {
-					m.scrollRight--
-				}
-				return m, nil
-			}
+		return m.handleNormalKey(msg)
+	}
+	return m, nil
+}
+
+func (m tuiModel) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+	switch msg.Button {
+	case tea.MouseButtonWheelUp:
+		if m.view == tuiModeNormal && m.pane == tuiPaneLeft && m.tab == tuiTabTimeline {
 			visible := m.filteredSteps()
 			if m.cursor > 0 && len(visible) > 0 {
 				m.cursor--
 				return m, tuiLoadStepDetail(m.root, visible[m.cursor].seq)
 			}
-		case "down", "j":
-			if m.view == tuiModeFullDiff || m.view == tuiModeWhyResult || m.view == tuiModeRewind || m.tab != tuiTabTimeline {
-				m.scrollRight++
-				return m, nil
+		} else if m.scrollRight > 0 {
+			m.scrollRight -= 3
+			if m.scrollRight < 0 {
+				m.scrollRight = 0
 			}
+		}
+	case tea.MouseButtonWheelDown:
+		if m.view == tuiModeNormal && m.pane == tuiPaneLeft && m.tab == tuiTabTimeline {
 			visible := m.filteredSteps()
 			if m.cursor < len(visible)-1 {
 				m.cursor++
 				return m, tuiLoadStepDetail(m.root, visible[m.cursor].seq)
 			}
-		case "pgdown", "ctrl+d":
-			m.scrollRight += 10
-		case "pgup", "ctrl+u":
-			m.scrollRight -= 10
-			if m.scrollRight < 0 {
-				m.scrollRight = 0
-			}
-		case "d", "enter":
-			visible := m.filteredSteps()
-			if m.tab == tuiTabTimeline && (m.view == tuiModeNormal || m.view == 1) && len(visible) > 0 {
-				seq := visible[m.cursor].seq
-				if m.diffText != "" && m.detailSeq == seq && msg.String() == "enter" {
-					m.view = tuiModeFullDiff
-					m.scrollRight = 0
-					return m, nil
-				}
-				return m, tuiLoadDiff(m.root, seq)
-			}
-		case "w":
-			if m.tab == tuiTabTimeline && m.view == tuiModeNormal {
-				m.view = tuiModeWhyInput
-				m.whyInput = ""
-			}
-		case "r":
-			visible := m.filteredSteps()
-			if m.tab == tuiTabTimeline && m.view == tuiModeNormal && len(visible) > 0 {
-				return m, tuiLoadRewindPreview(m.root, visible[m.cursor].seq)
-			}
-		case "esc", "backspace":
-			if m.view != tuiModeNormal {
-				m.view = tuiModeNormal
-				m.scrollRight = 0
-			} else if m.tab == tuiTabTimeline && m.filterQuery != "" {
-				m.filterQuery = ""
-				m.cursor = 0
+		} else {
+			m.scrollRight += 3
+		}
+	case tea.MouseButtonLeft:
+		if msg.Action == tea.MouseActionPress && msg.Y == 0 {
+			// Clickable top tab strip approximation.
+			if msg.X >= m.width-20 {
+				return m, nil
 			}
 		}
 	}
 	return m, nil
 }
 
-func (m tuiModel) filteredPalette() []tuiPaletteItem {
-	q := strings.ToLower(strings.TrimSpace(m.paletteInput))
-	if q == "" {
-		return tuiPaletteCommands
-	}
-	var out []tuiPaletteItem
-	for _, item := range tuiPaletteCommands {
-		if strings.Contains(strings.ToLower(item.cmd), q) || strings.Contains(strings.ToLower(item.desc), q) {
-			out = append(out, item)
+func (m tuiModel) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "q", "ctrl+c":
+		return m, tea.Quit
+	case "/", ":", "ctrl+p":
+		m.view = tuiModeSlash
+		m.slashInput = ""
+		m.slashCursor = 0
+		return m, nil
+	case "?":
+		if m.view == tuiModeHelp {
+			m.view = tuiModeNormal
+		} else {
+			m.view = tuiModeHelp
+			m.scrollRight = 0
+		}
+		return m, nil
+	case "f":
+		if m.view == tuiModeNormal && (m.tab == tuiTabTimeline || m.tab == tuiTabBrain || m.tab == tuiTabGraph) {
+			m.view = tuiModeFilter
+		}
+		return m, nil
+	case "h", "left":
+		if m.view == tuiModeNormal {
+			m.pane = tuiPaneLeft
+		}
+		return m, nil
+	case "l", "right":
+		if m.view == tuiModeNormal {
+			m.pane = tuiPaneRight
+		}
+		return m, nil
+	case "1":
+		return m.switchTab(tuiTabTimeline)
+	case "2":
+		return m.switchTab(tuiTabBrain)
+	case "3":
+		return m.switchTab(tuiTabGraph)
+	case "4":
+		return m.switchTab(tuiTabSync)
+	case "5":
+		return m.switchTab(tuiTabStats)
+	case "tab":
+		return m.switchTab((m.tab + 1) % 5)
+	case "shift+tab":
+		return m.switchTab((m.tab + 4) % 5)
+	case "D":
+		return m.startCmd("Running doctor...", "", "doctor", false)
+	case "R":
+		return m.startCmd("Refreshing Brain & Graph...", "", "companions refresh", true)
+	case "P":
+		return m.startCmd("Pushing history to Trace...", "", "sync push", true)
+	case "p":
+		if m.tab == tuiTabSync && m.view == tuiModeNormal {
+			return m.startCmd("Previewing sync...", "", "sync --dry-run", false)
+		}
+	case "a":
+		if m.tab == tuiTabSync && m.view == tuiModeNormal {
+			sub := "sync enable-auto"
+			if m.syncInfo.autoSync {
+				sub = "sync disable-auto"
+			}
+			return m.startCmd("Updating auto-sync...", "", sub, true)
+		}
+	case "v":
+		if m.tab == tuiTabSync && m.view == tuiModeNormal {
+			return m.startCmd("Verifying live connection...", "", "whoami", false)
+		}
+	case "L":
+		if m.tab == tuiTabSync && m.view == tuiModeNormal {
+			m.busy = true
+			m.busyLabel = "Signing in..."
+			return m, tuiInteractiveExec(m.root, "login")
+		}
+	case "X":
+		if m.tab == tuiTabSync && m.view == tuiModeNormal {
+			return m.startCmd("Logging out...", "", "logout", true)
+		}
+	case "e":
+		if m.view == tuiModeNormal {
+			switch m.tab {
+			case tuiTabTimeline:
+				return m.startCmd("Exporting PR Markdown...", "", "export --format pr-markdown", false)
+			case tuiTabBrain:
+				return m.startCmd("Exporting Brain Markdown...", "trace-brain", "export --format md", false)
+			case tuiTabGraph:
+				return m.startCmd("Building Graph HTML report...", "trace-graph", "report --format html", false)
+			}
+		}
+	case "c":
+		if m.view == tuiModeRewind && m.rewindSeq > 0 {
+			return m.startCmd(fmt.Sprintf("Code-only rewind to #%d...", m.rewindSeq), "", fmt.Sprintf("rewind %d --code-only", m.rewindSeq), true)
+		}
+		if m.view == tuiModeNormal && m.tab == tuiTabBrain {
+			return m.startCmd("Checking stale Brain facts...", "trace-brain", "facts check-stale", false)
+		}
+	case "y":
+		if m.view == tuiModeRewind && m.rewindSeq > 0 {
+			cmd := fmt.Sprintf("rewind %d", m.rewindSeq)
+			if m.rewindCode {
+				cmd += " --code-only"
+			}
+			return m.startCmd(fmt.Sprintf("Rewinding to #%d...", m.rewindSeq), "", cmd, true)
+		}
+	case "up", "k":
+		if m.view != tuiModeNormal || m.pane == tuiPaneRight || m.tab == tuiTabSync || m.tab == tuiTabStats {
+			if m.scrollRight > 0 {
+				m.scrollRight--
+			}
+			return m, nil
+		}
+		switch m.tab {
+		case tuiTabTimeline:
+			visible := m.filteredSteps()
+			if m.cursor > 0 && len(visible) > 0 {
+				m.cursor--
+				return m, tuiLoadStepDetail(m.root, visible[m.cursor].seq)
+			}
+		case tuiTabBrain:
+			if m.brainCursor > 0 {
+				m.brainCursor--
+				m.scrollRight = 0
+			}
+		case tuiTabGraph:
+			if m.graphCursor > 0 {
+				m.graphCursor--
+				m.scrollRight = 0
+			}
+		}
+	case "down", "j":
+		if m.view != tuiModeNormal || m.pane == tuiPaneRight || m.tab == tuiTabSync || m.tab == tuiTabStats {
+			m.scrollRight++
+			return m, nil
+		}
+		switch m.tab {
+		case tuiTabTimeline:
+			visible := m.filteredSteps()
+			if m.cursor < len(visible)-1 {
+				m.cursor++
+				return m, tuiLoadStepDetail(m.root, visible[m.cursor].seq)
+			}
+		case tuiTabBrain:
+			if m.brainCursor < len(m.brainCtx.Memories)-1 {
+				m.brainCursor++
+				m.scrollRight = 0
+			}
+		case tuiTabGraph:
+			if m.graphCursor < len(m.graphCtx.Symbols)-1 {
+				m.graphCursor++
+				m.scrollRight = 0
+			}
+		}
+	case "pgdown", "ctrl+d":
+		m.scrollRight += 10
+	case "pgup", "ctrl+u":
+		m.scrollRight -= 10
+		if m.scrollRight < 0 {
+			m.scrollRight = 0
+		}
+	case "d", "enter":
+		visible := m.filteredSteps()
+		if m.tab == tuiTabTimeline && (m.view == tuiModeNormal || m.view == 1) && len(visible) > 0 {
+			seq := visible[m.cursor].seq
+			if m.diffText != "" && m.detailSeq == seq && msg.String() == "enter" {
+				m.view = tuiModeFullDiff
+				m.scrollRight = 0
+				return m, nil
+			}
+			return m, tuiLoadDiff(m.root, seq)
+		}
+	case "w":
+		if m.view == tuiModeNormal {
+			m.view = tuiModeWhyInput
+			m.whyInput = ""
+		}
+	case "r":
+		visible := m.filteredSteps()
+		if m.tab == tuiTabTimeline && m.view == tuiModeNormal && len(visible) > 0 {
+			return m, tuiLoadRewindPreview(m.root, visible[m.cursor].seq, false)
+		}
+	case "esc", "backspace":
+		if m.view != tuiModeNormal {
+			m.view = tuiModeNormal
+			m.scrollRight = 0
+		} else if m.tab == tuiTabTimeline && m.filterQuery != "" {
+			m.filterQuery = ""
+			m.cursor = 0
+		} else if m.toast != "" {
+			m.toast = ""
 		}
 	}
-	return out
+	return m, nil
 }
 
-func (m tuiModel) handlePaletteInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	items := m.filteredPalette()
+func (m tuiModel) switchTab(tab int) (tea.Model, tea.Cmd) {
+	m.tab = tab
+	m.view = tuiModeNormal
+	m.pane = tuiPaneLeft
+	m.scrollRight = 0
+	if tab == tuiTabBrain && !m.uninitialized {
+		m.busy = true
+		m.busyLabel = "Loading Brain..."
+		return m, tuiQueryCompanions(m.root, tuiTabBrain, m.brainQuery)
+	}
+	if tab == tuiTabGraph && !m.uninitialized {
+		m.busy = true
+		m.busyLabel = "Loading Graph..."
+		return m, tuiQueryCompanions(m.root, tuiTabGraph, m.graphQuery)
+	}
+	return m, nil
+}
+
+func (m tuiModel) startCmd(label, binary, args string, reload bool) (tea.Model, tea.Cmd) {
+	m.busy = true
+	m.busyLabel = label
+	return m, tuiExecBinary(m.root, binary, args, reload)
+}
+
+func (m tuiModel) executeSlashCommand(raw string) (tea.Model, tea.Cmd) {
+	raw = strings.TrimSpace(raw)
+	raw = strings.TrimPrefix(raw, "/")
+	if raw == "" {
+		m.view = tuiModeNormal
+		return m, nil
+	}
+	fields := strings.Fields(raw)
+	name := strings.ToLower(fields[0])
+	rest := ""
+	if len(fields) > 1 {
+		rest = strings.TrimSpace(raw[len(fields[0]):])
+	}
+
+	m.view = tuiModeNormal
+	m.slashInput = ""
+	m.slashCursor = 0
+
+	switch name {
+	case "quit", "exit", "q":
+		return m, tea.Quit
+	case "help", "?":
+		m.view = tuiModeHelp
+		m.scrollRight = 0
+		return m, nil
+	case "timeline":
+		return m.switchTab(tuiTabTimeline)
+	case "sync":
+		return m.switchTab(tuiTabSync)
+	case "stats":
+		if rest != "" {
+			return m.startCmd("Running stats...", "", "stats "+rest, false)
+		}
+		return m.switchTab(tuiTabStats)
+	case "brain":
+		if rest != "" {
+			m.brainQuery = rest
+		}
+		return m.switchTab(tuiTabBrain)
+	case "graph":
+		if rest != "" {
+			m.graphQuery = rest
+		}
+		return m.switchTab(tuiTabGraph)
+	case "filter":
+		switch m.tab {
+		case tuiTabBrain:
+			m.brainQuery = rest
+			return m.switchTab(tuiTabBrain)
+		case tuiTabGraph:
+			m.graphQuery = rest
+			return m.switchTab(tuiTabGraph)
+		default:
+			m.filterQuery = rest
+			m.cursor = 0
+			visible := m.filteredSteps()
+			if len(visible) > 0 {
+				return m, tuiLoadStepDetail(m.root, visible[0].seq)
+			}
+			return m, nil
+		}
+	case "login":
+		m.busy = true
+		m.busyLabel = "Signing in..."
+		return m, tuiInteractiveExec(m.root, "login")
+	case "logout":
+		cmd := "logout"
+		if rest != "" {
+			cmd += " " + rest
+		}
+		return m.startCmd("Logging out...", "", cmd, true)
+	case "whoami":
+		cmd := "whoami"
+		if rest != "" {
+			cmd += " " + rest
+		}
+		return m.startCmd("Checking connection...", "", cmd, false)
+	case "push":
+		cmd := "sync push"
+		if rest != "" {
+			cmd += " " + rest
+		}
+		return m.startCmd("Pushing to Trace...", "", cmd, true)
+	case "pull":
+		if rest == "" {
+			m.toast = "Usage: /pull <fresh-checkout-dir>"
+			m.toastIsErr = true
+			return m, nil
+		}
+		return m.startCmd("Pulling history...", "", "sync pull --into "+rest, false)
+	case "sync-preview":
+		return m.startCmd("Previewing upload...", "", "sync --dry-run", false)
+	case "auto-sync":
+		arg := strings.ToLower(strings.TrimSpace(rest))
+		if arg == "off" || arg == "disable" || arg == "false" {
+			return m.startCmd("Disabling auto-sync...", "", "sync disable-auto", true)
+		}
+		return m.startCmd("Enabling auto-sync...", "", "sync enable-auto", true)
+	case "why":
+		if rest == "" {
+			m.view = tuiModeWhyInput
+			m.whyInput = ""
+			return m, nil
+		}
+		m.busy = true
+		m.busyLabel = "Looking up " + rest + "..."
+		return m, tuiWhy(m.root, rest)
+	case "diff":
+		visible := m.filteredSteps()
+		if len(visible) == 0 {
+			m.toast = "No step selected"
+			return m, nil
+		}
+		return m, tuiLoadDiff(m.root, visible[m.cursor].seq)
+	case "rewind", "rewind-code":
+		codeOnly := name == "rewind-code" || strings.Contains(rest, "--code-only")
+		clean := strings.TrimSpace(strings.ReplaceAll(rest, "--code-only", ""))
+		var seq int64
+		if clean != "" {
+			n, err := strconv.ParseInt(clean, 10, 64)
+			if err != nil {
+				m.toast = "Invalid step number: " + clean
+				m.toastIsErr = true
+				return m, nil
+			}
+			seq = n
+		} else {
+			visible := m.filteredSteps()
+			if len(visible) == 0 {
+				m.toast = "No step available to rewind"
+				return m, nil
+			}
+			seq = visible[m.cursor].seq
+		}
+		return m, tuiLoadRewindPreview(m.root, seq, codeOnly)
+	case "export-pr":
+		return m.startCmd("Exporting PR Markdown...", "", "export --format pr-markdown", false)
+	case "brain-stale":
+		return m.startCmd("Checking stale Brain facts...", "trace-brain", "facts check-stale", false)
+	case "brain-export":
+		return m.startCmd("Exporting Brain Markdown...", "trace-brain", "export --format md", false)
+	case "graph-report":
+		return m.startCmd("Building Graph HTML report...", "trace-graph", "report --format html", false)
+	case "refresh":
+		return m.startCmd("Refreshing Brain & Graph...", "", "companions refresh", true)
+	case "doctor":
+		return m.startCmd("Running doctor...", "", "doctor", false)
+	case "agents":
+		return m.startCmd("Listing agents...", "", "agents", false)
+	case "init":
+		return m.startCmd("Initializing Trace...", "", "init", true)
+	default:
+		// Run any arbitrary trace CLI subcommand cleanly.
+		reload := name == "enable" || name == "disable"
+		return m.startCmd("Running trace "+raw+"...", "", raw, reload)
+	}
+}
+
+func (m tuiModel) handleSlashInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	items := m.filteredSlashCommands()
 	switch msg.Type {
 	case tea.KeyCtrlC:
 		return m, tea.Quit
 	case tea.KeyEsc:
 		m.view = tuiModeNormal
+		m.slashInput = ""
+		m.slashCursor = 0
 	case tea.KeyUp:
-		if m.paletteCursor > 0 {
-			m.paletteCursor--
+		if m.slashCursor > 0 {
+			m.slashCursor--
 		}
 	case tea.KeyDown:
-		if m.paletteCursor < len(items)-1 {
-			m.paletteCursor++
+		if m.slashCursor < len(items)-1 {
+			m.slashCursor++
+		}
+	case tea.KeyTab:
+		if len(items) > 0 && m.slashCursor >= 0 && m.slashCursor < len(items) {
+			m.slashInput = strings.TrimPrefix(items[m.slashCursor].name, "/") + " "
+			m.slashCursor = 0
 		}
 	case tea.KeyBackspace:
-		runes := []rune(m.paletteInput)
+		runes := []rune(m.slashInput)
 		if len(runes) > 0 {
-			m.paletteInput = string(runes[:len(runes)-1])
-			m.paletteCursor = 0
+			m.slashInput = string(runes[:len(runes)-1])
+			m.slashCursor = 0
+		} else {
+			m.view = tuiModeNormal
 		}
 	case tea.KeyEnter:
-		cmdLine := strings.TrimSpace(m.paletteInput)
-		if len(items) > 0 && m.paletteCursor >= 0 && m.paletteCursor < len(items) {
-			if cmdLine == "" || strings.HasPrefix(items[m.paletteCursor].cmd, cmdLine) {
-				cmdLine = items[m.paletteCursor].cmd
-			}
+		raw := strings.TrimSpace(m.slashInput)
+		// If user didn't pass extra args and has an autocomplete item highlighted, use it.
+		if !strings.Contains(raw, " ") && len(items) > 0 && m.slashCursor >= 0 && m.slashCursor < len(items) {
+			raw = items[m.slashCursor].name
 		}
-		if cmdLine == "" {
-			m.view = tuiModeNormal
+		return m.executeSlashCommand(raw)
+	default:
+		text := string(msg.Runes)
+		if m.slashInput == "" && text == "/" {
+			// Avoid double slash `//` when user hits `/` twice.
 			return m, nil
 		}
-		m.statusMsg = "Running trace " + cmdLine + "..."
-		reload := strings.HasPrefix(cmdLine, "init") || strings.HasPrefix(cmdLine, "rewind") || strings.HasPrefix(cmdLine, "companions")
-		return m, tuiExecCommand(m.root, cmdLine, reload)
-	default:
-		m.paletteInput += string(msg.Runes)
-		m.paletteCursor = 0
+		m.slashInput += text
+		m.slashCursor = 0
 	}
 	return m, nil
 }
@@ -616,6 +1250,8 @@ func (m tuiModel) handleWhyInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	case tea.KeyEnter:
 		if strings.TrimSpace(m.whyInput) != "" {
+			m.busy = true
+			m.busyLabel = "Looking up " + strings.TrimSpace(m.whyInput) + "..."
 			return m, tuiWhy(m.root, strings.TrimSpace(m.whyInput))
 		}
 	default:
@@ -651,7 +1287,8 @@ func (m tuiModel) handleFilterInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		m.statusMsg = "Searching..."
+		m.busy = true
+		m.busyLabel = "Searching..."
 		return m, tuiQueryCompanions(m.root, m.tab, *active)
 	default:
 		*active += string(msg.Runes)
@@ -667,51 +1304,58 @@ func (m tuiModel) View() string {
 		return fmt.Sprintf("error: %v\n", m.err)
 	}
 	w, h := m.width, m.height
-	if w < 60 {
-		w = 100
+	if w < 64 {
+		w = 104
 	}
-	if h < 16 {
-		h = 30
+	if h < 18 {
+		h = 32
 	}
+
 	header := m.renderHeader(w)
-	bodyH := h - 4
-	if bodyH < 8 {
-		bodyH = 8
+	commandBar := m.renderCommandBar(w)
+	footer := m.renderFooter()
+
+	chromeLines := strings.Count(header, "\n") + 1 + strings.Count(commandBar, "\n") + 1 + 1
+	bodyH := h - chromeLines
+	if bodyH < 7 {
+		bodyH = 7
 	}
+
 	var body string
 	switch m.view {
 	case tuiModeWhyInput:
-		body = tuiBorderStyle.Width(w - 2).Render("Trace Why — find the conversation & prompt for a line\n\nfile:line> " + m.whyInput + "█\n\n[enter] search   [esc] cancel")
+		body = tuiPanelFocusStyle.Width(w - 2).Height(bodyH).Render(
+			tuiTitleStyle.Render("Trace Why — line provenance") + "\n\n" +
+				tuiDimStyle.Render("Enter a repository path and line number (e.g. internal/auth.go:42):") + "\n\n" +
+				"  › " + m.whyInput + "█\n\n" +
+				tuiDimStyle.Render("enter search   esc cancel"),
+		)
 	case tuiModeWhyResult:
-		body = tuiBorderStyle.Width(w - 2).Render(sliceLines(m.whyText, m.scrollRight, bodyH-2))
+		body = tuiPanelFocusStyle.Width(w - 2).Height(bodyH).Render(
+			tuiTitleStyle.Render("Trace Why Result") + "\n\n" +
+				sliceLines(m.whyText, m.scrollRight, bodyH-4),
+		)
 	case tuiModeRewind:
-		body = tuiBorderStyle.Width(w - 2).Render(sliceLines(m.rewindPreview+"\nPress [y] to apply this rewind, or [esc] to cancel.", m.scrollRight, bodyH-2))
-	case tuiModePalette:
-		var pb strings.Builder
-		pb.WriteString(lipgloss.NewStyle().Bold(true).Render("Command Palette — run any Trace operation") + "\n\n")
-		pb.WriteString("trace> " + m.paletteInput + "█\n\n")
-		items := m.filteredPalette()
-		if len(items) == 0 {
-			pb.WriteString(tuiDimStyle.Render("Press [enter] to run custom command: trace " + m.paletteInput + "\n"))
-		} else {
-			for i, item := range items {
-				line := fmt.Sprintf("  %-22s  %s", item.cmd, item.desc)
-				if i == m.paletteCursor {
-					line = tuiSelectStyle.Render("> " + fmt.Sprintf("%-22s  %s", item.cmd, item.desc))
-				}
-				pb.WriteString(line + "\n")
-			}
-		}
-		body = tuiBorderStyle.Width(w - 2).Render(pb.String())
+		actions := "\n" + tuiKeyStyle.Render("[y]") + " apply rewind   " + tuiKeyStyle.Render("[c]") + " code-only rewind (--code-only)   " + tuiKeyStyle.Render("[esc]") + " cancel"
+		body = tuiPanelFocusStyle.Width(w - 2).Height(bodyH).Render(
+			sliceLines(m.rewindPreview, m.scrollRight, bodyH-4) + "\n" + actions,
+		)
 	case tuiModeCmdOutput:
-		headerLine := lipgloss.NewStyle().Bold(true).Render("$ "+m.cmdTitle) + "\n\n"
-		body = tuiBorderStyle.Width(w - 2).Render(sliceLines(headerLine+m.cmdOutput, m.scrollRight, bodyH-2))
+		body = tuiPanelFocusStyle.Width(w - 2).Height(bodyH).Render(
+			tuiTitleStyle.Render("$ "+m.cmdTitle) + "\n\n" +
+				sliceLines(m.cmdOutput, m.scrollRight, bodyH-4),
+		)
 	case tuiModeFullDiff:
 		diffView := colorizeDiff(m.diffText)
 		if strings.TrimSpace(diffView) == "" {
-			diffView = tuiDimStyle.Render("(no file changes in this keyframe)")
+			diffView = tuiDimStyle.Render("No file changes recorded in this keyframe.")
 		}
-		body = tuiBorderStyle.Width(w - 2).Render(sliceLines(diffView, m.scrollRight, bodyH-2))
+		body = tuiPanelFocusStyle.Width(w - 2).Height(bodyH).Render(
+			tuiTitleStyle.Render(fmt.Sprintf("Step #%d Diff", m.detailSeq)) + "\n\n" +
+				sliceLines(diffView, m.scrollRight, bodyH-4),
+		)
+	case tuiModeHelp:
+		body = m.renderHelp(w, bodyH)
 	default:
 		switch m.tab {
 		case tuiTabTimeline:
@@ -720,49 +1364,152 @@ func (m tuiModel) View() string {
 			body = m.renderBrain(w, bodyH)
 		case tuiTabGraph:
 			body = m.renderGraph(w, bodyH)
-		case tuiTabStatus:
-			body = m.renderStatus(w, bodyH)
+		case tuiTabSync:
+			body = m.renderSync(w, bodyH)
+		case tuiTabStats:
+			body = m.renderStats(w, bodyH)
 		}
 	}
-	return header + "\n" + body + "\n" + m.renderFooter()
+	return header + "\n" + body + "\n" + commandBar + "\n" + footer
 }
 
 func (m tuiModel) renderHeader(width int) string {
-	tabs := []string{"[1] Timeline", "[2] Brain", "[3] Graph", "[4] Status"}
-	var bar strings.Builder
-	bar.WriteString(tuiHeaderStyle.Render("TRACE TUI"))
-	bar.WriteString(" ")
-	bar.WriteString(tuiDimStyle.Render(filepath.Base(m.root)))
-	bar.WriteString("  ")
+	tabs := []string{"1 Timeline", "2 Brain", "3 Graph", "4 Sync", "5 Stats"}
+	var line1 strings.Builder
+	line1.WriteString(tuiBrandStyle.Render("TRACE"))
+	line1.WriteString(" ")
+	line1.WriteString(tuiRepoStyle.Render(nonEmpty(filepath.Base(m.root), "workspace")))
+	line1.WriteString("   ")
 	for i, label := range tabs {
 		if i == m.tab {
-			bar.WriteString(tuiTabActive.Render(label))
+			line1.WriteString(tuiTabActive.Render(label))
 		} else {
-			bar.WriteString(tuiTabIdle.Render(label))
+			line1.WriteString(tuiTabIdle.Render(label))
 		}
-		bar.WriteString(" ")
+		line1.WriteString(" ")
 	}
-	return bar.String()
+
+	// Quiet telemetry strip on line 2 (OpenCode / K9s / Droid style).
+	var parts []string
+	if m.uninitialized {
+		parts = append(parts, tuiWarnDot.Render("○")+" "+tuiDimStyle.Render("uninitialized (run /init)"))
+	} else if m.syncInfo.daemonUp {
+		parts = append(parts, tuiOkDot.Render("●")+" "+tuiDimStyle.Render("daemon"))
+	} else {
+		parts = append(parts, tuiSubtleStyle.Render("○")+" "+tuiDimStyle.Render("daemon idle"))
+	}
+
+	if m.syncInfo.configured {
+		if m.syncInfo.expired {
+			parts = append(parts, tuiErrDot.Render("●")+" "+tuiDimStyle.Render("login expired"))
+		} else if m.syncInfo.paused {
+			parts = append(parts, tuiWarnDot.Render("●")+" "+tuiDimStyle.Render("sync paused"))
+		} else {
+			parts = append(parts, tuiOkDot.Render("●")+" "+tuiDimStyle.Render("connected"))
+		}
+		if m.syncInfo.pending > 0 {
+			parts = append(parts, tuiWarnDot.Render(fmt.Sprintf("↑ %d pending", m.syncInfo.pending)))
+		} else {
+			parts = append(parts, tuiDimStyle.Render("↑ synced"))
+		}
+	} else {
+		parts = append(parts, tuiSubtleStyle.Render("○")+" "+tuiDimStyle.Render("local only"))
+	}
+
+	brainSt := nonEmpty(m.companionInfo.Brain.Status, "idle")
+	graphSt := nonEmpty(m.companionInfo.Graph.Status, "idle")
+	parts = append(parts, tuiDimStyle.Render(fmt.Sprintf("brain:%s · graph:%s", brainSt, graphSt)))
+
+	if m.busy {
+		spinner := tuiSpinnerFrames[m.spinFrame%len(tuiSpinnerFrames)]
+		parts = append(parts, lipgloss.NewStyle().Foreground(colAccent).Render(spinner+" "+m.busyLabel))
+	} else if m.toast != "" {
+		if m.toastIsErr {
+			parts = append(parts, tuiErrDot.Render("! "+m.toast))
+		} else {
+			parts = append(parts, tuiOkDot.Render("✓ "+m.toast))
+		}
+	}
+
+	line2 := " " + strings.Join(parts, tuiSubtleStyle.Render("   ·   "))
+	return line1.String() + "\n" + line2
+}
+
+func (m tuiModel) renderCommandBar(width int) string {
+	innerW := width - 2
+	if m.view != tuiModeSlash {
+		prompt := lipgloss.NewStyle().Foreground(colAccent).Bold(true).Render("› ") +
+			tuiDimStyle.Render("Type ") +
+			tuiKeyStyle.Render("/") +
+			tuiDimStyle.Render(" for commands  (/push, /login, /logout, /whoami, /why, /rewind, /export-pr, /help)")
+		return tuiBarStyle.Width(innerW).Render(truncate(prompt, width-6))
+	}
+
+	// Active slash command bar with clean live autocomplete menu right above the input.
+	items := m.filteredSlashCommands()
+	var popup strings.Builder
+	maxShown := 7
+	if len(items) == 0 {
+		popup.WriteString(tuiDimStyle.Render("  Run custom command: trace "+strings.TrimPrefix(strings.TrimSpace(m.slashInput), "/")) + "\n")
+	} else {
+		start := 0
+		if m.slashCursor >= maxShown {
+			start = m.slashCursor - maxShown + 1
+		}
+		end := start + maxShown
+		if end > len(items) {
+			end = len(items)
+		}
+		for i := start; i < end; i++ {
+			it := items[i]
+			marker := "  "
+			if i == m.slashCursor {
+				marker = "› "
+			}
+			row := fmt.Sprintf("%s%-20s %-9s %s", marker, it.usage, it.category, truncate(it.desc, max(16, width-38)))
+			if i == m.slashCursor {
+				popup.WriteString(tuiSelectStyle.Width(innerW-2).Render(row) + "\n")
+			} else {
+				styled := fmt.Sprintf("%s%-20s %s %s",
+					marker,
+					tuiKeyStyle.Render(it.usage),
+					tuiBadgeCat.Render(fmt.Sprintf("%-9s", it.category)),
+					tuiDimStyle.Render(truncate(it.desc, max(16, width-38))),
+				)
+				popup.WriteString(styled + "\n")
+			}
+		}
+		if len(items) > maxShown {
+			popup.WriteString(tuiSubtleStyle.Render(fmt.Sprintf("  … %d commands (↑/↓ select · tab complete · enter run)", len(items))) + "\n")
+		}
+	}
+
+	inputLine := lipgloss.NewStyle().Foreground(colAccent).Bold(true).Render("› /") + m.slashInput + "█"
+	popupBox := tuiPanelStyle.Width(innerW).Render(strings.TrimRight(popup.String(), "\n"))
+	inputBox := tuiBarActiveStyle.Width(innerW).Render(inputLine)
+	return popupBox + "\n" + inputBox
 }
 
 func (m tuiModel) renderTimeline(width, height int) string {
 	visible := m.filteredSteps()
-	leftW := width * 38 / 100
+	leftW := width * 36 / 100
 	if leftW < 28 {
 		leftW = 28
 	}
 	rightW := width - leftW - 6
-	if rightW < 24 {
-		rightW = 24
+	if rightW < 26 {
+		rightW = 26
 	}
+
 	var left strings.Builder
-	filterLabel := "STEPS"
+	title := fmt.Sprintf("Steps (%d)", len(visible))
 	if m.view == tuiModeFilter {
-		filterLabel = fmt.Sprintf("FILTER: %s█", m.filterQuery)
+		title = fmt.Sprintf("Filter: %s█", m.filterQuery)
 	} else if m.filterQuery != "" {
-		filterLabel = fmt.Sprintf("STEPS (filter: %s)", m.filterQuery)
+		title = fmt.Sprintf("Steps (%d · %q)", len(visible), m.filterQuery)
 	}
-	left.WriteString(lipgloss.NewStyle().Bold(true).Render(filterLabel) + "\n")
+	left.WriteString(tuiTitleStyle.Render(title) + "\n")
+
 	maxRows := height - 3
 	if maxRows < 3 {
 		maxRows = 3
@@ -772,17 +1519,22 @@ func (m tuiModel) renderTimeline(width, height int) string {
 		start = m.cursor - maxRows + 1
 	}
 	if len(visible) == 0 {
-		left.WriteString(tuiDimStyle.Render("No matching steps."))
+		left.WriteString("\n" + tuiDimStyle.Render("No keyframes recorded yet.\nStart an AI agent or run /init."))
 	} else {
 		for i := start; i < len(visible) && i < start+maxRows; i++ {
 			s := visible[i]
 			prefix := "  "
 			if i == m.cursor {
-				prefix = "> "
+				prefix = "› "
 			}
-			line := fmt.Sprintf("%s#%-4d %-10s %s", prefix, s.seq, truncate(nonEmpty(s.agent, "agent"), 10), truncate(strings.ReplaceAll(s.prompt, "\n", " "), leftW-22))
+			age := shortAge(s.createdAt)
+			promptW := leftW - 24
+			if promptW < 8 {
+				promptW = 8
+			}
+			line := fmt.Sprintf("%s#%-3d %-8s %-4s %s", prefix, s.seq, truncate(nonEmpty(s.agent, "agent"), 8), age, truncate(strings.ReplaceAll(s.prompt, "\n", " "), promptW))
 			if i == m.cursor {
-				line = tuiSelectStyle.Render(line)
+				line = tuiSelectStyle.Width(leftW - 2).Render(line)
 			}
 			left.WriteString(line + "\n")
 		}
@@ -790,101 +1542,346 @@ func (m tuiModel) renderTimeline(width, height int) string {
 
 	var right strings.Builder
 	if len(visible) == 0 {
-		right.WriteString(tuiDimStyle.Render("Select a step to inspect prompt, changed files, and diff."))
+		right.WriteString(tuiDimStyle.Render("Select a step to inspect prompt, changed files, and colorized diff."))
 	} else {
 		combined := m.detailText
 		if strings.TrimSpace(m.diffText) != "" {
-			combined += "\nDiff Preview:\n" + colorizeDiff(m.diffText)
+			combined += "\nDiff\n" + colorizeDiff(m.diffText)
 		}
-		right.WriteString(sliceLines(combined, m.scrollRight, maxRows))
+		right.WriteString(sliceLines(combined, m.scrollRight, maxRows+1))
 	}
 
-	leftBox := tuiBorderStyle.Width(leftW).Height(height - 2).Render(left.String())
-	rightBox := tuiBorderStyle.Width(rightW).Height(height - 2).Render(right.String())
+	leftStyle, rightStyle := tuiPanelStyle, tuiPanelStyle
+	if m.pane == tuiPaneLeft {
+		leftStyle = tuiPanelFocusStyle
+	} else {
+		rightStyle = tuiPanelFocusStyle
+	}
+	leftBox := leftStyle.Width(leftW).Height(height - 2).Render(left.String())
+	rightBox := rightStyle.Width(rightW).Height(height - 2).Render(right.String())
 	return lipgloss.JoinHorizontal(lipgloss.Top, leftBox, rightBox)
 }
 
 func (m tuiModel) renderBrain(width, height int) string {
-	var b strings.Builder
-	q := m.brainQuery
-	if m.view == tuiModeFilter {
-		q += "█"
+	leftW := width * 42 / 100
+	if leftW < 30 {
+		leftW = 30
 	}
-	fmt.Fprintf(&b, "Brain Memories  (status=%s  query=%q)\n\n", nonEmpty(m.brainCtx.Status, "idle"), q)
-	if m.statusMsg != "" {
-		b.WriteString(tuiDimStyle.Render(m.statusMsg) + "\n")
-	} else if len(m.brainCtx.Memories) == 0 {
-		b.WriteString(tuiDimStyle.Render("No memories matched. Press [/] to search or run `trace companions refresh`.\n"))
+	rightW := width - leftW - 6
+	if rightW < 26 {
+		rightW = 26
+	}
+	maxRows := height - 3
+	if maxRows < 3 {
+		maxRows = 3
+	}
+
+	var left strings.Builder
+	hdr := fmt.Sprintf("Brain Memories (%d)", len(m.brainCtx.Memories))
+	if m.view == tuiModeFilter {
+		hdr = fmt.Sprintf("Search Brain: %s█", m.brainQuery)
+	} else if m.brainQuery != "" {
+		hdr = fmt.Sprintf("Brain (%d · %q)", len(m.brainCtx.Memories), m.brainQuery)
+	}
+	left.WriteString(tuiTitleStyle.Render(hdr) + "\n")
+	if len(m.brainCtx.Memories) == 0 {
+		left.WriteString("\n" + tuiDimStyle.Render("No memories loaded.\nPress [f] to search, [R] to refresh, or run /brain-stale."))
 	} else {
-		for _, mem := range m.brainCtx.Memories {
-			fmt.Fprintf(&b, "• [%s | %s] %s\n", mem.Scope, mem.Source, truncate(strings.ReplaceAll(mem.Content, "\n", " "), width-24))
+		start := 0
+		if m.brainCursor >= maxRows {
+			start = m.brainCursor - maxRows + 1
+		}
+		for i := start; i < len(m.brainCtx.Memories) && i < start+maxRows; i++ {
+			mem := m.brainCtx.Memories[i]
+			prefix := "  "
+			if i == m.brainCursor {
+				prefix = "› "
+			}
+			line := fmt.Sprintf("%s[%-7s] %s", prefix, truncate(nonEmpty(mem.Scope, "proj"), 7), truncate(strings.ReplaceAll(mem.Content, "\n", " "), max(10, leftW-15)))
+			if i == m.brainCursor {
+				line = tuiSelectStyle.Width(leftW - 2).Render(line)
+			}
+			left.WriteString(line + "\n")
 		}
 	}
-	return tuiBorderStyle.Width(width - 2).Height(height - 2).Render(sliceLines(b.String(), m.scrollRight, height-4))
+
+	var right strings.Builder
+	if len(m.brainCtx.Memories) == 0 || m.brainCursor >= len(m.brainCtx.Memories) {
+		right.WriteString(tuiTitleStyle.Render("Brain Actions") + "\n\n")
+		right.WriteString(tuiDimStyle.Render("  [f] or /brain <q>   Search local memories\n  [c] or /brain-stale Cross-check facts vs code graph\n  [e] or /brain-export Export redacted Obsidian Markdown\n  [R] or /refresh     Import latest Trace history"))
+	} else {
+		mem := m.brainCtx.Memories[m.brainCursor]
+		var detail strings.Builder
+		fmt.Fprintf(&detail, "Memory %s\n", mem.ID)
+		fmt.Fprintf(&detail, "Scope: %s  ·  Source: %s  ·  Created: %s\n\n", nonEmpty(mem.Scope, "project"), nonEmpty(mem.Source, "local"), formatUnixMillis(mem.CreatedAt))
+		detail.WriteString(strings.TrimSpace(mem.Content))
+		right.WriteString(sliceLines(detail.String(), m.scrollRight, maxRows+1))
+	}
+
+	leftStyle, rightStyle := tuiPanelStyle, tuiPanelStyle
+	if m.pane == tuiPaneLeft {
+		leftStyle = tuiPanelFocusStyle
+	} else {
+		rightStyle = tuiPanelFocusStyle
+	}
+	return lipgloss.JoinHorizontal(lipgloss.Top,
+		leftStyle.Width(leftW).Height(height-2).Render(left.String()),
+		rightStyle.Width(rightW).Height(height-2).Render(right.String()),
+	)
 }
 
 func (m tuiModel) renderGraph(width, height int) string {
-	var b strings.Builder
-	q := m.graphQuery
-	if m.view == tuiModeFilter {
-		q += "█"
+	leftW := width * 44 / 100
+	if leftW < 30 {
+		leftW = 30
 	}
-	fmt.Fprintf(&b, "Code Graph  (status=%s  query=%q)\n\n", nonEmpty(m.graphCtx.Status, "idle"), q)
-	if m.statusMsg != "" {
-		b.WriteString(tuiDimStyle.Render(m.statusMsg) + "\n")
-	} else if len(m.graphCtx.Symbols) == 0 {
-		b.WriteString(tuiDimStyle.Render("No symbols matched. Press [/] to search or run `trace-graph analyze`.\n"))
+	rightW := width - leftW - 6
+	if rightW < 26 {
+		rightW = 26
+	}
+	maxRows := height - 3
+	if maxRows < 3 {
+		maxRows = 3
+	}
+
+	var left strings.Builder
+	hdr := fmt.Sprintf("Code Graph Symbols (%d)", len(m.graphCtx.Symbols))
+	if m.view == tuiModeFilter {
+		hdr = fmt.Sprintf("Search Graph: %s█", m.graphQuery)
+	} else if m.graphQuery != "" {
+		hdr = fmt.Sprintf("Graph (%d · %q)", len(m.graphCtx.Symbols), m.graphQuery)
+	}
+	left.WriteString(tuiTitleStyle.Render(hdr) + "\n")
+	if len(m.graphCtx.Symbols) == 0 {
+		left.WriteString("\n" + tuiDimStyle.Render("No symbols loaded.\nPress [f] to search, [R] to index, or [e] for HTML report."))
 	} else {
-		b.WriteString("Symbols:\n")
-		for _, sym := range m.graphCtx.Symbols {
-			fmt.Fprintf(&b, "  • %s:%d  %-9s %s\n", sym.File, sym.Line, sym.Kind, sym.Name)
+		start := 0
+		if m.graphCursor >= maxRows {
+			start = m.graphCursor - maxRows + 1
 		}
-		if len(m.graphCtx.Relations) > 0 {
-			b.WriteString("\nRelationships:\n")
-			for _, rel := range m.graphCtx.Relations {
-				fmt.Fprintf(&b, "  • %s -[%s/%s]-> %s (%s:%d)\n", rel.From, rel.Kind, nonEmpty(rel.Resolution, "lexical"), rel.To, rel.File, rel.Line)
+		for i := start; i < len(m.graphCtx.Symbols) && i < start+maxRows; i++ {
+			sym := m.graphCtx.Symbols[i]
+			prefix := "  "
+			if i == m.graphCursor {
+				prefix = "› "
+			}
+			line := fmt.Sprintf("%s%-8s %s", prefix, truncate(sym.Kind, 8), truncate(sym.Name+" · "+sym.File, max(10, leftW-14)))
+			if i == m.graphCursor {
+				line = tuiSelectStyle.Width(leftW - 2).Render(line)
+			}
+			left.WriteString(line + "\n")
+		}
+	}
+
+	var right strings.Builder
+	if len(m.graphCtx.Symbols) == 0 || m.graphCursor >= len(m.graphCtx.Symbols) {
+		right.WriteString(tuiTitleStyle.Render("Graph Actions") + "\n\n")
+		right.WriteString(tuiDimStyle.Render("  [f] or /graph <q>    Search indexed symbols\n  [e] or /graph-report Build offline HTML architecture report\n  [R] or /refresh      Re-analyze repository"))
+	} else {
+		sym := m.graphCtx.Symbols[m.graphCursor]
+		var detail strings.Builder
+		fmt.Fprintf(&detail, "%s  (%s)\n", sym.Name, sym.Kind)
+		fmt.Fprintf(&detail, "Location: %s:%d\n", sym.File, sym.Line)
+		if strings.TrimSpace(sym.Signature) != "" {
+			fmt.Fprintf(&detail, "\nSignature\n  %s\n", strings.TrimSpace(sym.Signature))
+		}
+		var rels []string
+		for _, r := range m.graphCtx.Relations {
+			if r.From == sym.Name || r.To == sym.Name {
+				rels = append(rels, fmt.Sprintf("  %s -[%s/%s]-> %s (%s:%d)", r.From, r.Kind, nonEmpty(r.Resolution, "lexical"), r.To, r.File, r.Line))
+			}
+		}
+		if len(rels) > 0 {
+			detail.WriteString("\nRelationships\n" + strings.Join(rels, "\n"))
+		} else if len(m.graphCtx.Relations) > 0 {
+			detail.WriteString(fmt.Sprintf("\nMatched Relations (%d)\n", len(m.graphCtx.Relations)))
+			for i, r := range m.graphCtx.Relations {
+				if i >= 15 {
+					break
+				}
+				fmt.Fprintf(&detail, "  %s -[%s]-> %s\n", r.From, r.Kind, r.To)
+			}
+		}
+		right.WriteString(sliceLines(detail.String(), m.scrollRight, maxRows+1))
+	}
+
+	leftStyle, rightStyle := tuiPanelStyle, tuiPanelStyle
+	if m.pane == tuiPaneLeft {
+		leftStyle = tuiPanelFocusStyle
+	} else {
+		rightStyle = tuiPanelFocusStyle
+	}
+	return lipgloss.JoinHorizontal(lipgloss.Top,
+		leftStyle.Width(leftW).Height(height-2).Render(left.String()),
+		rightStyle.Width(rightW).Height(height-2).Render(right.String()),
+	)
+}
+
+func (m tuiModel) renderSync(width, height int) string {
+	var b strings.Builder
+	b.WriteString(tuiTitleStyle.Render("Sync & Auth") + "\n\n")
+
+	if !m.syncInfo.configured {
+		b.WriteString(tuiSubtleStyle.Render("○ ") + "Not connected — running 100% locally.\n\n")
+		b.WriteString(tuiDimStyle.Render("Your history, Brain memories, and Graph index stay on this machine.\nPress [L] or run /login whenever you want optional encrypted sync to your Trace dashboard.\n"))
+	} else {
+		dot := tuiOkDot.Render("● Connected")
+		if m.syncInfo.expired {
+			dot = tuiErrDot.Render("● Expired — run /login")
+		} else if m.syncInfo.paused {
+			dot = tuiWarnDot.Render("● Paused — run `trace enable`")
+		}
+		scope := "project"
+		if m.syncInfo.device {
+			scope = "account (all projects)"
+		}
+		fmt.Fprintf(&b, "  Status       %s\n", dot)
+		fmt.Fprintf(&b, "  Endpoint     %s\n", m.syncInfo.endpoint)
+		fmt.Fprintf(&b, "  Project      %s (%s · %s)\n", nonEmpty(m.syncInfo.remote, "-"), nonEmpty(m.syncInfo.mode, "personal"), scope)
+		fmt.Fprintf(&b, "  Auto-sync    %t\n", m.syncInfo.autoSync)
+		fmt.Fprintf(&b, "  Pending      %d rows\n", m.syncInfo.pending)
+		fmt.Fprintf(&b, "  Expires      %s\n", formatUnixMillis(m.syncInfo.expiresAt))
+		fmt.Fprintf(&b, "  Last sync    %s\n", formatUnixMillis(m.syncInfo.health.LastSuccess))
+		if m.syncInfo.health.LastError != "" {
+			fmt.Fprintf(&b, "  Last error   %s\n", tuiErrDot.Render(m.syncInfo.health.LastError))
+		}
+	}
+
+	b.WriteString("\n" + tuiTitleStyle.Render("Quick Actions") + "\n\n")
+	b.WriteString("  " + tuiKeyStyle.Render("[P]") + " /push          Refresh context and upload local history now\n")
+	b.WriteString("  " + tuiKeyStyle.Render("[p]") + " /sync-preview  Audit exact files & redaction before uploading\n")
+	b.WriteString("  " + tuiKeyStyle.Render("[a]") + " /auto-sync     Toggle background uploads for this project\n")
+	b.WriteString("  " + tuiKeyStyle.Render("[v]") + " /whoami        Verify live token & device with server\n")
+	b.WriteString("  " + tuiKeyStyle.Render("[L]") + " /login         Connect this computer via browser code\n")
+	b.WriteString("  " + tuiKeyStyle.Render("[X]") + " /logout        Revoke server token & wipe local credentials\n")
+	b.WriteString("  " + tuiKeyStyle.Render("[D]") + " /doctor        Run full diagnostics (hooks, daemon, spool)\n")
+
+	return tuiPanelFocusStyle.Width(width - 2).Height(height - 2).Render(sliceLines(b.String(), m.scrollRight, height-4))
+}
+
+func (m tuiModel) renderStats(width, height int) string {
+	var b strings.Builder
+	b.WriteString(tuiTitleStyle.Render("Repository & AI Attribution") + "\n\n")
+	fmt.Fprintf(&b, "  Repository   %s\n", m.root)
+	fmt.Fprintf(&b, "  Keyframes    %d    Sessions  %d    Turns  %d    Ops  %d\n", len(m.steps), m.sessionCount, m.statsInfo.turns, m.statsInfo.ops)
+	fmt.Fprintf(&b, "  Tokens       %d in / %d out    Storage  %s\n", m.statsInfo.tokensIn, m.statsInfo.tokensOut, formatBytes(m.statsInfo.storageBytes))
+	fmt.Fprintf(&b, "  Companions   Brain: %s   Graph: %s\n", nonEmpty(m.companionInfo.Brain.Status, "idle"), nonEmpty(m.companionInfo.Graph.Status, "idle"))
+
+	if a := m.statsInfo.attribution; a != nil {
+		b.WriteString("\n" + tuiTitleStyle.Render("AI Code Attribution") + "\n\n")
+		bar := renderBar(a.AIPercent, 24)
+		fmt.Fprintf(&b, "  Agent Ops    %s  %.1f%% (%d / %d)\n", bar, a.AIPercent, a.AttributedOps, a.AttributedOps+a.UnattributedOps)
+		fmt.Fprintf(&b, "  Files        %d agent-touched / %d total\n", a.AgentFiles, a.TotalFiles)
+		if len(a.ByAgent) > 0 {
+			b.WriteString("\n  Per-Agent Breakdown\n")
+			totalOps := a.AttributedOps
+			if totalOps == 0 {
+				totalOps = 1
+			}
+			for _, ag := range a.ByAgent {
+				pct := float64(ag.Ops) * 100 / float64(totalOps)
+				fmt.Fprintf(&b, "    %-13s %s  %3d ops · %2d files · %d turns\n",
+					truncate(ag.Agent, 13), renderBar(pct, 16), ag.Ops, ag.FilesTouched, ag.Turns)
 			}
 		}
 	}
-	return tuiBorderStyle.Width(width - 2).Height(height - 2).Render(sliceLines(b.String(), m.scrollRight, height-4))
+
+	return tuiPanelFocusStyle.Width(width - 2).Height(height - 2).Render(sliceLines(b.String(), m.scrollRight, height-4))
 }
 
-func (m tuiModel) renderStatus(width, height int) string {
+func (m tuiModel) renderHelp(width, height int) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Repository:  %s\n", m.root)
-	fmt.Fprintf(&b, "Keyframes:   %d\n", len(m.steps))
-	fmt.Fprintf(&b, "Sessions:    %d\n", m.sessionCount)
-	fmt.Fprintf(&b, "Brain:       %s\n", nonEmpty(m.companionInfo.Brain.Status, "unknown"))
-	fmt.Fprintf(&b, "Graph:       %s\n", nonEmpty(m.companionInfo.Graph.Status, "unknown"))
-	b.WriteString("\nKeyboard Shortcuts:\n")
-	b.WriteString("  1-4 / Tab   Switch tabs (Timeline, Brain, Graph, Status)\n")
-	b.WriteString("  ↑/↓ or j/k  Navigate steps / scroll active view\n")
-	b.WriteString("  PgUp/PgDn   Scroll right detail / diff pane\n")
-	b.WriteString("  /           Filter steps, search Brain memories, or query Graph symbols\n")
-	b.WriteString("  d / Enter   Toggle full-screen colorized diff\n")
-	b.WriteString("  w           Run `trace why file:line` provenance lookup\n")
-	b.WriteString("  r           Safe rewind dry-run preview (read-only)\n")
-	b.WriteString("  Esc / q     Back / Quit\n")
-	return tuiBorderStyle.Width(width - 2).Height(height - 2).Render(b.String())
+	b.WriteString(tuiTitleStyle.Render("Trace Command Center — Shortcuts & /commands") + "\n\n")
+	b.WriteString("Navigation\n")
+	b.WriteString("  1-5 / Tab      Switch tabs (Timeline, Brain, Graph, Sync, Stats)\n")
+	b.WriteString("  h / l          Focus left list or right detail pane\n")
+	b.WriteString("  j / k / ↑ / ↓  Move selection or scroll detail pane (mouse wheel supported)\n")
+	b.WriteString("  PgUp / PgDn    Scroll detail/diff/output quickly\n")
+	b.WriteString("  f              Quick filter current tab\n")
+	b.WriteString("  / or Ctrl+P    Open live /command bar with autocomplete\n\n")
+	b.WriteString("Actions\n")
+	b.WriteString("  d / Enter      Full colorized diff (Timeline)\n")
+	b.WriteString("  w              Line blame (`trace why file:line`)\n")
+	b.WriteString("  r              Rewind dry-run preview ([y] full · [c] code-only)\n")
+	b.WriteString("  e              Export (Timeline: PR .md · Brain: Obsidian .md · Graph: HTML)\n")
+	b.WriteString("  P              Push local history (`trace sync push`)\n")
+	b.WriteString("  R / D          Refresh Brain & Graph  /  Run `trace doctor`\n")
+	b.WriteString("  ? / Esc / q    Close help / Back / Quit\n")
+	return tuiPanelFocusStyle.Width(width - 2).Height(height - 2).Render(sliceLines(b.String(), m.scrollRight, height-4))
 }
 
 func (m tuiModel) renderFooter() string {
 	switch m.view {
+	case tuiModeSlash:
+		return tuiFooterStyle.Render(" ↑/↓ select   tab complete   enter run   esc cancel")
 	case tuiModeFilter:
-		return tuiFooterStyle.Render("[enter] apply filter   [esc] cancel")
-	case tuiModePalette:
-		return tuiFooterStyle.Render("[↑/↓] select   [enter] run command   [esc] cancel")
+		return tuiFooterStyle.Render(" enter apply filter   esc cancel")
 	case tuiModeRewind:
-		return tuiFooterStyle.Render("[y] confirm rewind   [↑/↓] scroll   [esc] cancel   [q] quit")
-	case tuiModeFullDiff, tuiModeWhyResult, tuiModeCmdOutput:
-		return tuiFooterStyle.Render("[↑/↓/PgUp/PgDn] scroll   [:] command palette   [esc] back   [q] quit")
+		return tuiFooterStyle.Render(" y full rewind   c code-only rewind   ↑/↓ scroll   esc cancel")
 	case tuiModeWhyInput:
-		return tuiFooterStyle.Render("[enter] lookup   [esc] cancel")
+		return tuiFooterStyle.Render(" enter lookup   esc cancel")
+	case tuiModeHelp:
+		return tuiFooterStyle.Render(" ? / esc close help   / commands   q quit")
+	case tuiModeFullDiff, tuiModeWhyResult, tuiModeCmdOutput:
+		return tuiFooterStyle.Render(" ↑/↓/PgUp/PgDn scroll   / commands   esc back   q quit")
 	default:
-		if m.tab == tuiTabTimeline {
-			return tuiFooterStyle.Render("[:] commands  [↑/↓] step  [/] filter  [d] diff  [w] why  [r] rewind  [R] refresh  [D] doctor  [1-4] tabs  [q] quit")
+		switch m.tab {
+		case tuiTabTimeline:
+			return tuiFooterStyle.Render(" / commands   h/l pane   j/k move   f filter   d diff   w why   r rewind   e PR.md   ? help   q quit")
+		case tuiTabBrain:
+			return tuiFooterStyle.Render(" / commands   f search   c check-stale   e export.md   R refresh   ? help   q quit")
+		case tuiTabGraph:
+			return tuiFooterStyle.Render(" / commands   f query   e html report   R re-analyze   ? help   q quit")
+		case tuiTabSync:
+			return tuiFooterStyle.Render(" / commands   P push   p preview   a auto-sync   v whoami   L login   X logout   ? help   q quit")
+		default:
+			return tuiFooterStyle.Render(" / commands   R refresh   D doctor   P push   1-5 tabs   ? help   q quit")
 		}
-		return tuiFooterStyle.Render("[:] commands  [/] search  [↑/↓] scroll  [R] refresh  [D] doctor  [S] sync  [1-4/Tab] tabs  [q] quit")
+	}
+}
+
+func renderBar(pct float64, width int) string {
+	if pct < 0 {
+		pct = 0
+	}
+	if pct > 100 {
+		pct = 100
+	}
+	filled := int(pct/100*float64(width) + 0.5)
+	if filled > width {
+		filled = width
+	}
+	return tuiOkDot.Render(strings.Repeat("█", filled)) + tuiSubtleStyle.Render(strings.Repeat("░", width-filled))
+}
+
+func shortAge(ms int64) string {
+	if ms <= 0 {
+		return "—"
+	}
+	d := time.Since(time.UnixMilli(ms))
+	if d < 0 {
+		return "now"
+	}
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	default:
+		return fmt.Sprintf("%dd", int(d.Hours()/24))
+	}
+}
+
+func formatBytes(n int64) string {
+	switch {
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MiB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.1f KiB", float64(n)/(1<<10))
+	default:
+		return fmt.Sprintf("%d B", n)
 	}
 }
 
@@ -897,7 +1894,7 @@ func colorizeDiff(raw string) string {
 	for i, line := range lines {
 		switch {
 		case strings.HasPrefix(line, "+++") || strings.HasPrefix(line, "---"):
-			out.WriteString(lipgloss.NewStyle().Bold(true).Render(line))
+			out.WriteString(tuiTitleStyle.Render(line))
 		case strings.HasPrefix(line, "@@"):
 			out.WriteString(tuiHunkStyle.Render(line))
 		case strings.HasPrefix(line, "+"):
@@ -915,6 +1912,9 @@ func colorizeDiff(raw string) string {
 }
 
 func sliceLines(text string, offset, maxLines int) string {
+	if maxLines < 1 {
+		maxLines = 1
+	}
 	lines := strings.Split(text, "\n")
 	if offset < 0 {
 		offset = 0
@@ -970,19 +1970,18 @@ func runTUI(repoPath string) error {
 	root, err := initializedRoot(repoPath)
 	uninit := false
 	if err != nil {
-		// Still open the TUI control plane even outside an initialized repo so
-		// the user can press ':' and run `init` or `doctor` directly.
 		if wd, wdErr := os.Getwd(); wdErr == nil {
 			root = wd
 		}
 		uninit = true
 	}
-	m := tuiModel{root: root, width: 100, height: 30, uninitialized: uninit}
+	m := tuiModel{root: root, width: 104, height: 32, uninitialized: uninit}
 	if uninit {
-		m.tab = tuiTabStatus
-		m.statusMsg = "Not initialized yet — press [:] and run `init` to start tracking this repo."
+		m.tab = tuiTabSync
+		m.syncInfo = loadTUISyncInfo(root, nil)
+		m.toast = "Repo not initialized — run /init or /login"
 	}
-	p := tea.NewProgram(m, tea.WithAltScreen())
+	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion())
 	_, err = p.Run()
 	return err
 }
@@ -1001,7 +2000,8 @@ func isCharDevice(f *os.File) bool {
 
 func tuiCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	return &cobra.Command{
-		Use: "tui",
+		Use:   "tui",
+		Short: "Open the interactive Trace terminal command center",
 		RunE: func(c *cobra.Command, _ []string) error {
 			return runTUI(*repoPath)
 		},
