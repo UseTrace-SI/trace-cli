@@ -330,7 +330,7 @@
       "nope"
     ],
     "stdout": "",
-    "stderr": "unsupported export format \"nope\" (want agent-trace, markdown or bundle)\n",
+    "stderr": "unsupported export format \"nope\" (want agent-trace, markdown, pr-markdown or bundle)\n",
     "exit": 1
   },
   "interop/10 import --from entire": {

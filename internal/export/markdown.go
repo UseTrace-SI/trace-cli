@@ -36,6 +36,19 @@ func Sessions(db attribution.Querier) ([]string, error) {
 	return out, errors.Join(rows.Err(), rows.Close())
 }
 
+// LatestSession returns the most recently started session ID, or "" if none exist.
+func LatestSession(db attribution.Querier) (string, error) {
+	var id string
+	err := db.QueryRow("SELECT id FROM sessions ORDER BY started_at DESC,id DESC LIMIT 1").Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("finding latest session: %w", err)
+	}
+	return id, nil
+}
+
 func stamp(ms int64) string {
 	if ms <= 0 {
 		return "—"
@@ -60,48 +73,44 @@ type mdTurn struct {
 	files          map[string][]string
 }
 
-// SessionMarkdown renders one session: each turn's prompt, a summary of the
-// last assistant response and the files its recorded edits touched. Text is
-// passed through the redactor again and secret or .traceignore'd paths are
-// left out.
-func SessionMarkdown(db attribution.Querier, root, sessionID string) (string, error) {
+func loadSessionMarkdownData(db attribution.Querier, root, sessionID string) (string, int64, int64, []*mdTurn, error) {
 	var agent string
 	var started, ended int64
 	if err := db.QueryRow("SELECT agent,started_at,COALESCE(ended_at,0) FROM sessions WHERE id=?", sessionID).Scan(&agent, &started, &ended); err != nil {
-		return "", fmt.Errorf("reading session %s: %w", sessionID, err)
+		return "", 0, 0, nil, fmt.Errorf("reading session %s: %w", sessionID, err)
 	}
 	rows, err := db.Query(`SELECT t.id,COALESCE(k.seq,0),COALESCE(t.prompt,''),t.started_at,COALESCE(t.ended_at,0)
 		FROM turns t LEFT JOIN keyframes k ON k.turn_id=t.id WHERE t.session_id=? ORDER BY t.seq`, sessionID)
 	if err != nil {
-		return "", fmt.Errorf("reading turns: %w", err)
+		return "", 0, 0, nil, fmt.Errorf("reading turns: %w", err)
 	}
 	var turns []*mdTurn
 	for rows.Next() {
 		t := &mdTurn{files: map[string][]string{}}
 		if err := rows.Scan(&t.id, &t.step, &t.prompt, &t.started, &t.ended); err != nil {
 			rows.Close()
-			return "", err
+			return "", 0, 0, nil, err
 		}
 		turns = append(turns, t)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return "", err
+		return "", 0, 0, nil, err
 	}
 	for _, t := range turns {
 		err := db.QueryRow(`SELECT COALESCE(content,'') FROM messages WHERE turn_id=? AND role='assistant'
 			AND COALESCE(content,'')!='' ORDER BY at DESC,id DESC LIMIT 1`, t.id).Scan(&t.response)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return "", fmt.Errorf("reading messages: %w", err)
+			return "", 0, 0, nil, fmt.Errorf("reading messages: %w", err)
 		}
 		ops, err := db.Query("SELECT path,kind FROM ops WHERE turn_id=? AND path!='' ORDER BY at,id", t.id)
 		if err != nil {
-			return "", fmt.Errorf("reading edits: %w", err)
+			return "", 0, 0, nil, fmt.Errorf("reading edits: %w", err)
 		}
 		for ops.Next() {
 			var path, kind string
 			if err := ops.Scan(&path, &kind); err != nil {
 				ops.Close()
-				return "", err
+				return "", 0, 0, nil, err
 			}
 			if !exportable(root, path) {
 				continue
@@ -112,8 +121,20 @@ func SessionMarkdown(db attribution.Querier, root, sessionID string) (string, er
 			}
 		}
 		if err := errors.Join(ops.Err(), ops.Close()); err != nil {
-			return "", err
+			return "", 0, 0, nil, err
 		}
+	}
+	return agent, started, ended, turns, nil
+}
+
+// SessionMarkdown renders one session: each turn's prompt, a summary of the
+// last assistant response and the files its recorded edits touched. Text is
+// passed through the redactor again and secret or .traceignore'd paths are
+// left out.
+func SessionMarkdown(db attribution.Querier, root, sessionID string) (string, error) {
+	agent, started, ended, turns, err := loadSessionMarkdownData(db, root, sessionID)
+	if err != nil {
+		return "", err
 	}
 	red := redact.Redactor{}
 	var b strings.Builder
@@ -138,6 +159,100 @@ func SessionMarkdown(db attribution.Querier, root, sessionID string) (string, er
 		for _, p := range paths {
 			fmt.Fprintf(&b, "- `%s` (%s)\n", strings.ReplaceAll(p, "`", "'"), strings.Join(t.files[p], ", "))
 		}
+	}
+	return b.String(), nil
+}
+
+func tableCell(s string, maxRunes int) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.Join(strings.Fields(s), " ")
+	s = textutil.Truncate(s, maxRunes)
+	s = strings.ReplaceAll(s, "|", `\|`)
+	if s == "" {
+		return "_(none)_"
+	}
+	return s
+}
+
+// SessionPRMarkdown renders a concise, GitHub PR-ready redacted summary of one
+// session: session metadata, step/prompt table, deduplicated touched files, and
+// a collapsible latest assistant summary. Secret and .traceignore'd paths are
+// excluded.
+func SessionPRMarkdown(db attribution.Querier, root, sessionID string) (string, error) {
+	agent, started, ended, turns, err := loadSessionMarkdownData(db, root, sessionID)
+	if err != nil {
+		return "", err
+	}
+	red := redact.Redactor{}
+	allFiles := map[string][]string{}
+	fileSeenKind := map[string]map[string]bool{}
+	var latestResponse string
+	for _, t := range turns {
+		if strings.TrimSpace(t.response) != "" {
+			latestResponse = t.response
+		}
+		for p, kinds := range t.files {
+			if fileSeenKind[p] == nil {
+				fileSeenKind[p] = map[string]bool{}
+			}
+			for _, k := range kinds {
+				if !fileSeenKind[p][k] {
+					fileSeenKind[p][k] = true
+					allFiles[p] = append(allFiles[p], k)
+				}
+			}
+		}
+	}
+	paths := make([]string, 0, len(allFiles))
+	for p := range allFiles {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+
+	var b strings.Builder
+	b.WriteString("## Trace PR Summary\n\n")
+	fmt.Fprintf(&b, "- **Session:** `%s`\n", strings.ReplaceAll(sessionID, "`", "'"))
+	fmt.Fprintf(&b, "- **Agent:** %s\n", red.Text(agent))
+	fmt.Fprintf(&b, "- **Window:** %s → %s\n", stamp(started), stamp(ended))
+	fmt.Fprintf(&b, "- **Turns:** %d · **Files touched:** %d\n\n", len(turns), len(paths))
+
+	b.WriteString("### Prompts & Steps\n\n")
+	if len(turns) == 0 {
+		b.WriteString("_(no turns recorded)_\n")
+	} else {
+		b.WriteString("| # | Step | Prompt | Files |\n")
+		b.WriteString("| --- | --- | --- | --- |\n")
+		for i, t := range turns {
+			stepStr := "—"
+			if t.step > 0 {
+				stepStr = fmt.Sprintf("`%d`", t.step)
+			}
+			turnPaths := make([]string, 0, len(t.files))
+			for p := range t.files {
+				turnPaths = append(turnPaths, "`"+strings.ReplaceAll(p, "`", "'")+"`")
+			}
+			sort.Strings(turnPaths)
+			filesCell := "_(none)_"
+			if len(turnPaths) > 0 {
+				filesCell = strings.Join(turnPaths, ", ")
+			}
+			fmt.Fprintf(&b, "| %d | %s | %s | %s |\n", i+1, stepStr, tableCell(red.Text(t.prompt), 160), filesCell)
+		}
+	}
+
+	b.WriteString("\n### Files Touched\n\n")
+	if len(paths) == 0 {
+		b.WriteString("_(none recorded)_\n")
+	} else {
+		for _, p := range paths {
+			fmt.Fprintf(&b, "- `%s` (%s)\n", strings.ReplaceAll(p, "`", "'"), strings.Join(allFiles[p], ", "))
+		}
+	}
+
+	if strings.TrimSpace(latestResponse) != "" {
+		b.WriteString("\n<details>\n<summary>Latest assistant summary</summary>\n\n")
+		b.WriteString(quote(textutil.Truncate(red.Text(latestResponse), maxResponseRunes)))
+		b.WriteString("\n</details>\n")
 	}
 	return b.String(), nil
 }
