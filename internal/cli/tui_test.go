@@ -226,4 +226,17 @@ func TestTUIMouseClickTabsAndNarrowRender(t *testing.T) {
 	if m.toast != "copied step #2" || m.toastIsErr {
 		t.Fatalf("expected copy toast, got toast=%q err=%v", m.toast, m.toastIsErr)
 	}
+
+	// Active multi-agent mission control strip renders in header and Stats tab.
+	m.activeAgents = []tuiActiveAgent{
+		{id: "s1", agent: "claude-code", worktree: "/tmp/demo", startedAt: 1},
+		{id: "s2", agent: "codex", worktree: "/tmp/demo-fork", startedAt: 2},
+	}
+	m.tab = tuiTabStats
+	liveOut := m.View()
+	for _, want := range []string{"2 live (claude-code, codex)", "Live Agents (2 active)", "demo-fork"} {
+		if !strings.Contains(liveOut, want) {
+			t.Fatalf("live multi-agent strip missing %q:\n%s", want, liveOut)
+		}
+	}
 }

@@ -139,6 +139,13 @@ type tuiStatsInfo struct {
 	attribution  *attributionSummary
 }
 
+type tuiActiveAgent struct {
+	id        string
+	agent     string
+	worktree  string
+	startedAt int64
+}
+
 type tuiModel struct {
 	root          string
 	width         int
@@ -147,6 +154,7 @@ type tuiModel struct {
 	view          int
 	pane          int
 	steps         []tuiStep
+	activeAgents  []tuiActiveAgent
 	sessionCount  int
 	cursor        int
 	brainCursor   int
@@ -187,6 +195,7 @@ type tuiModel struct {
 
 type tuiLoadedMsg struct {
 	steps        []tuiStep
+	activeAgents []tuiActiveAgent
 	sessionCount int
 	companions   companions.Report
 	syncInfo     tuiSyncInfo
@@ -393,12 +402,23 @@ func tuiInit(root string) tea.Cmd {
 		}
 		var sessions int
 		_ = e.DB.QueryRow(`SELECT COUNT(*) FROM sessions`).Scan(&sessions)
+		var active []tuiActiveAgent
+		if aRows, aErr := e.DB.Query(`SELECT id, COALESCE(agent,''), COALESCE(worktree,''), COALESCE(started_at,0) FROM sessions WHERE ended_at IS NULL ORDER BY started_at DESC LIMIT 8`); aErr == nil {
+			for aRows.Next() {
+				var ag tuiActiveAgent
+				if aRows.Scan(&ag.id, &ag.agent, &ag.worktree, &ag.startedAt) == nil {
+					active = append(active, ag)
+				}
+			}
+			aRows.Close()
+		}
 		comp := companions.Report{Protocol: 1, Brain: companions.State{Status: "not_refreshed"}, Graph: companions.State{Status: "not_refreshed"}}
 		if b, err := os.ReadFile(filepath.Join(root, ".trace", "companions", "status.json")); err == nil {
 			_ = json.Unmarshal(b, &comp)
 		}
 		return tuiLoadedMsg{
 			steps:        steps,
+			activeAgents: active,
 			sessionCount: sessions,
 			companions:   comp,
 			syncInfo:     loadTUISyncInfo(root, e),
@@ -712,6 +732,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tuiLoadedMsg:
 		m.steps = msg.steps
+		m.activeAgents = msg.activeAgents
 		m.sessionCount = msg.sessionCount
 		m.companionInfo = msg.companions
 		m.syncInfo = msg.syncInfo
@@ -1660,6 +1681,17 @@ func (m tuiModel) renderHeader(width int) string {
 		parts = append(parts, tuiSubtleStyle.Render("○")+" "+tuiDimStyle.Render("local only"))
 	}
 
+	if len(m.activeAgents) > 0 {
+		names := make([]string, 0, min(len(m.activeAgents), 3))
+		for i, ag := range m.activeAgents {
+			if i >= 3 {
+				break
+			}
+			names = append(names, nonEmpty(ag.agent, "agent"))
+		}
+		parts = append(parts, tuiOkDot.Render(fmt.Sprintf("● %d live (%s)", len(m.activeAgents), strings.Join(names, ", "))))
+	}
+
 	brainSt := nonEmpty(m.companionInfo.Brain.Status, "idle")
 	graphSt := nonEmpty(m.companionInfo.Graph.Status, "idle")
 	parts = append(parts, tuiDimStyle.Render(fmt.Sprintf("brain:%s · graph:%s", brainSt, graphSt)))
@@ -2009,6 +2041,14 @@ func (m tuiModel) renderStats(width, height int) string {
 	fmt.Fprintf(&b, "  Keyframes    %d    Sessions  %d    Turns  %d    Ops  %d\n", len(m.steps), m.sessionCount, m.statsInfo.turns, m.statsInfo.ops)
 	fmt.Fprintf(&b, "  Tokens       %d in / %d out    Storage  %s\n", m.statsInfo.tokensIn, m.statsInfo.tokensOut, formatBytes(m.statsInfo.storageBytes))
 	fmt.Fprintf(&b, "  Companions   Brain: %s   Graph: %s\n", nonEmpty(m.companionInfo.Brain.Status, "idle"), nonEmpty(m.companionInfo.Graph.Status, "idle"))
+
+	if len(m.activeAgents) > 0 {
+		b.WriteString("\n" + tuiTitleStyle.Render(fmt.Sprintf("Live Agents (%d active)", len(m.activeAgents))) + "\n\n")
+		for _, ag := range m.activeAgents {
+			wt := filepath.Base(nonEmpty(ag.worktree, m.root))
+			fmt.Fprintf(&b, "  %s %-13s active %-4s  worktree: %s\n", tuiOkDot.Render("●"), truncate(nonEmpty(ag.agent, "agent"), 13), shortAge(ag.startedAt), wt)
+		}
+	}
 
 	if a := m.statsInfo.attribution; a != nil {
 		b.WriteString("\n" + tuiTitleStyle.Render("AI Code Attribution") + "\n\n")
