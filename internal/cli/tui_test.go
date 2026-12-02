@@ -239,4 +239,39 @@ func TestTUIMouseClickTabsAndNarrowRender(t *testing.T) {
 			t.Fatalf("live multi-agent strip missing %q:\n%s", want, liveOut)
 		}
 	}
+
+	// Empty Timeline renders the Welcome onboarding checklist card.
+	emptyM := tuiModel{root: "/tmp/new-repo", width: 104, height: 32, uninitialized: true, tab: tuiTabTimeline}
+	if !strings.Contains(emptyM.View(), "Welcome to Trace Command Center") || !strings.Contains(emptyM.View(), "Quick Start Checklist") {
+		t.Fatalf("welcome onboarding card missing:\n%s", emptyM.View())
+	}
+
+	// Ctrl+K opens slash bar (Web/Raycast parity), /theme switches themes, g/G jump bounds.
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlK})
+	m = next.(tuiModel)
+	if m.view != tuiModeSlash {
+		t.Fatalf("expected Ctrl+K to open slash mode, got %d", m.view)
+	}
+	next, _ = m.executeSlashCommand("/theme light")
+	m = next.(tuiModel)
+	if m.theme != "light" {
+		t.Fatalf("expected light theme, got %q", m.theme)
+	}
+	next, _ = m.executeSlashCommand("/theme dark")
+	m = next.(tuiModel)
+	if m.theme != "dark" {
+		t.Fatalf("expected dark theme restored, got %q", m.theme)
+	}
+	m.tab = tuiTabTimeline
+	m.cursor = 0
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("G")})
+	m = next.(tuiModel)
+	if m.cursor != len(m.steps)-1 {
+		t.Fatalf("expected G to jump to last step, got %d", m.cursor)
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("g")})
+	m = next.(tuiModel)
+	if m.cursor != 0 {
+		t.Fatalf("expected g to jump to first step, got %d", m.cursor)
+	}
 }
