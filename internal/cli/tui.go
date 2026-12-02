@@ -23,6 +23,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/restore"
 	"github.com/UseTrace-SI/trace-cli/internal/syncclient"
 	"github.com/UseTrace-SI/trace-cli/internal/userstate"
+	"github.com/aymanbagabas/go-osc52/v2"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/spf13/cobra"
@@ -79,6 +80,7 @@ var tuiSlashCommands = []tuiSlashCmd{
 	{name: "/rewind-code", usage: "/rewind-code [step]", category: "history", desc: "Preview decoupled code-only rewind (preserves chat)"},
 	{name: "/fork", usage: "/fork [step]", category: "history", desc: "Branch a saved step into a separate Git worktree"},
 	{name: "/export-pr", usage: "/export-pr", category: "history", desc: "Generate redacted GitHub PR Markdown summary"},
+	{name: "/copy", usage: "/copy", category: "history", desc: "Copy active step, memory, symbol, or output to clipboard"},
 	{name: "/filter", usage: "/filter <text>", category: "history", desc: "Filter steps, memories, or symbols"},
 	{name: "/clear", usage: "/clear", category: "history", desc: "Clear active filter and notifications"},
 
@@ -1037,6 +1039,8 @@ func (m tuiModel) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			return m.startCmd(fmt.Sprintf("Rewinding to #%d...", m.rewindSeq), "", cmd, true)
 		}
+	case "Y":
+		return m.copyActiveContent()
 	case "up", "k":
 		if m.view != tuiModeNormal || m.pane == tuiPaneRight || m.tab == tuiTabSync || m.tab == tuiTabStats {
 			if m.scrollRight > 0 {
@@ -1339,6 +1343,8 @@ func (m tuiModel) executeSlashCommand(raw string) (tea.Model, tea.Cmd) {
 		return m, tuiLoadRewindPreview(m.root, seq, codeOnly)
 	case "export-pr":
 		return m.startCmd("Exporting PR Markdown...", "", "export --format pr-markdown", false)
+	case "copy":
+		return m.copyActiveContent()
 	case "brain-stale":
 		return m.startCmd("Checking stale Brain facts...", "trace-brain", "facts check-stale", false)
 	case "brain-export":
@@ -1360,6 +1366,59 @@ func (m tuiModel) executeSlashCommand(raw string) (tea.Model, tea.Cmd) {
 	}
 }
 
+func (m tuiModel) activeCopyPayload() (string, string) {
+	switch m.view {
+	case tuiModeFullDiff:
+		if strings.TrimSpace(m.diffText) != "" {
+			return m.diffText, fmt.Sprintf("step #%d diff", m.detailSeq)
+		}
+	case tuiModeWhyResult:
+		if strings.TrimSpace(m.whyText) != "" {
+			return m.whyText, "why result"
+		}
+	case tuiModeCmdOutput:
+		if strings.TrimSpace(m.cmdOutput) != "" {
+			return m.cmdOutput, m.cmdTitle
+		}
+	}
+	switch m.tab {
+	case tuiTabTimeline:
+		if strings.TrimSpace(m.detailText) != "" {
+			return strings.TrimSpace(m.detailText), fmt.Sprintf("step #%d", m.detailSeq)
+		}
+	case tuiTabBrain:
+		if m.brainCursor >= 0 && m.brainCursor < len(m.brainCtx.Memories) {
+			return m.brainCtx.Memories[m.brainCursor].Content, "Brain memory"
+		}
+	case tuiTabGraph:
+		if m.graphCursor >= 0 && m.graphCursor < len(m.graphCtx.Symbols) {
+			sym := m.graphCtx.Symbols[m.graphCursor]
+			return fmt.Sprintf("%s:%d %s %s", sym.File, sym.Line, sym.Kind, nonEmpty(sym.Signature, sym.Name)), sym.Name
+		}
+	case tuiTabSync:
+		if m.syncInfo.endpoint != "" {
+			return m.syncInfo.endpoint, "sync endpoint"
+		}
+	}
+	return "", ""
+}
+
+func (m tuiModel) copyActiveContent() (tea.Model, tea.Cmd) {
+	payload, label := m.activeCopyPayload()
+	if payload == "" {
+		m.toast = "Nothing selected to copy"
+		m.toastIsErr = true
+		return m, nil
+	}
+	// OSC-52 writes directly to the controlling terminal clipboard (works over SSH/tmux).
+	if isCharDevice(os.Stdout) {
+		_, _ = osc52.New(payload).WriteTo(os.Stdout)
+	}
+	m.toast = "copied " + label
+	m.toastIsErr = false
+	return m, nil
+}
+
 func (m tuiModel) handleSlashInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	items := m.filteredSlashCommands()
 	switch msg.Type {
@@ -1369,6 +1428,17 @@ func (m tuiModel) handleSlashInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.view = tuiModeNormal
 		m.slashInput = ""
 		m.slashCursor = 0
+		m.historyIdx = len(m.slashHistory)
+	case tea.KeyCtrlR:
+		if len(m.slashHistory) > 0 {
+			if m.historyIdx > 0 {
+				m.historyIdx--
+			} else {
+				m.historyIdx = len(m.slashHistory) - 1
+			}
+			m.slashInput = m.slashHistory[m.historyIdx]
+			m.slashCursor = 0
+		}
 	case tea.KeyUp:
 		if m.slashCursor > 0 {
 			m.slashCursor--
@@ -1387,6 +1457,7 @@ func (m tuiModel) handleSlashInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if len(runes) > 0 {
 			m.slashInput = string(runes[:len(runes)-1])
 			m.slashCursor = 0
+			m.historyIdx = len(m.slashHistory)
 		} else {
 			m.view = tuiModeNormal
 		}
@@ -1405,6 +1476,7 @@ func (m tuiModel) handleSlashInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.slashInput += text
 		m.slashCursor = 0
+		m.historyIdx = len(m.slashHistory)
 	}
 	return m, nil
 }
