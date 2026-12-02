@@ -5,10 +5,12 @@ import (
 	"database/sql"
 	"fmt"
 	"math"
+	"sort"
 
 	"github.com/UseTrace-SI/trace-cli/internal/attribution"
 	"github.com/UseTrace-SI/trace-cli/internal/companions"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
+	"github.com/UseTrace-SI/trace-cli/internal/export"
 	"github.com/UseTrace-SI/trace-cli/internal/historysearch"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	"github.com/UseTrace-SI/trace-cli/internal/restore"
@@ -264,6 +266,124 @@ func New(e *engine.Engine) *mcp.Server {
 			out.Comments = append(out.Comments, c)
 		}
 		return nil, out, rows.Err()
+	})
+	type AgentAttribution struct {
+		Agent        string `json:"agent"`
+		Sessions     int64  `json:"sessions"`
+		Turns        int64  `json:"turns"`
+		Ops          int64  `json:"ops"`
+		FilesTouched int64  `json:"files_touched"`
+		TokensIn     int64  `json:"tokens_in"`
+		TokensOut    int64  `json:"tokens_out"`
+	}
+	type AttributionOutput struct {
+		AttributedOps   int64              `json:"attributed_ops"`
+		UnattributedOps int64              `json:"unattributed_ops"`
+		AgentFiles      int64              `json:"agent_files"`
+		TotalFiles      int64              `json:"total_files"`
+		AIPercent       float64            `json:"ai_percent"`
+		ByAgent         []AgentAttribution `json:"by_agent"`
+	}
+	mcp.AddTool(s, &mcp.Tool{Name: "get_ai_attribution", Description: "Summarize local per-agent code attribution (ops, files touched, turns, tokens)"}, func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, AttributionOutput, error) {
+		out := AttributionOutput{ByAgent: []AgentAttribution{}}
+		byAgent := map[string]*AgentAttribution{}
+		ensure := func(agent string) *AgentAttribution {
+			a, ok := byAgent[agent]
+			if !ok {
+				a = &AgentAttribution{Agent: agent}
+				byAgent[agent] = a
+			}
+			return a
+		}
+		if rows, err := e.DB.Query("SELECT agent, COUNT(*) FROM sessions WHERE COALESCE(agent,'')!='' GROUP BY agent"); err == nil {
+			for rows.Next() {
+				var agent string
+				var n int64
+				if err := rows.Scan(&agent, &n); err == nil {
+					ensure(agent).Sessions = n
+				}
+			}
+			rows.Close()
+		}
+		if rows, err := e.DB.Query(`SELECT s.agent, COUNT(t.id), COALESCE(SUM(t.tokens_in),0), COALESCE(SUM(t.tokens_out),0)
+			FROM turns t JOIN sessions s ON s.id=t.session_id WHERE COALESCE(s.agent,'')!='' GROUP BY s.agent`); err == nil {
+			for rows.Next() {
+				var agent string
+				var turns, tin, tout int64
+				if err := rows.Scan(&agent, &turns, &tin, &tout); err == nil {
+					a := ensure(agent)
+					a.Turns, a.TokensIn, a.TokensOut = turns, tin, tout
+				}
+			}
+			rows.Close()
+		}
+		oRows, err := e.DB.Query(`SELECT COALESCE(s.agent,''), COUNT(o.id), COUNT(DISTINCT CASE WHEN o.path!='' THEN o.path END)
+			FROM ops o LEFT JOIN turns t ON t.id=o.turn_id LEFT JOIN sessions s ON s.id=COALESCE(t.session_id, o.session_id)
+			GROUP BY COALESCE(s.agent,'')`)
+		if err != nil {
+			return nil, out, err
+		}
+		for oRows.Next() {
+			var agent string
+			var opsCount, filesCount int64
+			if err := oRows.Scan(&agent, &opsCount, &filesCount); err != nil {
+				oRows.Close()
+				return nil, out, err
+			}
+			if agent == "" {
+				out.UnattributedOps += opsCount
+			} else {
+				out.AttributedOps += opsCount
+				a := ensure(agent)
+				a.Ops, a.FilesTouched = opsCount, filesCount
+			}
+		}
+		if err := oRows.Err(); err != nil {
+			oRows.Close()
+			return nil, out, err
+		}
+		oRows.Close()
+		_ = e.DB.QueryRow("SELECT COUNT(DISTINCT path) FROM ops WHERE path!=''").Scan(&out.TotalFiles)
+		_ = e.DB.QueryRow(`SELECT COUNT(DISTINCT o.path) FROM ops o LEFT JOIN turns t ON t.id=o.turn_id
+			LEFT JOIN sessions s ON s.id=COALESCE(t.session_id, o.session_id)
+			WHERE o.path!='' AND COALESCE(s.agent,'')!=''`).Scan(&out.AgentFiles)
+		if totalOps := out.AttributedOps + out.UnattributedOps; totalOps > 0 {
+			out.AIPercent = math.Round(float64(out.AttributedOps)*1000/float64(totalOps)) / 10
+		}
+		names := make([]string, 0, len(byAgent))
+		for name := range byAgent {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			out.ByAgent = append(out.ByAgent, *byAgent[name])
+		}
+		return nil, out, nil
+	})
+	type PRMarkdownInput struct {
+		Session string `json:"session,omitempty"`
+	}
+	type PRMarkdownOutput struct {
+		Session  string `json:"session"`
+		Markdown string `json:"markdown"`
+	}
+	mcp.AddTool(s, &mcp.Tool{Name: "export_pr_markdown", Description: "Generate a redacted GitHub PR Markdown summary for a session (defaults to latest session)"}, func(_ context.Context, _ *mcp.CallToolRequest, in PRMarkdownInput) (*mcp.CallToolResult, PRMarkdownOutput, error) {
+		sid := in.Session
+		if sid == "" {
+			var err error
+			sid, err = export.LatestSession(e.DB)
+			if err != nil {
+				return nil, PRMarkdownOutput{}, err
+			}
+			if sid == "" {
+				return nil, PRMarkdownOutput{}, fmt.Errorf("no sessions recorded")
+			}
+		}
+		md, err := export.SessionPRMarkdown(e.DB, e.Root, sid)
+		if err != nil {
+			return nil, PRMarkdownOutput{}, err
+		}
+		return nil, PRMarkdownOutput{Session: sid, Markdown: md}, nil
 	})
 	return s
 }
