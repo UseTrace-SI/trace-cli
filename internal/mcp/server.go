@@ -385,5 +385,6 @@ func New(e *engine.Engine) *mcp.Server {
 		}
 		return nil, PRMarkdownOutput{Session: sid, Markdown: md}, nil
 	})
+	registerCompanionGatewayTools(s, e)
 	return s
 }

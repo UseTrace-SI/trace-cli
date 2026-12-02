@@ -126,6 +126,25 @@ func TestReadOnlyTools(t *testing.T) {
 	if !strings.Contains(string(prJSON), "Trace PR Summary") || !strings.Contains(string(prJSON), "main.go") || strings.Contains(string(prJSON), "abcdefghijklmnopqrstuvwxyz012345") {
 		t.Fatalf("unexpected PR markdown output: %s", prJSON)
 	}
+	// Companion gateway tools degrade gracefully with missing_index when companion DBs aren't initialized.
+	for _, tc := range []struct {
+		name string
+		args map[string]any
+	}{
+		{"brain_check_stale", map[string]any{}},
+		{"brain_export_markdown", map[string]any{}},
+		{"graph_report", map[string]any{}},
+		{"graph_impact", map[string]any{"symbol": "Main"}},
+	} {
+		res, err := clientSession.CallTool(ctx, &mcp.CallToolParams{Name: tc.name, Arguments: tc.args})
+		if err != nil || res.IsError {
+			t.Fatalf("%s failed: %v %v", tc.name, err, res)
+		}
+		raw, _ := json.Marshal(res)
+		if !strings.Contains(string(raw), `"missing_index"`) {
+			t.Fatalf("%s expected missing_index without companion DB, got: %s", tc.name, raw)
+		}
+	}
 }
 
 func TestWhyLineGroupsOneEditAcrossOperationRows(t *testing.T) {
