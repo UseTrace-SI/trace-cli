@@ -103,6 +103,7 @@ var tuiSlashCommands = []tuiSlashCmd{
 	{name: "/doctor", usage: "/doctor", category: "system", desc: "Diagnose hooks, daemon, spool, and redaction"},
 	{name: "/agents", usage: "/agents", category: "system", desc: "List detected and enabled AI coding agents"},
 	{name: "/init", usage: "/init", category: "system", desc: "Initialize Trace in this repository"},
+	{name: "/theme", usage: "/theme [dark|light|mono]", category: "system", desc: "Switch terminal color theme (or press t)"},
 	{name: "/help", usage: "/help", category: "system", desc: "Show keyboard shortcuts and slash commands"},
 	{name: "/quit", usage: "/quit", category: "system", desc: "Exit Trace TUI"},
 }
@@ -190,6 +191,7 @@ type tuiModel struct {
 	tickCount     int
 	toast         string
 	toastIsErr    bool
+	theme         string
 	err           error
 }
 
@@ -273,6 +275,75 @@ var (
 	tuiKeyStyle        = lipgloss.NewStyle().Foreground(colText).Bold(true)
 	tuiFooterStyle     = lipgloss.NewStyle().Foreground(colMuted)
 )
+
+func applyTUITheme(name string) string {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "light":
+		colAccent = lipgloss.Color("#2563EB")
+		colText = lipgloss.Color("#18181B")
+		colMuted = lipgloss.Color("#52525B")
+		colSubtle = lipgloss.Color("#A1A1AA")
+		colBorder = lipgloss.Color("#D4D4D8")
+		colBorderAct = lipgloss.Color("#2563EB")
+		colGreen = lipgloss.Color("#15803D")
+		colAmber = lipgloss.Color("#B45309")
+		colRose = lipgloss.Color("#BE123C")
+		colLavender = lipgloss.Color("#6D28D9")
+		colSelectBg = lipgloss.Color("#E4E4E7")
+		tuiBrandStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FFFFFF")).Background(colAccent).Padding(0, 1)
+		name = "light"
+	case "mono":
+		colAccent = lipgloss.Color("15")
+		colText = lipgloss.Color("15")
+		colMuted = lipgloss.Color("245")
+		colSubtle = lipgloss.Color("240")
+		colBorder = lipgloss.Color("240")
+		colBorderAct = lipgloss.Color("15")
+		colGreen = lipgloss.Color("15")
+		colAmber = lipgloss.Color("15")
+		colRose = lipgloss.Color("15")
+		colLavender = lipgloss.Color("250")
+		colSelectBg = lipgloss.Color("238")
+		tuiBrandStyle = lipgloss.NewStyle().Bold(true).Reverse(true).Padding(0, 1)
+		name = "mono"
+	default:
+		colAccent = lipgloss.Color("#7AA2F7")
+		colText = lipgloss.Color("#E6EDF3")
+		colMuted = lipgloss.Color("#8B949E")
+		colSubtle = lipgloss.Color("#484F58")
+		colBorder = lipgloss.Color("#30363D")
+		colBorderAct = lipgloss.Color("#7AA2F7")
+		colGreen = lipgloss.Color("#73DACA")
+		colAmber = lipgloss.Color("#E0AF68")
+		colRose = lipgloss.Color("#F7768E")
+		colLavender = lipgloss.Color("#BB9AF7")
+		colSelectBg = lipgloss.Color("#1F2937")
+		tuiBrandStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#0D1117")).Background(colAccent).Padding(0, 1)
+		name = "dark"
+	}
+	tuiRepoStyle = lipgloss.NewStyle().Bold(true).Foreground(colText)
+	tuiTabActive = lipgloss.NewStyle().Bold(true).Foreground(colText).Underline(true).Padding(0, 1)
+	tuiTabIdle = lipgloss.NewStyle().Foreground(colMuted).Padding(0, 1)
+	tuiPanelStyle = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colBorder).Padding(0, 1)
+	tuiPanelFocusStyle = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colBorderAct).Padding(0, 1)
+	tuiBarStyle = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colBorder).Padding(0, 1)
+	tuiBarActiveStyle = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colBorderAct).Padding(0, 1)
+	tuiSelectStyle = lipgloss.NewStyle().Bold(true).Foreground(colText).Background(colSelectBg)
+	tuiTitleStyle = lipgloss.NewStyle().Bold(true).Foreground(colText)
+	tuiLabelStyle = lipgloss.NewStyle().Foreground(colMuted)
+	tuiDimStyle = lipgloss.NewStyle().Foreground(colMuted)
+	tuiSubtleStyle = lipgloss.NewStyle().Foreground(colSubtle)
+	tuiAddStyle = lipgloss.NewStyle().Foreground(colGreen)
+	tuiDelStyle = lipgloss.NewStyle().Foreground(colRose)
+	tuiHunkStyle = lipgloss.NewStyle().Foreground(colAccent).Bold(true)
+	tuiOkDot = lipgloss.NewStyle().Foreground(colGreen).Bold(true)
+	tuiWarnDot = lipgloss.NewStyle().Foreground(colAmber).Bold(true)
+	tuiErrDot = lipgloss.NewStyle().Foreground(colRose).Bold(true)
+	tuiBadgeCat = lipgloss.NewStyle().Foreground(colLavender)
+	tuiKeyStyle = lipgloss.NewStyle().Foreground(colText).Bold(true)
+	tuiFooterStyle = lipgloss.NewStyle().Foreground(colMuted)
+	return name
+}
 
 func tuiTick() tea.Cmd {
 	return tea.Tick(120*time.Millisecond, func(t time.Time) tea.Msg {
@@ -960,10 +1031,73 @@ func (m tuiModel) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "q", "ctrl+c":
 		return m, tea.Quit
-	case "/", ":", "ctrl+p":
+	case "/", ":", "ctrl+p", "ctrl+k":
 		m.view = tuiModeSlash
 		m.slashInput = ""
 		m.slashCursor = 0
+		return m, nil
+	case "t":
+		if m.view == tuiModeNormal {
+			next := "light"
+			switch m.theme {
+			case "light":
+				next = "mono"
+			case "mono":
+				next = "dark"
+			}
+			m.theme = applyTUITheme(next)
+			m.toast = "theme: " + m.theme
+			m.toastIsErr = false
+		}
+		return m, nil
+	case "i":
+		if m.uninitialized && m.view == tuiModeNormal {
+			return m.startCmd("Initializing Trace...", "", "init", true)
+		}
+		return m, nil
+	case "g":
+		if m.view != tuiModeNormal || m.pane == tuiPaneRight {
+			m.scrollRight = 0
+			return m, nil
+		}
+		switch m.tab {
+		case tuiTabTimeline:
+			visible := m.filteredSteps()
+			if len(visible) > 0 {
+				m.cursor = 0
+				return m, tuiLoadStepDetail(m.root, visible[0].seq)
+			}
+		case tuiTabBrain:
+			m.brainCursor = 0
+			m.scrollRight = 0
+		case tuiTabGraph:
+			m.graphCursor = 0
+			m.scrollRight = 0
+		}
+		return m, nil
+	case "G":
+		if m.view != tuiModeNormal || m.pane == tuiPaneRight {
+			m.scrollRight += 500
+			return m, nil
+		}
+		switch m.tab {
+		case tuiTabTimeline:
+			visible := m.filteredSteps()
+			if len(visible) > 0 {
+				m.cursor = len(visible) - 1
+				return m, tuiLoadStepDetail(m.root, visible[m.cursor].seq)
+			}
+		case tuiTabBrain:
+			if len(m.brainCtx.Memories) > 0 {
+				m.brainCursor = len(m.brainCtx.Memories) - 1
+				m.scrollRight = 0
+			}
+		case tuiTabGraph:
+			if len(m.graphCtx.Symbols) > 0 {
+				m.graphCursor = len(m.graphCtx.Symbols) - 1
+				m.scrollRight = 0
+			}
+		}
 		return m, nil
 	case "?":
 		if m.view == tuiModeHelp {
@@ -1380,6 +1514,19 @@ func (m tuiModel) executeSlashCommand(raw string) (tea.Model, tea.Cmd) {
 		return m.startCmd("Listing agents...", "", "agents", false)
 	case "init":
 		return m.startCmd("Initializing Trace...", "", "init", true)
+	case "theme":
+		target := strings.ToLower(strings.TrimSpace(rest))
+		if target == "" {
+			if m.theme == "light" {
+				target = "dark"
+			} else {
+				target = "light"
+			}
+		}
+		m.theme = applyTUITheme(target)
+		m.toast = "theme: " + m.theme
+		m.toastIsErr = false
+		return m, nil
 	default:
 		// Run any arbitrary trace CLI subcommand cleanly.
 		reload := name == "enable" || name == "disable"
@@ -1817,7 +1964,11 @@ func (m tuiModel) renderTimeline(width, height int) string {
 
 	var right strings.Builder
 	if len(visible) == 0 {
-		right.WriteString(tuiDimStyle.Render("Select a step to inspect prompt, changed files, and colorized diff."))
+		if m.filterQuery != "" {
+			right.WriteString(tuiDimStyle.Render(fmt.Sprintf("No steps match %q. Press [Esc] or run /clear to reset.", m.filterQuery)))
+		} else {
+			right.WriteString(m.renderWelcomeCard())
+		}
 	} else {
 		combined := m.detailText
 		if strings.TrimSpace(m.diffText) != "" {
@@ -1835,6 +1986,27 @@ func (m tuiModel) renderTimeline(width, height int) string {
 	leftBox := leftStyle.Width(leftW).Height(height - 2).Render(left.String())
 	rightBox := rightStyle.Width(rightW).Height(height - 2).Render(right.String())
 	return lipgloss.JoinHorizontal(lipgloss.Top, leftBox, rightBox)
+}
+
+func (m tuiModel) renderWelcomeCard() string {
+	check := func(ok bool) string {
+		if ok {
+			return tuiOkDot.Render("✓")
+		}
+		return tuiSubtleStyle.Render("○")
+	}
+	var b strings.Builder
+	b.WriteString(tuiTitleStyle.Render("Welcome to Trace Command Center") + "\n")
+	b.WriteString(tuiDimStyle.Render("Every coding-agent turn, remembered locally — zero Git pollution.") + "\n\n")
+	b.WriteString(tuiTitleStyle.Render("Quick Start Checklist") + "\n")
+	fmt.Fprintf(&b, "  %s Repository initialized   %s\n", check(!m.uninitialized), tuiDimStyle.Render("run /init (or press i)"))
+	fmt.Fprintf(&b, "  %s Local daemon & hooks     %s\n", check(m.syncInfo.daemonUp), tuiDimStyle.Render("run /enable or /agents"))
+	fmt.Fprintf(&b, "  %s Optional cloud sync      %s\n\n", check(m.syncInfo.configured), tuiDimStyle.Render("run /login (or stay 100% local)"))
+	b.WriteString(tuiTitleStyle.Render("Try These Commands") + "\n")
+	b.WriteString("  " + tuiKeyStyle.Render("/") + " or " + tuiKeyStyle.Render("Ctrl+K") + "   Open live slash-command autocomplete\n")
+	b.WriteString("  " + tuiKeyStyle.Render("t") + "             Switch theme (dark / light / mono)\n")
+	b.WriteString("  " + tuiKeyStyle.Render("?") + "             View all keyboard shortcuts\n")
+	return b.String()
 }
 
 func (m tuiModel) renderBrain(width, height int) string {
@@ -2258,11 +2430,15 @@ func runTUI(repoPath string) error {
 		}
 		uninit = true
 	}
-	m := tuiModel{root: root, width: 104, height: 32, uninitialized: uninit}
+	initialTheme := "dark"
+	if os.Getenv("NO_COLOR") != "" {
+		initialTheme = "mono"
+	}
+	m := tuiModel{root: root, width: 104, height: 32, uninitialized: uninit, theme: applyTUITheme(initialTheme)}
 	if uninit {
-		m.tab = tuiTabSync
+		m.tab = tuiTabTimeline
 		m.syncInfo = loadTUISyncInfo(root, nil)
-		m.toast = "Repo not initialized — run /init or /login"
+		m.toast = "Repo not initialized — press i or run /init"
 	}
 	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion())
 	_, err = p.Run()
