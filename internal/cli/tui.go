@@ -94,6 +94,8 @@ var tuiSlashCommands = []tuiSlashCmd{
 	{name: "/graph-report", usage: "/graph-report", category: "graph", desc: "Build self-contained offline HTML architecture report"},
 
 	// Navigation & System
+	{name: "/stream", usage: "/stream", category: "view", desc: "Return to coding-agent composer stream"},
+	{name: "/sidebar", usage: "/sidebar", category: "view", desc: "Toggle right-side Context sidebar (Ctrl+B)"},
 	{name: "/timeline", usage: "/timeline", category: "view", desc: "Switch to Timeline view"},
 	{name: "/stats", usage: "/stats", category: "view", desc: "Open AI Attribution & Stats view"},
 	{name: "/stats-ai", usage: "/stats-ai", category: "view", desc: "Print detailed per-agent AI attribution report"},
@@ -192,6 +194,13 @@ type tuiModel struct {
 	toast         string
 	toastIsErr    bool
 	theme         string
+	composerInput string
+	composerDrop  int
+	stream        []tuiStreamEntry
+	streamScroll  int
+	sidebarOpen   bool
+	repoFiles     []string
+	returnToAgent bool
 	err           error
 }
 
@@ -723,9 +732,9 @@ func tuiQueryCompanions(root string, tab int, query string) tea.Cmd {
 
 func (m tuiModel) Init() tea.Cmd {
 	if m.uninitialized {
-		return tuiTick()
+		return tea.Batch(tuiTick(), tuiLoadRepoFiles(m.root))
 	}
-	return tea.Batch(tuiInit(m.root), tuiTick())
+	return tea.Batch(tuiInit(m.root), tuiTick(), tuiLoadRepoFiles(m.root))
 }
 
 func (m tuiModel) filteredSteps() []tuiStep {
@@ -779,10 +788,21 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.spinFrame = (m.spinFrame + 1) % len(tuiSpinnerFrames)
 		}
 		// Quietly refresh live state every ~5s without interrupting typing or modals.
-		if m.tickCount%42 == 0 && !m.busy && !m.uninitialized && m.view == tuiModeNormal {
+		if m.tickCount%42 == 0 && !m.busy && !m.uninitialized && (m.view == tuiModeNormal || m.view == tuiModeAgent) {
 			return m, tea.Batch(tuiInit(m.root), tuiTick())
 		}
 		return m, tuiTick()
+	case tuiRepoFilesMsg:
+		m.repoFiles = msg.files
+		return m, nil
+	case tuiAgentEntryMsg:
+		m.busy = false
+		m.busyLabel = ""
+		m.appendStream(msg.entry)
+		if msg.reload && m.root != "" {
+			return m, tuiInit(m.root)
+		}
+		return m, nil
 	case tuiErrMsg:
 		m.err = msg.err
 		return m, tea.Quit
@@ -830,10 +850,16 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tuiWhyMsg:
 		m.whyText = msg.text
-		m.view = tuiModeWhyResult
-		m.scrollRight = 0
 		m.busy = false
 		m.busyLabel = ""
+		if m.returnToAgent {
+			m.returnToAgent = false
+			m.view = tuiModeAgent
+			m.appendStream(tuiStreamEntry{kind: "context", title: "/why", body: strings.TrimSpace(msg.text)})
+			return m, nil
+		}
+		m.view = tuiModeWhyResult
+		m.scrollRight = 0
 		return m, nil
 	case tuiRewindPreviewMsg:
 		m.rewindSeq = msg.seq
@@ -845,13 +871,25 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tuiCmdOutputMsg:
 		m.cmdTitle = msg.title
 		m.cmdOutput = msg.output
-		m.view = tuiModeCmdOutput
 		m.scrollRight = 0
 		m.busy = false
 		m.busyLabel = ""
 		if msg.toast != "" {
 			m.toast = msg.toast
 			m.toastIsErr = msg.isErr
+		}
+		if m.returnToAgent {
+			m.returnToAgent = false
+			m.view = tuiModeAgent
+			m.appendStream(tuiStreamEntry{
+				kind:  "command",
+				title: msg.title,
+				meta:  map[bool]string{true: "error", false: "ok"}[msg.isErr],
+				body:  msg.output,
+				isErr: msg.isErr,
+			})
+		} else {
+			m.view = tuiModeCmdOutput
 		}
 		if msg.reload && m.root != "" {
 			return m, tuiInit(m.root)
@@ -872,6 +910,9 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseMsg:
 		return m.handleMouse(msg)
 	case tea.KeyMsg:
+		if m.view == tuiModeAgent {
+			return m.handleAgentKey(msg)
+		}
 		if m.view == tuiModeWhyInput {
 			return m.handleWhyInput(msg)
 		}
@@ -921,6 +962,10 @@ func (m tuiModel) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 
 	switch msg.Button {
 	case tea.MouseButtonWheelUp:
+		if m.view == tuiModeAgent {
+			m.streamScroll += 3
+			return m, nil
+		}
 		if m.view == tuiModeNormal && msg.X < leftW+2 {
 			switch m.tab {
 			case tuiTabTimeline:
@@ -949,6 +994,13 @@ func (m tuiModel) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 	case tea.MouseButtonWheelDown:
+		if m.view == tuiModeAgent {
+			m.streamScroll -= 3
+			if m.streamScroll < 0 {
+				m.streamScroll = 0
+			}
+			return m, nil
+		}
 		if m.view == tuiModeNormal && msg.X < leftW+2 {
 			switch m.tab {
 			case tuiTabTimeline:
@@ -1351,6 +1403,13 @@ func (m tuiModel) executeSlashCommand(raw string) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "timeline":
 		return m.switchTab(tuiTabTimeline)
+	case "stream":
+		m.view = tuiModeAgent
+		return m, nil
+	case "sidebar":
+		m.sidebarOpen = !m.sidebarOpen
+		m.view = tuiModeAgent
+		return m, nil
 	case "sync":
 		return m.switchTab(tuiTabSync)
 	case "stats":
@@ -1721,6 +1780,9 @@ func (m tuiModel) View() string {
 	}
 	if h < 18 {
 		h = 32
+	}
+	if m.view == tuiModeAgent {
+		return m.renderAgentView(w, h)
 	}
 
 	header := m.renderHeader(w)
@@ -2434,11 +2496,18 @@ func runTUI(repoPath string) error {
 	if os.Getenv("NO_COLOR") != "" {
 		initialTheme = "mono"
 	}
-	m := tuiModel{root: root, width: 104, height: 32, uninitialized: uninit, theme: applyTUITheme(initialTheme)}
+	m := tuiModel{
+		root:          root,
+		width:         104,
+		height:        32,
+		view:          tuiModeAgent,
+		sidebarOpen:   true,
+		uninitialized: uninit,
+		theme:         applyTUITheme(initialTheme),
+	}
 	if uninit {
-		m.tab = tuiTabTimeline
 		m.syncInfo = loadTUISyncInfo(root, nil)
-		m.toast = "Repo not initialized — press i or run /init"
+		m.toast = "Repo not initialized — type /init or /login"
 	}
 	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion())
 	_, err = p.Run()

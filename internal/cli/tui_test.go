@@ -275,3 +275,81 @@ func TestTUIMouseClickTabsAndNarrowRender(t *testing.T) {
 		t.Fatalf("expected g to jump to first step, got %d", m.cursor)
 	}
 }
+
+func TestAgentComposerTUIWorkflow(t *testing.T) {
+	m := tuiModel{
+		root:        "/tmp/agent-demo",
+		width:       120,
+		height:      34,
+		view:        tuiModeAgent,
+		sidebarOpen: true,
+		theme:       applyTUITheme("dark"),
+		repoFiles:   []string{"cmd/trace/main.go", "internal/cli/tui.go", "internal/syncclient/pair.go"},
+		steps:       []tuiStep{{seq: 4, agent: "claude-code", prompt: "Add sliding refresh"}},
+	}
+
+	// 1. Landing view renders coding-agent stream + Context sidebar + always-ready composer.
+	v := m.View()
+	for _, want := range []string{"TRACE", "Context", "Recent Activity", "Ask history/Brain/Graph, @file, /command, or !shell"} {
+		if !strings.Contains(v, want) {
+			t.Fatalf("agent landing view missing %q:\n%s", want, v)
+		}
+	}
+
+	// 2. Typing '/pu' opens live slash autocomplete above composer; Tab completes '/push '.
+	for _, r := range "/pu" {
+		next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m = next.(tuiModel)
+	}
+	if !strings.Contains(m.View(), "/push") || !strings.Contains(m.View(), "/pull") {
+		t.Fatalf("slash autocomplete dropdown missing /push and /pull:\n%s", m.View())
+	}
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m = next.(tuiModel)
+	if m.composerInput != "/push " {
+		t.Fatalf("expected Tab to complete '/push ', got %q", m.composerInput)
+	}
+
+	// 3. Esc clears composer; typing '@tui' opens live @file picker; Tab completes '@internal/cli/tui.go '.
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m = next.(tuiModel)
+	for _, r := range "@tui" {
+		next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m = next.(tuiModel)
+	}
+	if !strings.Contains(m.View(), "@internal/cli/tui.go") {
+		t.Fatalf("@file picker missing matched file:\n%s", m.View())
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m = next.(tuiModel)
+	if m.composerInput != "@internal/cli/tui.go " {
+		t.Fatalf("expected Tab to complete @file, got %q", m.composerInput)
+	}
+
+	// 4. Ctrl+B toggles sidebar; Ctrl+T cycles theme; Esc + Tab enters visual 5-tab explorer.
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlB})
+	m = next.(tuiModel)
+	if m.sidebarOpen {
+		t.Fatal("expected Ctrl+B to hide sidebar")
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlT})
+	m = next.(tuiModel)
+	if m.theme != "light" {
+		t.Fatalf("expected Ctrl+T to switch to light theme, got %q", m.theme)
+	}
+	applyTUITheme("dark")
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m = next.(tuiModel)
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m = next.(tuiModel)
+	if m.view != tuiModeNormal {
+		t.Fatalf("expected Tab on empty composer to open visual explorer, got view=%d", m.view)
+	}
+
+	// 5. Shell passthrough redacts secrets before entering stream.
+	cmd := tuiAgentShellExec(t.TempDir(), "echo key=AKIAIOSFODNN7EXAMPLE")
+	msg := cmd().(tuiAgentEntryMsg)
+	if strings.Contains(msg.entry.body, "AKIAIOSFODNN7EXAMPLE") {
+		t.Fatalf("shell output leaked secret: %s", msg.entry.body)
+	}
+}
