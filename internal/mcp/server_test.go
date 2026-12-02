@@ -74,6 +74,8 @@ func TestReadOnlyTools(t *testing.T) {
 		{"get_context", map[string]any{"path": "main.go"}},
 		{"why_line", map[string]any{"path": "main.go", "line": 1}},
 		{"search_history", map[string]any{"query": "implement"}},
+		{"get_ai_attribution", map[string]any{}},
+		{"export_pr_markdown", map[string]any{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			result, err := clientSession.CallTool(ctx, &mcp.CallToolParams{Name: tc.name, Arguments: tc.args})
@@ -107,6 +109,22 @@ func TestReadOnlyTools(t *testing.T) {
 	}
 	if !strings.Contains(string(b), `"step":1`) {
 		t.Fatalf("message search did not find edited turn: %s", b)
+	}
+	attrRes, err := clientSession.CallTool(ctx, &mcp.CallToolParams{Name: "get_ai_attribution", Arguments: map[string]any{}})
+	if err != nil || attrRes.IsError {
+		t.Fatalf("get_ai_attribution failed: %v %v", err, attrRes)
+	}
+	attrJSON, _ := json.Marshal(attrRes)
+	if !strings.Contains(string(attrJSON), `"codex"`) || !strings.Contains(string(attrJSON), `"ai_percent":100`) {
+		t.Fatalf("unexpected attribution output: %s", attrJSON)
+	}
+	prRes, err := clientSession.CallTool(ctx, &mcp.CallToolParams{Name: "export_pr_markdown", Arguments: map[string]any{}})
+	if err != nil || prRes.IsError {
+		t.Fatalf("export_pr_markdown failed: %v %v", err, prRes)
+	}
+	prJSON, _ := json.Marshal(prRes)
+	if !strings.Contains(string(prJSON), "Trace PR Summary") || !strings.Contains(string(prJSON), "main.go") || strings.Contains(string(prJSON), "abcdefghijklmnopqrstuvwxyz012345") {
+		t.Fatalf("unexpected PR markdown output: %s", prJSON)
 	}
 }
 
