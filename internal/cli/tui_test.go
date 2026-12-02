@@ -205,4 +205,25 @@ func TestTUIMouseClickTabsAndNarrowRender(t *testing.T) {
 	if m.filterQuery != "" || m.toast != "" {
 		t.Fatalf("expected /clear to clear filter and toast, got filter=%q toast=%q", m.filterQuery, m.toast)
 	}
+
+	// Recall previous slash command via Ctrl+R history.
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
+	m = next.(tuiModel)
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlR})
+	m = next.(tuiModel)
+	if m.slashInput != "clear" {
+		t.Fatalf("expected Ctrl+R to recall 'clear', got %q", m.slashInput)
+	}
+
+	// Copy active step content via /copy and Y shortcut.
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m = next.(tuiModel)
+	m.tab = tuiTabTimeline
+	m.detailSeq = 2
+	m.detailText = "Step #2 · codex"
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("Y")})
+	m = next.(tuiModel)
+	if m.toast != "copied step #2" || m.toastIsErr {
+		t.Fatalf("expected copy toast, got toast=%q err=%v", m.toast, m.toastIsErr)
+	}
 }
