@@ -7,14 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
-
-	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 )
 
 // GitAINotesRef is the notes ref the Git AI Standard v3.0.0 requires
@@ -48,6 +43,7 @@ type Report struct {
 	Notes    int      `json:"notes"`
 	Imported int      `json:"imported"`
 	Existing int      `json:"already_imported"`
+	Removed  int      `json:"removed"`
 	Skipped  []string `json:"skipped"`
 }
 
@@ -75,7 +71,6 @@ var (
 	sessionKey = regexp.MustCompile(`^(s_[0-9a-f]{14})::t_[0-9a-f]{14}$`)
 	humanKey   = regexp.MustCompile(`^h_[0-9a-f]{14}$`)
 	legacyKey  = regexp.MustCompile(`^[0-9a-f]{16}$`)
-	fullSHA    = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 )
 
 // ParseGitAINote parses one authorship log attached to commit. Ranges whose
@@ -176,101 +171,15 @@ func ParseGitAINote(commit string, note []byte) ([]Hint, error) {
 	return hints, sc.Err()
 }
 
-func readGit(root string, limit int64, args ...string) ([]byte, error) {
-	cmd := exec.Command("git", append([]string{"-C", root, "--no-pager"}, args...)...)
-	cmd.Env = append(cmd.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0")
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-	b, readErr := io.ReadAll(io.LimitReader(out, limit+1))
-	_, _ = io.Copy(io.Discard, out)
-	if err := errors.Join(readErr, cmd.Wait()); err != nil {
-		return nil, fmt.Errorf("git %s: %w", args[0], err)
-	}
-	if int64(len(b)) > limit {
-		return nil, fmt.Errorf("git %s: output larger than %d bytes", args[0], limit)
-	}
-	return b, nil
-}
-
-// ImportGitAI reads every note under refs/notes/ai with read-only Git
-// commands and stores its ranges as attribution hints. Notes, refs and
-// commits are never written; importing again adds nothing new.
-func ImportGitAI(db *sql.DB, root string) (Report, error) {
-	report := Report{Source: SourceGitAI, Ref: GitAINotesRef, Skipped: []string{}}
-	if _, err := readGit(root, 1<<10, "rev-parse", "--verify", "--quiet", GitAINotesRef); err != nil {
-		return report, nil
-	}
-	list, err := readGit(root, 64<<20, "notes", "--ref="+GitAINotesRef, "list")
-	if err != nil {
-		return report, err
-	}
-	now := time.Now().UnixMilli()
-	for _, line := range strings.Split(strings.TrimSpace(string(list)), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) != 2 || !fullSHA.MatchString(fields[0]) || !fullSHA.MatchString(fields[1]) {
-			continue
-		}
-		if report.Notes++; report.Notes > maxNotes {
-			return report, fmt.Errorf("more than %d notes", maxNotes)
-		}
-		blob, commit := fields[0], fields[1]
-		note, err := readGit(root, maxNoteBytes, "cat-file", "blob", blob)
-		if err != nil {
-			report.Skipped = append(report.Skipped, commit+": "+err.Error())
-			continue
-		}
-		hints, err := ParseGitAINote(commit, note)
-		if err != nil {
-			report.Skipped = append(report.Skipped, commit+": "+err.Error())
-			continue
-		}
-		imported, existing, err := storeHints(db, hints, now)
-		if err != nil {
-			return report, err
-		}
-		report.Imported += imported
-		report.Existing += existing
-	}
-	return report, nil
-}
-
-func storeHints(db *sql.DB, hints []Hint, now int64) (int, int, error) {
-	tx, err := db.Begin()
-	if err != nil {
-		return 0, 0, err
-	}
-	defer tx.Rollback()
-	imported, existing := 0, 0
-	for _, h := range hints {
-		if manifest.Excluded(h.Path) || !manifest.Portable(h.Path) {
-			continue
-		}
-		res, err := tx.Exec(`INSERT OR IGNORE INTO imported_attributions(source,commit_sha,path,start_line,end_line,
-			contributor,tool,model,conversation,imported_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
-			SourceGitAI, h.Commit, h.Path, h.StartLine, h.EndLine, h.Contributor, h.Tool, h.Model, h.Session, now)
-		if err != nil {
-			return 0, 0, fmt.Errorf("storing hint: %w", err)
-		}
-		if n, _ := res.RowsAffected(); n > 0 {
-			imported++
-		} else {
-			existing++
-		}
-	}
-	return imported, existing, tx.Commit()
-}
-
 // HintsFor returns the imported hints for path as committed in commit.
 func HintsFor(db interface {
 	Query(string, ...any) (*sql.Rows, error)
 }, commit, path string) ([]Hint, error) {
+	if !safeNoteText(path) {
+		return nil, nil
+	}
 	rows, err := db.Query(`SELECT start_line,end_line,contributor,tool,model,conversation FROM imported_attributions
-		WHERE commit_sha=? AND path=? ORDER BY start_line,end_line LIMIT ?`, commit, path, MaxHintsPerPath)
+		WHERE source=? AND commit_sha=? AND path=? ORDER BY start_line,end_line LIMIT ?`, SourceGitAI, commit, path, MaxHintsPerPath+1)
 	if err != nil {
 		return nil, fmt.Errorf("reading hints: %w", err)
 	}
@@ -281,6 +190,7 @@ func HintsFor(db interface {
 			rows.Close()
 			return nil, err
 		}
+		h.Tool, h.Model, h.Session = safeNoteLabel(h.Tool), safeNoteLabel(h.Model), safeNoteLabel(h.Session)
 		out = append(out, h)
 	}
 	return out, errors.Join(rows.Err(), rows.Close())

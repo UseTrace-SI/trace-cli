@@ -10,6 +10,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
 	"github.com/UseTrace-SI/trace-cli/internal/id"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
+	"github.com/UseTrace-SI/trace-cli/internal/repo"
 )
 
 type GCResult struct {
@@ -43,10 +44,18 @@ func (e *Engine) GCWith(opts GCOptions) (GCResult, error) {
 		return GCResult{}, fmt.Errorf("keep-days must be nonnegative")
 	}
 	result := GCResult{DryRun: dryRun}
+	if !dryRun {
+		lock, err := repo.LockRestore(e.Root)
+		if err != nil {
+			return result, err
+		}
+		defer lock.Close()
+	}
 	cutoff := time.Now().AddDate(0, 0, -keepDays).UnixMilli()
 	rows, err := e.DB.Query(`SELECT k.id,COALESCE(k.turn_id,''),COALESCE(t.session_id,'') FROM keyframes k
 		LEFT JOIN turns t ON t.id=k.turn_id
 		WHERE k.seq!=0 AND k.created_at<? AND NOT EXISTS(SELECT 1 FROM commits c WHERE c.keyframe_id=k.id)
+ AND NOT EXISTS(SELECT 1 FROM rewind_plans p WHERE p.safety_id=k.id AND p.pending=1)
  AND NOT EXISTS(SELECT 1 FROM comments c WHERE c.turn_id=k.turn_id)
  AND NOT EXISTS(SELECT 1 FROM trails t WHERE k.seq BETWEEN min(t.base_step,t.head_step) AND max(t.base_step,t.head_step))`, cutoff)
 	if err != nil {
@@ -71,88 +80,102 @@ func (e *Engine) GCWith(opts GCOptions) (GCResult, error) {
 	if dryRun {
 		return result, nil
 	}
-	// Keep a full scan of the current tree before removing historical snapshots.
-	current, err := manifest.Scan(e.Root, nil, e.Blobs)
-	if err != nil {
-		return result, err
-	}
-	h, err := current.Save(e.Blobs)
-	if err != nil {
-		return result, err
-	}
-	keyID, err := id.New()
-	if err != nil {
-		return result, err
-	}
-	var seq int64
-	if err := e.DB.QueryRow("SELECT COALESCE(MAX(seq),0)+1 FROM keyframes").Scan(&seq); err != nil {
-		return result, err
-	}
-	if _, err := e.DB.Exec("INSERT INTO keyframes(id,seq,manifest_hash,git_head,tag,created_at) VALUES(?,?,?,?,?,?)", keyID, seq, h, e.head(), "gc-safety", time.Now().UnixMilli()); err != nil {
-		return result, fmt.Errorf("saving GC safety keyframe: %w", err)
-	}
-	tx, err := e.DB.Begin()
-	if err != nil {
-		return result, err
-	}
-	defer tx.Rollback()
-	removedSessions := map[string]bool{}
-	for _, v := range victims {
-		if v.sessionID != "" {
-			removedSessions[v.sessionID] = true
-		}
-		if v.turnID != "" {
-			if _, err := tx.Exec("UPDATE ops SET parent_op_id=NULL WHERE parent_op_id IN (SELECT id FROM ops WHERE turn_id=?)", v.turnID); err != nil {
-				return result, err
-			}
-			if _, err := tx.Exec("DELETE FROM sync_updates WHERE table_name='ops' AND row_id IN (SELECT id FROM ops WHERE turn_id=?)", v.turnID); err != nil {
-				return result, fmt.Errorf("removing obsolete operation updates: %w", err)
-			}
-			if _, err := tx.Exec("DELETE FROM sync_updates WHERE table_name='turns' AND row_id=?", v.turnID); err != nil {
-				return result, fmt.Errorf("removing obsolete turn update: %w", err)
-			}
-			if _, err := tx.Exec("DELETE FROM messages WHERE turn_id=?", v.turnID); err != nil {
-				return result, fmt.Errorf("removing obsolete messages: %w", err)
-			}
-			if _, err := tx.Exec("DELETE FROM ops WHERE turn_id=?", v.turnID); err != nil {
-				return result, err
-			}
-		}
-		if _, err := tx.Exec("DELETE FROM keyframes WHERE id=?", v.id); err != nil {
-			return result, err
-		}
-		if v.turnID != "" {
-			if _, err := tx.Exec("DELETE FROM turns WHERE id=?", v.turnID); err != nil {
-				return result, err
-			}
-		}
-	}
-	// A session whose last turn was collected is no longer useful. Drop its
-	// sync updates and offsets too, so they cannot accumulate forever.
-	for sessionID := range removedSessions {
-		if _, err := tx.Exec("DELETE FROM sync_updates WHERE table_name='sessions' AND row_id=?", sessionID); err != nil {
-			return result, fmt.Errorf("removing obsolete session updates: %w", err)
-		}
-		if _, err := tx.Exec("DELETE FROM transcript_offsets WHERE session_id=?", sessionID); err != nil {
-			return result, fmt.Errorf("removing obsolete transcript offsets: %w", err)
-		}
-		res, err := tx.Exec("DELETE FROM sessions WHERE id=? AND NOT EXISTS(SELECT 1 FROM turns WHERE session_id=sessions.id)", sessionID)
-		if err != nil {
-			return result, fmt.Errorf("removing empty session: %w", err)
-		}
-		deleted, err := res.RowsAffected()
+	var current manifest.Manifest
+	if len(victims) > 0 {
+		// Keep a full scan of the current tree before removing historical snapshots.
+		var err error
+		current, err = manifest.Scan(e.Root, nil, e.Blobs)
 		if err != nil {
 			return result, err
 		}
-		if deleted > 0 {
-			result.RemovedSessions++
+		h, err := current.Save(e.Blobs)
+		if err != nil {
+			return result, err
 		}
-	}
-	if err := tx.Commit(); err != nil {
-		return result, err
+		keyID, err := id.New()
+		if err != nil {
+			return result, err
+		}
+		var seq int64
+		if err := e.DB.QueryRow("SELECT COALESCE(MAX(seq),0)+1 FROM keyframes").Scan(&seq); err != nil {
+			return result, err
+		}
+		if _, err := e.DB.Exec("INSERT INTO keyframes(id,seq,manifest_hash,git_head,tag,created_at) VALUES(?,?,?,?,?,?)", keyID, seq, h, e.head(), "gc-safety", time.Now().UnixMilli()); err != nil {
+			return result, fmt.Errorf("saving GC safety keyframe: %w", err)
+		}
+		tx, err := e.DB.Begin()
+		if err != nil {
+			return result, err
+		}
+		defer tx.Rollback()
+		removedSessions := map[string]bool{}
+		for _, v := range victims {
+			if v.sessionID != "" {
+				removedSessions[v.sessionID] = true
+			}
+			if v.turnID != "" {
+				if _, err := tx.Exec("UPDATE ops SET parent_op_id=NULL WHERE parent_op_id IN (SELECT id FROM ops WHERE turn_id=?)", v.turnID); err != nil {
+					return result, err
+				}
+				if _, err := tx.Exec("DELETE FROM sync_updates WHERE table_name='ops' AND row_id IN (SELECT id FROM ops WHERE turn_id=?)", v.turnID); err != nil {
+					return result, fmt.Errorf("removing obsolete operation updates: %w", err)
+				}
+				if _, err := tx.Exec("DELETE FROM sync_updates WHERE table_name='turns' AND row_id=?", v.turnID); err != nil {
+					return result, fmt.Errorf("removing obsolete turn update: %w", err)
+				}
+				if _, err := tx.Exec("DELETE FROM messages WHERE turn_id=?", v.turnID); err != nil {
+					return result, fmt.Errorf("removing obsolete messages: %w", err)
+				}
+				if _, err := tx.Exec("DELETE FROM ops WHERE turn_id=?", v.turnID); err != nil {
+					return result, err
+				}
+			}
+			if _, err := tx.Exec("DELETE FROM keyframes WHERE id=?", v.id); err != nil {
+				return result, err
+			}
+			if v.turnID != "" {
+				if _, err := tx.Exec("DELETE FROM turns WHERE id=?", v.turnID); err != nil {
+					return result, err
+				}
+			}
+		}
+		// Only drop session child rows and sync_updates when the session has no
+		// remaining turns; delete FK children before the parent session row.
+		for sessionID := range removedSessions {
+			var remaining int
+			if err := tx.QueryRow("SELECT count(*) FROM turns WHERE session_id=?", sessionID).Scan(&remaining); err != nil {
+				return result, fmt.Errorf("counting remaining turns: %w", err)
+			}
+			if remaining > 0 {
+				continue
+			}
+			if _, err := tx.Exec("DELETE FROM transcript_offsets WHERE session_id=?", sessionID); err != nil {
+				return result, fmt.Errorf("removing obsolete transcript offsets: %w", err)
+			}
+			if _, err := tx.Exec("DELETE FROM messages WHERE session_id=?", sessionID); err != nil {
+				return result, fmt.Errorf("removing obsolete session messages: %w", err)
+			}
+			if _, err := tx.Exec("DELETE FROM sync_updates WHERE table_name='sessions' AND row_id=?", sessionID); err != nil {
+				return result, fmt.Errorf("removing obsolete session updates: %w", err)
+			}
+			res, err := tx.Exec("DELETE FROM sessions WHERE id=?", sessionID)
+			if err != nil {
+				return result, fmt.Errorf("removing empty session: %w", err)
+			}
+			deleted, err := res.RowsAffected()
+			if err != nil {
+				return result, err
+			}
+			if deleted > 0 {
+				result.RemovedSessions++
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			return result, err
+		}
 	}
 	marked := map[blob.Hash]bool{}
-	rows, err = e.DB.Query("SELECT manifest_hash FROM keyframes")
+	rows, err = e.DB.Query("SELECT manifest_hash FROM keyframes UNION SELECT target_hash FROM rewind_plans")
 	if err != nil {
 		return result, err
 	}
@@ -248,9 +271,11 @@ func (e *Engine) GCWith(opts GCOptions) (GCResult, error) {
 	if err != nil {
 		return result, err
 	}
-	e.current = current
-	if err := os.WriteFile(filepath.Join(e.Root, ".trace", "force-scan"), []byte("1\n"), 0600); err != nil {
-		return result, fmt.Errorf("marking full scan after GC: %w", err)
+	if len(victims) > 0 {
+		e.current = current
+		if err := os.WriteFile(filepath.Join(e.Root, ".trace", "force-scan"), []byte("1\n"), 0600); err != nil {
+			return result, fmt.Errorf("marking full scan after GC: %w", err)
+		}
 	}
 	return result, nil
 }

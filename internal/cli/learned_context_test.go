@@ -32,7 +32,8 @@ func TestCompanionLearnedContextFailsExplicitlyWhenBrainIsUnavailable(t *testing
 func TestCompanionLearnedContextInvalidFlagsDoNotInitializeARepository(t *testing.T) {
 	root := t.TempDir()
 	jsonOutput := false
-	for _, args := range [][]string{{"car", "--learned-endpoint", "http://localhost"}, {"car", "--learned-model", "test:1", "--learned-endpoint", "https://example.com"}, {"--learned-model", "test:1"}} {
+	for _, args := range [][]string{{"car", "--learned-endpoint", "http://localhost"}, {"car", "--learned-hybrid"},
+		{"car", "--learned-model", "test:1", "--learned-endpoint", "https://example.com"}, {"--learned-model", "test:1"}} {
 		command := contextCommand(&root, &jsonOutput)
 		command.SetOut(&bytes.Buffer{})
 		command.SetErr(&bytes.Buffer{})

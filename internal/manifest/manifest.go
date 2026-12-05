@@ -56,7 +56,27 @@ func protectedFolded(folded string) bool {
 			return true
 		}
 	}
-	return folded == ".mcp.json" || folded == ".claude/settings.local.json" || folded == ".cursor/hooks.json" || folded == ".gemini/settings.json" || folded == ".agents/hooks.json"
+	return folded == ".mcp.json" ||
+		folded == ".claude/settings.local.json" ||
+		folded == ".cursor/hooks.json" ||
+		folded == ".gemini/settings.json" ||
+		folded == ".agents/hooks.json" ||
+		folded == ".devin/hooks.json" ||
+		folded == ".windsurf/hooks.json" ||
+		folded == ".github/hooks/usetrace.json" ||
+		folded == ".factory/hooks.json" ||
+		folded == ".factory/settings.json" ||
+		folded == ".qwen/settings.json" ||
+		folded == ".grok/hooks/trace.json" ||
+		folded == ".amp/plugins/trace.ts" ||
+		folded == ".kilo/plugin/trace.ts" ||
+		folded == ".kiro/hooks/trace.json" ||
+		folded == ".openclaude/settings.local.json" ||
+		folded == ".openhands/hooks.json" ||
+		strings.HasPrefix(folded, ".agents/plugins/trace/") ||
+		strings.HasPrefix(folded, ".pi/extensions/trace/") ||
+		strings.HasPrefix(folded, ".omp/extensions/trace/") ||
+		strings.HasPrefix(folded, ".cline/hooks/")
 }
 
 // foldPath lowercases rel and drops the code points HFS+ ignores in names,
@@ -273,8 +293,17 @@ func Update(prev Manifest, root string, dirty []string, ig Ignorer, bs *blob.Sto
 	if err != nil {
 		return nil, err
 	}
+	checked := map[string]bool{}
 	for _, rel := range rels {
 		if ignored[rel] {
+			delete(m, rel)
+			continue
+		}
+		linked, err := symlinkedParent(root, rel, checked)
+		if err != nil {
+			return nil, fmt.Errorf("statting %s: %w", rel, err)
+		}
+		if linked {
 			delete(m, rel)
 			continue
 		}

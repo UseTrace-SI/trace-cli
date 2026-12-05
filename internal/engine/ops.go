@@ -110,6 +110,10 @@ func (e *Engine) RecordChanges(dirty []string) error {
 }
 
 func (e *Engine) recordChanges(dirty []string, full bool, tx *sql.Tx) (manifest.Manifest, error) {
+	return e.recordChangesForTurn(dirty, full, tx, "", "", "")
+}
+
+func (e *Engine) recordChangesForTurn(dirty []string, full bool, tx *sql.Tx, turnID, sessionID, agent string) (manifest.Manifest, error) {
 	var next manifest.Manifest
 	var err error
 	if full || e.current == nil {
@@ -120,14 +124,18 @@ func (e *Engine) recordChanges(dirty []string, full bool, tx *sql.Tx) (manifest.
 	if err != nil {
 		return nil, err
 	}
-	return e.recordManifest(next, tx)
+	return e.recordManifestForTurn(next, tx, turnID, sessionID, agent)
 }
 
-// recordManifest writes file-change ops. When tx is nil it owns a transaction
+func (e *Engine) recordManifest(next manifest.Manifest, tx *sql.Tx) (manifest.Manifest, error) {
+	return e.recordManifestForTurn(next, tx, "", "", "")
+}
+
+// recordManifestForTurn writes file-change ops. When tx is nil it owns a transaction
 // and updates e.current after committing; callers that pass a transaction are
 // responsible for committing it and updating e.current (used by turnEnd so ops,
 // the keyframe and the turn update commit atomically).
-func (e *Engine) recordManifest(next manifest.Manifest, tx *sql.Tx) (manifest.Manifest, error) {
+func (e *Engine) recordManifestForTurn(next manifest.Manifest, tx *sql.Tx, turnID, sessionID, agent string) (manifest.Manifest, error) {
 	owned := tx == nil
 	if owned {
 		var err error
@@ -175,14 +183,15 @@ func (e *Engine) recordManifest(next manifest.Manifest, tx *sql.Tx) (manifest.Ma
 		}
 		return next, nil
 	}
-	var turnID, sessionID, agent string
-	err := tx.QueryRow(`SELECT t.id,t.session_id,s.agent FROM turns t JOIN sessions s ON s.id=t.session_id
-		WHERE s.worktree=? AND t.ended_at IS NULL ORDER BY t.started_at DESC LIMIT 1`, e.Root).Scan(&turnID, &sessionID, &agent)
-	if err != nil && err != sql.ErrNoRows {
-		return nil, fmt.Errorf("finding active turn: %w", err)
-	}
-	if err == sql.ErrNoRows {
-		turnID, sessionID = "", ""
+	if turnID == "" {
+		err := tx.QueryRow(`SELECT t.id,t.session_id,s.agent FROM turns t JOIN sessions s ON s.id=t.session_id
+			WHERE s.worktree=? AND t.ended_at IS NULL ORDER BY t.started_at DESC LIMIT 1`, e.Root).Scan(&turnID, &sessionID, &agent)
+		if err != nil && err != sql.ErrNoRows {
+			return nil, fmt.Errorf("finding active turn: %w", err)
+		}
+		if err == sql.ErrNoRows {
+			turnID, sessionID = "", ""
+		}
 	}
 	for _, p := range changed {
 		oldHash := e.current[p].Hash

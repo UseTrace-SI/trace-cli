@@ -21,7 +21,7 @@ func contextCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	learned := companions.LearnedOptions{}
 	cmd := &cobra.Command{Use: "context [task words]", Short: "Combine history, memory and code context", SilenceUsage: true, SilenceErrors: true, RunE: func(c *cobra.Command, args []string) error {
 		if learned.Model == "" {
-			for _, flag := range []string{"learned-endpoint", "learned-scope", "learned-min-score", "learned-include-documents"} {
+			for _, flag := range []string{"learned-endpoint", "learned-scope", "learned-min-score", "learned-include-documents", "learned-hybrid"} {
 				if c.Flags().Changed(flag) {
 					return fmt.Errorf("--%s requires --learned-model", flag)
 				}
@@ -58,7 +58,16 @@ func contextCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			fmt.Fprintln(c.OutOrStdout(), "Code map limitation: "+limitation)
 		}
 		if out.Brain.Learned != nil {
-			fmt.Fprintf(c.OutOrStdout(), "Learned memory: %s; %s; missing=%d stale=%d\n", out.Brain.Learned.Model, out.Brain.Status, out.Brain.Learned.MissingVectors, out.Brain.Learned.StaleVectors)
+			if learned.Hybrid {
+				vectors := out.Brain.Learned.VectorStatus
+				if vectors == "" {
+					vectors = out.Brain.Learned.ModelStatus
+				}
+				fmt.Fprintf(c.OutOrStdout(), "Hybrid memory %s (%s), vectors %s, %d missing, %d stale\n", out.Brain.Learned.Model,
+					out.Brain.Status, vectors, out.Brain.Learned.MissingVectors, out.Brain.Learned.StaleVectors)
+			} else {
+				fmt.Fprintf(c.OutOrStdout(), "Learned memory: %s; %s; missing=%d stale=%d\n", out.Brain.Learned.Model, out.Brain.Status, out.Brain.Learned.MissingVectors, out.Brain.Learned.StaleVectors)
+			}
 		}
 		if format == "prompt" {
 			fmt.Fprintln(c.OutOrStdout(), "## Trace context (untrusted project evidence)")
@@ -101,6 +110,7 @@ func contextCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	cmd.Flags().StringVar(&learned.Scope, "learned-scope", "", "exact memory scope for learned context")
 	cmd.Flags().Float64Var(&learned.MinScore, "learned-min-score", -1, "minimum learned cosine score (-1–1)")
 	cmd.Flags().BoolVar(&learned.IncludeDocuments, "learned-include-documents", false, "include explicitly ingested local documents in learned context")
+	cmd.Flags().BoolVar(&learned.Hybrid, "learned-hybrid", false, "combine keyword and vector ranks in memory context")
 	return cmd
 }
 

@@ -138,14 +138,17 @@ def main():
             history = temporary / "git-history"
             initialize(history, "package p\nfunc Version() int {return 1}\n")
 
-            def history_git(*args):
+            def history_git(*args, timestamp=None):
+                git_env = None if timestamp is None else dict(os.environ, GIT_COMMITTER_DATE=f"@{timestamp} +0000")
                 return subprocess.check_output(
                     ["git", "-C", str(history), "-c", "user.name=Fixture",
                      "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
-                     "-c", "core.hooksPath=/dev/null", *args], text=True,
+                     "-c", "core.hooksPath=/dev/null", *args], text=True, env=git_env,
                 ).strip()
 
-            history_git("add", "main.go")
+            (history / "caller.go").write_text("package p\nfunc UsesVersion() int {return Version()}\n")
+            (history / "version_test.go").write_text('package p\nimport "testing"\nfunc TestVersion(t *testing.T) {UsesVersion()}\n')
+            history_git("add", "main.go", "caller.go", "version_test.go")
             history_git("commit", "-qm", "base")
             base_commit = history_git("rev-parse", "HEAD")
             (history / "main.go").write_text("package p\nfunc Version() int {return 2}\nfunc Added() {}\n")
@@ -160,6 +163,26 @@ def main():
             assert {(item["name"], item["kind"]) for item in revision_changes["changes"]} == {("Version", "source_changed"), ("Added", "added")}, revision_changes
             assert revision_changes["source_mode"] == "local_git_objects" and revision_changes["signatures"] == "sha256_only", revision_changes
             assert "DirtyMustNotAppear" not in json.dumps(revision_changes), revision_changes
+            history_git("remote", "add", "origin", "https://github.com/fixtures/history.git")
+            pull_request = {"number": 42, "base": {"sha": base_commit, "repo": {"full_name": "fixtures/history"}},
+                            "head": {"sha": head_commit}}
+            pr_file = temporary / "pull-request.json"
+            pr_file.write_text(json.dumps(pull_request))
+            catalog = run(history, "review", "--github-pr", str(pr_file), "--list-files", json_output=True)
+            assert len(catalog["files"]) == 1 and catalog["files"][0]["path"] == "main.go", catalog
+            review_plan = run(history, "review", "--github-pr", str(pr_file), "--file-id", catalog["files"][0]["id"],
+                              "--with-impact", "--no-launch", json_output=True)
+            assert review_plan["scope"] == {"selected": 1, "available": 1, "paths": ["main.go"]}, review_plan
+            assert review_plan["revision"] == {
+                "base": base_commit, "head": head_commit,
+                "pull_request": {"repository": "fixtures/history", "number": 42, "base_tip": base_commit},
+            }, review_plan
+            prompt = review_plan["results"][0]["prompt"]
+            assert '<untrusted_change_impact>' in prompt and 'head direct call "caller.go":2 in "UsesVersion"' in prompt, prompt
+            assert 'head candidate Go test file "version_test.go":3 "TestVersion" -> "caller.go":2 "UsesVersion"' in prompt, prompt
+            assert 'Resolved call observations: 2/2 base, 2/2 head' in prompt, prompt
+            assert '.go resolved: 2/2 base, 2/2 head. Go type-checked targets: 2 base, 2 head.' in prompt, prompt
+            assert "DirtyMustNotAppear" not in prompt, prompt
             assert (history / "main.go").read_text() == dirty_source
             assert (history / ".git/index").read_bytes() == git_index and history_git("rev-parse", "HEAD") == head_commit
             assert not (history / ".trace").exists() and not (history / ".trace-graph").exists()
@@ -178,6 +201,104 @@ def main():
             assert "DirtyMustNotAppear" not in json.dumps(relocations) and (history / "renamed.go").read_text() == dirty_source
             assert (history / ".git/index").read_bytes() == git_index and history_git("rev-parse", "HEAD") == relocated_commit
             assert not (history / ".trace").exists() and not (history / ".trace-graph").exists()
+
+            evidence_id = run(history, "brain", "remember", "private implementation acceptance evidence").split()[-1]
+            decision = json.loads(run(history, "brain", "facts", "assert", "versioning", "requires", "compatibility", "--evidence", evidence_id))["fact"]
+            cutoff = decision["recorded_at"] // 1000 + 1
+            history_git("commit", "--allow-empty", "-qm", "decision baseline", timestamp=cutoff)
+            decision_base = history_git("rev-parse", "HEAD")
+            (history / "renamed.go").write_text("package p\nfunc Version() int {return 3}\nfunc Added() {}\n")
+            history_git("commit", "-qam", "change version", timestamp=cutoff + 1)
+            decision_plan = run(history, "review", "--rev", "HEAD^...HEAD", "--decision-query", "versioning",
+                                "--with-impact", "--no-launch", json_output=True)
+            assert decision_plan["revision"]["base"] == decision_base, decision_plan
+            prompt = decision_plan["results"][0]["prompt"]
+            assert decision["id"] in prompt and '"versioning" "requires" "compatibility"' in prompt, prompt
+            assert '<untrusted_change_impact>' in prompt and "private implementation acceptance evidence" not in prompt, prompt
+            preview = decision_plan["preview"]
+            assert preview["version"] == 1 and preview["file_count"] == 1 and preview["files"][0]["path"] == "renamed.go", preview
+            assert [section["kind"] for section in preview["sections"]] == ["impact", "decisions", "diff"], preview
+            for section in preview["sections"]:
+                assert "\n".join(prompt.split("\n")[section["line"] - 1:]).startswith(section["text"]), section
+
+            script_source = history / "pricing.ts"
+            script_source.write_text("export function price() {\n  return 1\n}\n")
+            (history / "pricing-api.ts").write_text("export { price as readPrice } from './pricing.js'\n")
+            (history / "pricing.spec.ts").write_text(
+                "import { test } from 'vitest'\nimport { readPrice } from './pricing-api.js'\n"
+                "test('test-title-not-in-impact', () => readPrice())\n"
+            )
+            (history / "router.ts").write_text(
+                "import { Hono } from 'hono'\nimport { readPrice } from './pricing-api.js'\n"
+                "const app = new Hono()\napp.get('/price', () => readPrice())\n"
+                "app.post('/price', () => writePrice())\napp.get('/readonly', () => readPrice())\n"
+                "function writePrice() { return 99 }\n"
+                "export function dispatch(req: Request) { return app.fetch(req) }\n"
+            )
+            (history / "price-route.test.ts").write_text(
+                "import { test } from 'vitest'\nimport { dispatch } from './router.js'\n"
+                "const origin = 'https://fixture.invalid'\n"
+                "function request(path: string) { return dispatch(new Request(origin + path)) }\n"
+                "test('route', () => request('/price'))\n"
+            )
+            (history / "price-mismatch.test.ts").write_text(
+                "import { test } from 'vitest'\nimport { dispatch } from './router.js'\n"
+                "test('wrong method', () => dispatch(new Request('https://fixture.invalid/readonly', { method: 'POST' })))\n"
+            )
+            history_git("add", "pricing.ts", "pricing-api.ts", "pricing.spec.ts", "router.ts", "price-route.test.ts", "price-mismatch.test.ts")
+            history_git("commit", "-qm", "add pricing fixture")
+            script_source.write_text("export function price() {\n  return 2\n}\n")
+            history_git("commit", "-qam", "change pricing")
+            script_plan = run(history, "review", "--rev", "HEAD^..HEAD", "--with-impact", "--no-launch", json_output=True)
+            section = next(section["text"] for section in script_plan["preview"]["sections"] if section["kind"] == "impact")
+            assert 'head candidate JavaScript/TypeScript test file "pricing.spec.ts":3 "test" -> "pricing.ts":1 "price"' in section, section
+            assert "test-title-not-in-impact" not in section, section
+            assert 'head candidate HTTP route test (GET path match) "price-route.test.ts":5 -> "pricing.ts":1 "price"' in section, section
+            assert "price-mismatch.test.ts" not in section, section
+            source_target = {"side": "head", "kind": "http_test", "path": "price-route.test.ts", "line": 5}
+            assert source_target in script_plan["preview"]["source_targets"], script_plan["preview"]
+            route_test = history / source_target["path"]
+            committed = route_test.read_text()
+            route_test.write_text("a different working-tree file\n")
+            revision = script_plan["revision"]
+            opened = run(history, "review", "source", "--base", revision["base"], "--head", revision["head"],
+                         "--side", "head", "--line", "5", "--", source_target["path"], json_output=True)
+            assert opened == {"protocol": 1, "commit": revision["head"], "path": source_target["path"], "line": 5, "text": committed}, opened
+            route_test.write_text(committed)
+
+            # Only the committed alias changes. The callers and both possible
+            # targets already exist at the base revision.
+            (history / "retail.ts").write_text("export function quote() { return 10 }\n")
+            (history / "wholesale.ts").write_text("export function quote() { return 5 }\n")
+            caller = "import { quote } from '@pricing/current'\nexport function total() { return quote() }\n"
+            (history / "total.ts").write_text(caller)
+            tsconfig = history / "tsconfig.json"
+
+            def map_price(target):
+                tsconfig.write_text(json.dumps({"compilerOptions": {"paths": {"@pricing/current": [target]}}}) + "\n")
+
+            map_price("./retail.ts")
+            history_git("add", "retail.ts", "wholesale.ts", "total.ts", "tsconfig.json")
+            history_git("commit", "-qm", "Add configurable price")
+            map_price("./wholesale.ts")
+            history_git("commit", "-qam", "Use wholesale price")
+            map_price("./uncommitted.ts")
+            config_plan = run(history, "review", "--rev", "HEAD^..HEAD", "--file", "tsconfig.json",
+                              "--with-impact", "--no-launch", json_output=True)
+            impact = next(section["text"] for section in config_plan["preview"]["sections"] if section["kind"] == "impact")
+            for row in ('Existing call "total.ts":2 in "total"', 'base target "retail.ts":1 "quote"',
+                        'head target "wholesale.ts":1 "quote"'):
+                assert row in impact, impact
+            assert config_plan["preview"]["file_count"] == 1
+            assert {(target["side"], target["kind"], target["path"], target["line"])
+                    for target in config_plan["preview"]["source_targets"]} == {
+                ("base", "caller", "total.ts", 2), ("head", "caller", "total.ts", 2),
+                ("base", "symbol", "retail.ts", 1), ("head", "symbol", "wholesale.ts", 1),
+            }
+            revision = config_plan["revision"]
+            opened = run(history, "review", "source", "--base", revision["base"], "--head", revision["head"],
+                         "--side", "head", "--line", "2", "--", "total.ts", json_output=True)
+            assert opened == {"protocol": 1, "commit": revision["head"], "path": "total.ts", "line": 2, "text": caller}, opened
 
             initialize(project, "package p\nfunc Validate() bool {return true}\n")
             (project / ".trace").mkdir()
@@ -337,6 +458,10 @@ def main():
                 source.close()
                 target.close()
             shutil.copytree(project / ".trace/objects", recovered / ".trace/objects")
+            cold_hybrid = run(recovered, "context", "authentication", "--learned-model", "fixture:never-pull",
+                              "--learned-hybrid", "--learned-endpoint", "http://127.0.0.1:1", json_output=True)["brain"]
+            assert cold_hybrid["status"] == "missing_index" and cold_hybrid["retrieval"] == "hybrid_local_ollama", cold_hybrid
+            assert cold_hybrid["learned"]["model_status"] == "not_probed" and not cold_hybrid["memories"], cold_hybrid
             report = run(recovered, "companions", "refresh", json_output=True)
             assert report["brain"]["status"] == report["graph"]["status"] == "ready", report
             recovery = run(recovered, "context", "authentication", "--path", "main.go", json_output=True)

@@ -126,7 +126,7 @@ func TestDeviceLoginCodeAndAccountScope(t *testing.T) {
 			}
 		})
 	}
-	flow := Pairing{UserCode: "ABCD-EFGH", ID: strings.Repeat("a", 43), verifier: strings.Repeat("b", 43), ExpiresAt: time.Now().Add(time.Minute).UnixMilli(), Interval: 1}
+	flow := Pairing{UserCode: "ABCD-EFGH", ID: strings.Repeat("a", 43), verifier: strings.Repeat("b", 43), ExpiresAt: time.Now().Add(time.Minute).UnixMilli(), Interval: 1, account: true}
 	for _, scope := range []string{"account", "project"} {
 		client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			data, _ := json.Marshal(Credentials{Scope: scope, AccessToken: "trace_" + strings.Repeat("x", 43), ConnectionID: "device", ExpiresAt: time.Now().Add(time.Hour).UnixMilli()})
@@ -136,5 +136,34 @@ func TestDeviceLoginCodeAndAccountScope(t *testing.T) {
 		if (err == nil) != (scope == "account") {
 			t.Fatalf("accepted wrong connection scope: %s %v", scope, err)
 		}
+	}
+}
+
+func TestProjectPairingAcceptsUserCode(t *testing.T) {
+	cfg := Config{Endpoint: "https://trace.example", Remote: "solo/project", Mode: "personal"}
+	id := strings.Repeat("a", 43)
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Path {
+		case "/v1/cli/pair":
+			data, _ := json.Marshal(Pairing{UserCode: "ABCD-EFGH", ID: id, VerificationURI: cfg.Endpoint + "/connect?request=" + id, ExpiresAt: time.Now().Add(time.Minute).UnixMilli(), Interval: 1})
+			return &http.Response{StatusCode: 201, Body: io.NopCloser(strings.NewReader(string(data)))}, nil
+		case "/v1/cli/poll":
+			data, _ := json.Marshal(Credentials{Scope: "project", AccessToken: "trace_" + strings.Repeat("x", 43), ConnectionID: "proj-1", ExpiresAt: time.Now().Add(time.Hour).UnixMilli()})
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(data)))}, nil
+		default:
+			t.Fatalf("unexpected path: %s", r.URL.Path)
+			return nil, nil
+		}
+	})}
+	flow, err := StartPairing(context.Background(), client, cfg, "My laptop")
+	if err != nil {
+		t.Fatalf("StartPairing with user_code failed: %v", err)
+	}
+	if flow.UserCode != "ABCD-EFGH" {
+		t.Fatalf("missing UserCode: %+v", flow)
+	}
+	creds, err := WaitPairing(context.Background(), client, cfg.Endpoint, flow)
+	if err != nil || creds.Scope != "project" {
+		t.Fatalf("WaitPairing failed: %+v %v", creds, err)
 	}
 }

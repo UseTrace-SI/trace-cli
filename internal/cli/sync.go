@@ -104,41 +104,42 @@ func syncTokenProvider(cfg syncclient.Config) (func(context.Context) (string, er
 	if err != nil {
 		return nil, err
 	}
+	if cfg.Mode == "personal" {
+		var mu sync.Mutex
+		var retryAfter time.Time
+		return func(ctx context.Context) (string, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			now := time.Now()
+			expired := credentials.ExpiresAt != 0 && credentials.ExpiresAt <= now.UnixMilli()
+			if !syncclient.PersonalRenewalDue(credentials) || (!expired && now.Before(retryAfter)) {
+				return credentials.AccessToken, nil
+			}
+			renewCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+			defer cancel()
+			updated, err := syncclient.RenewPersonalCredentials(renewCtx, cfg)
+			if errors.Is(err, syncclient.ErrPersonalConnectionInactive) {
+				if cfg.Device {
+					return "", fmt.Errorf("computer connection inactive; run trace login again: %w", err)
+				}
+				return "", fmt.Errorf("dashboard connection inactive; run trace connect again: %w", err)
+			}
+			if err != nil {
+				return "", err
+			}
+			if updated.AccessToken == credentials.AccessToken {
+				retryAfter = now.Add(time.Minute)
+			}
+			credentials = updated
+			return credentials.AccessToken, nil
+		}, nil
+	}
 	return func(ctx context.Context) (string, error) {
-		const personalRenewWindow = 14 * 24 * time.Hour
 		now := time.Now()
 		if credentials.ExpiresAt == 0 || credentials.ExpiresAt > now.Add(time.Minute).UnixMilli() {
-			// Sliding renewal for personal tokens nearing expiry (within 14 days).
-			if cfg.Mode == "personal" && credentials.ExpiresAt > 0 && credentials.ExpiresAt < now.Add(personalRenewWindow).UnixMilli() {
-				renewCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
-				updated, err := syncclient.RefreshPersonalConnection(renewCtx, nil, cfg.Endpoint, credentials.AccessToken)
-				cancel()
-				if err == nil {
-					if saveErr := syncclient.SaveCredentials(cfg.CredentialKey(), updated); saveErr == nil {
-						credentials = updated
-						if cfg.Device {
-							if p, pErr := userstate.Path("device.json"); pErr == nil {
-								if raw, rErr := os.ReadFile(p); rErr == nil {
-									var diskCfg syncclient.Config
-									if json.Unmarshal(raw, &diskCfg) == nil && diskCfg.ConnectionID == updated.ConnectionID {
-										diskCfg.ConnectionExpiresAt = updated.ExpiresAt
-										_ = writeSyncConfig(p, diskCfg)
-									}
-								}
-							}
-						}
-					}
-				}
-			}
 			return credentials.AccessToken, nil
 		}
 		if !cfg.GitHubApp {
-			if cfg.Mode == "personal" {
-				if cfg.Device {
-					return "", errors.New("computer connection expired; run trace login again")
-				}
-				return "", errors.New("dashboard connection expired; run trace connect again")
-			}
 			return "", errors.New("GitHub login expired; run trace login again")
 		}
 		var updated syncclient.Credentials

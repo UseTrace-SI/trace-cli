@@ -109,6 +109,7 @@ func TestGoldenCommands(t *testing.T) {
 		[]string{"--json", "review", "--agents", "claude-code,codex", "--judge", "claude-code"},
 		[]string{"review", "--agent", "codex", "--format", "markdown"},
 		[]string{"review", "--agent", "codex", "--format", "sarif"},
+		[]string{"--json", "review", "--agent", "codex", "--structured"},
 		[]string{"review", "--no-launch", "--agent", "codex", "--judge", "claude-code"},
 		[]string{"--json", "review", "--no-launch", "--agent", "codex", "--with-provenance"},
 		[]string{"review", "--agent", "codex", "--judge", "cursor"},

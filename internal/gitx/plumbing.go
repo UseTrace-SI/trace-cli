@@ -3,9 +3,11 @@ package gitx
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -32,11 +34,16 @@ func ValidSHA(s string) bool {
 func ZeroSHA(s string) bool { return ValidSHA(s) && strings.Trim(s, "0") == "" }
 
 func gitCommand(root string, args ...string) *exec.Cmd {
-	// Never prompt, never run fsmonitor or external diff programs on behalf
-	// of an inspection.
+	return gitCommandContext(context.Background(), root, args...)
+}
+
+func gitCommandContext(ctx context.Context, root string, args ...string) *exec.Cmd {
+	// Inspect the commit objects and their real parent history. Local Git
+	// replacements and grafts must not change attribution for a pinned SHA.
 	full := append([]string{"-C", root, "-c", "core.fsmonitor=false", "-c", "diff.external=", "--no-pager"}, args...)
-	cmd := exec.Command("git", full...)
-	cmd.Env = append(cmd.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0")
+	cmd := exec.CommandContext(ctx, "git", full...)
+	cmd.Env = append(cmd.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1",
+		"GIT_NO_REPLACE_OBJECTS=1", "GIT_GRAFT_FILE="+os.DevNull)
 	return cmd
 }
 
@@ -230,7 +237,20 @@ type BlameLine struct {
 // rev is empty, to the commit that last changed it. Lines moved within the
 // file are followed.
 func Blame(root, rev, path string) ([]BlameLine, error) {
+	return blame(root, rev, path, nil)
+}
+
+// BlameContents locates the committed origins of a captured working file.
+// Passing the bytes explicitly keeps the result tied to the caller's snapshot.
+func BlameContents(root, path, content string) ([]BlameLine, error) {
+	return blame(root, "", path, strings.NewReader(content))
+}
+
+func blame(root, rev, path string, input io.Reader) ([]BlameLine, error) {
 	args := []string{"blame", "--line-porcelain", "-M"}
+	if input != nil {
+		args = append(args, "--contents", "-")
+	}
 	if rev != "" {
 		if !ValidSHA(rev) {
 			return nil, errors.New("invalid commit")
@@ -238,7 +258,9 @@ func Blame(root, rev, path string) ([]BlameLine, error) {
 		args = append(args, rev)
 	}
 	args = append(args, "--", path)
-	b, truncated, err := boundedOutput(gitCommand(root, args...), 256<<20)
+	cmd := gitCommand(root, args...)
+	cmd.Stdin = input
+	b, truncated, err := boundedOutput(cmd, 256<<20)
 	if err != nil {
 		return nil, fmt.Errorf("blaming %s: %w", path, err)
 	}
@@ -259,7 +281,7 @@ func Blame(root, rev, path string) ([]BlameLine, error) {
 			}
 			current = BlameLine{Commit: fields[0], Path: path}
 			current.Line, err = strconv.Atoi(fields[1])
-			if err != nil {
+			if err != nil || current.Line < 1 {
 				return nil, errors.New("unexpected blame output")
 			}
 			if ZeroSHA(current.Commit) {
@@ -274,6 +296,17 @@ func Blame(root, rev, path string) ([]BlameLine, error) {
 			continue
 		}
 		if name, ok := strings.CutPrefix(line, "filename "); ok {
+			// Git surrounds unusual paths with double quotes and escapes
+			// quotes, controls and UTF-8 bytes in its C-style format.
+			if strings.HasPrefix(name, "\"") {
+				name, err = strconv.Unquote(name)
+				if err != nil {
+					return nil, errors.New("invalid quoted path in blame output")
+				}
+			}
+			if name == "" || strings.ContainsRune(name, 0) {
+				return nil, errors.New("invalid path in blame output")
+			}
 			current.Path = name
 		}
 	}

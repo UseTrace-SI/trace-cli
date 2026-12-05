@@ -37,6 +37,8 @@ func Execute(version, commit, date string) int {
 	root.AddCommand(acpCommand(&repoPath))
 	root.AddCommand(uninstallCommand(&repoPath, &jsonOutput))
 	root.AddCommand(logCommand(&repoPath, &jsonOutput))
+	root.AddCommand(sessionsCommand(&repoPath, &jsonOutput))
+	root.AddCommand(turnsCommand(&repoPath, &jsonOutput))
 	root.AddCommand(showCommand(&repoPath, &jsonOutput))
 	root.AddCommand(rewindCommand(&repoPath, &jsonOutput))
 	root.AddCommand(statusCommand(&repoPath, &jsonOutput))

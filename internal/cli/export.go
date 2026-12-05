@@ -16,9 +16,16 @@ import (
 )
 
 func exportCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
-	var format, out, rev, session string
+	var format, out, rev, session, githubPR, githubPRURL string
 	var publish, includeExcluded bool
 	cmd := &cobra.Command{Use: "export", Short: "Export code attribution", RunE: func(c *cobra.Command, _ []string) error {
+		hasPRFile, hasPRURL := c.Flags().Changed("github-pr"), c.Flags().Changed("github-pr-url")
+		if hasPRFile && hasPRURL {
+			return fmt.Errorf("choose one of --github-pr or --github-pr-url")
+		}
+		if (hasPRFile || hasPRURL) && (format != "pr-markdown" || c.Flags().Changed("rev") || c.Flags().Changed("session")) {
+			return fmt.Errorf("--github-pr and --github-pr-url require --format pr-markdown and replace --rev or --session")
+		}
 		if format == "bundle" {
 			root, err := initializedRoot(*repoPath)
 			if err != nil {
@@ -46,6 +53,18 @@ func exportCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return exportMarkdown(c, *repoPath, out, session, *jsonOutput)
 		}
 		if format == "pr-markdown" {
+			if hasPRFile {
+				return exportPRRevision(c, *repoPath, out, githubPR, *jsonOutput, githubPRReviewTarget)
+			}
+			if hasPRURL {
+				return exportPRRevision(c, *repoPath, out, githubPRURL, *jsonOutput, githubPRURLReviewTarget)
+			}
+			if c.Flags().Changed("rev") {
+				if c.Flags().Changed("session") {
+					return fmt.Errorf("use either --session or --rev for pr-markdown")
+				}
+				return exportPRRevision(c, *repoPath, out, rev, *jsonOutput, committedReviewTarget)
+			}
 			return exportPRMarkdown(c, *repoPath, out, session, *jsonOutput)
 		}
 		if format != "agent-trace" {
@@ -103,7 +122,9 @@ func exportCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	cmd.Flags().StringVar(&format, "format", "agent-trace", "export format: agent-trace, markdown, pr-markdown or bundle")
 	cmd.Flags().StringVar(&out, "out", "", "output path (agent-trace/pr-markdown: stdout when omitted or -)")
 	cmd.Flags().StringVar(&session, "session", "", "markdown/pr-markdown: export only this session ID (pr-markdown defaults to latest)")
-	cmd.Flags().StringVar(&rev, "rev", "", "agent-trace: commit or A..B range to export (default: the working tree)")
+	cmd.Flags().StringVar(&rev, "rev", "", "agent-trace: commit or A..B; pr-markdown: A..B or PR diff A...B")
+	cmd.Flags().StringVar(&githubPR, "github-pr", "", "pr-markdown: use a local GitHub pull request response or event JSON file")
+	cmd.Flags().StringVar(&githubPRURL, "github-pr-url", "", "pr-markdown: look up a github.com pull request with gh")
 	cmd.Flags().BoolVar(&publish, "publish", false, "write a commit-ready (redacted) session log under trace-history/")
 	cmd.Flags().BoolVar(&includeExcluded, "include-excluded-history", false, "bundle: keep snapshots of since-excluded credential files instead of leaving them out")
 	return cmd

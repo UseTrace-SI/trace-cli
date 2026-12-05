@@ -40,10 +40,13 @@ func searchCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			}
 			roots = append(roots, root)
 		}
-		var allHits []historysearch.Hit
+		allHits := []historysearch.Hit{}
 		for _, r := range roots {
 			e, err := engine.Open(r)
 			if err != nil {
+				if !allRepos {
+					return err
+				}
 				continue
 			}
 			hits, err := historysearch.Search(e.DB.DB, historysearch.Options{
@@ -51,6 +54,9 @@ func searchCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			})
 			e.Close()
 			if err != nil {
+				if !allRepos {
+					return err
+				}
 				continue
 			}
 			for i := range hits {

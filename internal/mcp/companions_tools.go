@@ -12,7 +12,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/UseTrace-SI/trace-cli/internal/companions"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
@@ -31,6 +33,48 @@ func companionBinary(name string) (string, error) {
 	return exec.LookPath(name)
 }
 
+func validateCompanionArg(label, s string, maxLen int, required bool) (string, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		if required {
+			return "", fmt.Errorf("%s is required", label)
+		}
+		return "", nil
+	}
+	if len(s) > maxLen || !utf8.ValidString(s) || strings.HasPrefix(s, "-") {
+		return "", fmt.Errorf("invalid %s", label)
+	}
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return "", fmt.Errorf("invalid %s", label)
+		}
+	}
+	return s, nil
+}
+
+func regularCompanionDB(root, dbPath string) error {
+	info, err := os.Lstat(dbPath)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("companion database is not a regular file")
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return err
+	}
+	resolvedDB, err := filepath.EvalSymlinks(dbPath)
+	if err != nil {
+		return err
+	}
+	rel, err := filepath.Rel(resolvedRoot, resolvedDB)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("companion database must reside inside the repository")
+	}
+	return nil
+}
+
 func runCompanionReadOnly(ctx context.Context, root, binary string, args ...string) ([]byte, error) {
 	bin, err := companionBinary(binary)
 	if err != nil {
@@ -40,8 +84,16 @@ func runCompanionReadOnly(ctx context.Context, root, binary string, args ...stri
 	defer cancel()
 	cmd := exec.CommandContext(tctx, bin, args...)
 	cmd.Dir = root
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		if cmd.Process != nil {
+			return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
+		return nil
+	}
 	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &limitedWriter{w: &stdout, remaining: maxCompanionToolBytes}
+	outLimited := &limitedWriter{w: &stdout, remaining: maxCompanionToolBytes}
+	cmd.Stdout = outLimited
 	cmd.Stderr = &limitedWriter{w: &stderr, remaining: 4096}
 	if err := cmd.Run(); err != nil {
 		msg := strings.TrimSpace(stderr.String())
@@ -50,24 +102,42 @@ func runCompanionReadOnly(ctx context.Context, root, binary string, args ...stri
 		}
 		return nil, errors.New(msg)
 	}
+	if outLimited.truncated {
+		return nil, fmt.Errorf("%s output exceeds %d bytes", binary, maxCompanionToolBytes)
+	}
 	return stdout.Bytes(), nil
 }
 
 type limitedWriter struct {
 	w         io.Writer
 	remaining int
+	truncated bool
 }
 
 func (l *limitedWriter) Write(p []byte) (int, error) {
 	if l.remaining <= 0 {
+		l.truncated = true
 		return len(p), nil
 	}
-	if len(p) > l.remaining {
-		p = p[:l.remaining]
+	chunk := p
+	if len(chunk) > l.remaining {
+		chunk = chunk[:l.remaining]
+		l.truncated = true
 	}
-	n, err := l.w.Write(p)
+	n, err := l.w.Write(chunk)
 	l.remaining -= n
 	return len(p), err
+}
+
+func redactCompanionJSON(e *engine.Engine, raw []byte) (any, string) {
+	redacted, err := e.Redactor.JSON(raw)
+	if err == nil {
+		var parsed any
+		if json.Unmarshal(redacted, &parsed) == nil {
+			return parsed, ""
+		}
+	}
+	return nil, e.Redactor.Text(string(raw))
 }
 
 func registerCompanionGatewayTools(s *mcp.Server, e *engine.Engine) {
@@ -85,14 +155,21 @@ func registerCompanionGatewayTools(s *mcp.Server, e *engine.Engine) {
 		Scope string `json:"scope,omitempty"`
 		Limit int    `json:"limit,omitempty"`
 	}) (*mcp.CallToolResult, CompanionResult, error) {
+		scope, err := validateCompanionArg("scope", in.Scope, 256, false)
+		if err != nil {
+			return nil, CompanionResult{}, err
+		}
 		brainDB := companions.DBPath(e.Root, "brain")
 		graphDB := companions.DBPath(e.Root, "graph")
-		if _, err := os.Stat(brainDB); err != nil {
+		if err := regularCompanionDB(e.Root, brainDB); err != nil {
 			return nil, CompanionResult{Status: "missing_index", Error: "trace-brain database not initialized"}, nil
 		}
+		if err := regularCompanionDB(e.Root, graphDB); err != nil {
+			return nil, CompanionResult{Status: "missing_index", Error: "trace-graph database not initialized"}, nil
+		}
 		args := []string{"--db", brainDB, "facts"}
-		if strings.TrimSpace(in.Scope) != "" {
-			args = append(args, "--scope", strings.TrimSpace(in.Scope))
+		if scope != "" {
+			args = append(args, "--scope", scope)
 		}
 		args = append(args, "check-stale", "--graph-db", graphDB, "--json")
 		if in.Limit > 0 && in.Limit <= 100 {
@@ -102,12 +179,8 @@ func registerCompanionGatewayTools(s *mcp.Server, e *engine.Engine) {
 		if err != nil {
 			return nil, CompanionResult{Status: "unavailable", Error: e.Redactor.Text(err.Error())}, nil
 		}
-		redacted := e.Redactor.Text(string(raw))
-		var parsed any
-		if json.Unmarshal([]byte(redacted), &parsed) == nil {
-			return nil, CompanionResult{Status: "ready", Data: parsed}, nil
-		}
-		return nil, CompanionResult{Status: "ready", Text: redacted}, nil
+		parsed, text := redactCompanionJSON(e, raw)
+		return nil, CompanionResult{Status: "ready", Data: parsed, Text: text}, nil
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
@@ -118,13 +191,17 @@ func registerCompanionGatewayTools(s *mcp.Server, e *engine.Engine) {
 		Wikilinks bool   `json:"wikilinks,omitempty"`
 		Limit     int    `json:"limit,omitempty"`
 	}) (*mcp.CallToolResult, CompanionResult, error) {
+		scope, err := validateCompanionArg("scope", in.Scope, 256, false)
+		if err != nil {
+			return nil, CompanionResult{}, err
+		}
 		brainDB := companions.DBPath(e.Root, "brain")
-		if _, err := os.Stat(brainDB); err != nil {
+		if err := regularCompanionDB(e.Root, brainDB); err != nil {
 			return nil, CompanionResult{Status: "missing_index", Error: "trace-brain database not initialized"}, nil
 		}
 		args := []string{"--db", brainDB, "export", "--format", "md"}
-		if strings.TrimSpace(in.Scope) != "" {
-			args = append(args, "--scope", strings.TrimSpace(in.Scope))
+		if scope != "" {
+			args = append(args, "--scope", scope)
 		}
 		if in.Wikilinks {
 			args = append(args, "--wikilinks")
@@ -146,7 +223,7 @@ func registerCompanionGatewayTools(s *mcp.Server, e *engine.Engine) {
 		Top int `json:"top,omitempty"`
 	}) (*mcp.CallToolResult, CompanionResult, error) {
 		graphDB := companions.DBPath(e.Root, "graph")
-		if _, err := os.Stat(graphDB); err != nil {
+		if err := regularCompanionDB(e.Root, graphDB); err != nil {
 			return nil, CompanionResult{Status: "missing_index", Error: "trace-graph index not built yet"}, nil
 		}
 		top := in.Top
@@ -158,12 +235,8 @@ func registerCompanionGatewayTools(s *mcp.Server, e *engine.Engine) {
 		if err != nil {
 			return nil, CompanionResult{Status: "unavailable", Error: e.Redactor.Text(err.Error())}, nil
 		}
-		redacted := e.Redactor.Text(string(raw))
-		var parsed any
-		if json.Unmarshal([]byte(redacted), &parsed) == nil {
-			return nil, CompanionResult{Status: "ready", Data: parsed}, nil
-		}
-		return nil, CompanionResult{Status: "ready", Text: redacted}, nil
+		parsed, text := redactCompanionJSON(e, raw)
+		return nil, CompanionResult{Status: "ready", Data: parsed, Text: text}, nil
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
@@ -174,12 +247,12 @@ func registerCompanionGatewayTools(s *mcp.Server, e *engine.Engine) {
 		Direction string `json:"direction,omitempty"`
 		Depth     int    `json:"depth,omitempty"`
 	}) (*mcp.CallToolResult, CompanionResult, error) {
-		symbol := strings.TrimSpace(in.Symbol)
-		if symbol == "" || len(symbol) > 512 {
-			return nil, CompanionResult{}, fmt.Errorf("symbol must be 1-512 characters")
+		symbol, err := validateCompanionArg("symbol", in.Symbol, 256, true)
+		if err != nil {
+			return nil, CompanionResult{}, err
 		}
 		graphDB := companions.DBPath(e.Root, "graph")
-		if _, err := os.Stat(graphDB); err != nil {
+		if err := regularCompanionDB(e.Root, graphDB); err != nil {
 			return nil, CompanionResult{Status: "missing_index", Error: "trace-graph index not built yet"}, nil
 		}
 		args := []string{"--db", graphDB, "--repo", e.Root, "impact", symbol, "--json"}
@@ -193,11 +266,7 @@ func registerCompanionGatewayTools(s *mcp.Server, e *engine.Engine) {
 		if err != nil {
 			return nil, CompanionResult{Status: "unavailable", Error: e.Redactor.Text(err.Error())}, nil
 		}
-		redacted := e.Redactor.Text(string(raw))
-		var parsed any
-		if json.Unmarshal([]byte(redacted), &parsed) == nil {
-			return nil, CompanionResult{Status: "ready", Data: parsed}, nil
-		}
-		return nil, CompanionResult{Status: "ready", Text: redacted}, nil
+		parsed, text := redactCompanionJSON(e, raw)
+		return nil, CompanionResult{Status: "ready", Data: parsed, Text: text}, nil
 	})
 }

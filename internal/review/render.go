@@ -26,10 +26,23 @@ type Report struct {
 	Reviewers []string
 	Judge     string
 	// Source is "judge" when the judge's answer was used, otherwise "merged".
-	Source   string
-	Files    []FileDiff
-	Findings []Finding
-	Outcomes []Outcome
+	Source          string
+	Files           []FileDiff
+	Findings        []Finding
+	Outcomes        []Outcome
+	Scope           *FileScope
+	Section         *LineScope
+	Base            string
+	Head            string
+	PullRequestBase string
+	Unchanged       bool
+}
+
+// FileScope describes the selected subset of reviewable changed files.
+type FileScope struct {
+	Selected  int      `json:"selected"`
+	Available int      `json:"available"`
+	Paths     []string `json:"paths"`
 }
 
 // SARIF rule identifiers.
@@ -140,6 +153,18 @@ func SARIF(r Report) ([]byte, error) {
 			"structuredCount": len(r.Findings),
 		},
 	}
+	if r.Scope != nil {
+		properties := run["properties"].(map[string]any)
+		properties["traceReviewScope"] = r.Scope
+		properties["traceReviewRevision"] = map[string]string{"base": r.Base, "head": r.Head}
+		if r.Section != nil {
+			properties["traceReviewSection"] = r.Section
+		}
+	}
+	if r.PullRequestBase != "" {
+		properties := run["properties"].(map[string]any)
+		properties["traceReviewFollowUp"] = map[string]any{"base": r.Base, "head": r.Head, "pullRequestBase": r.PullRequestBase, "unchanged": r.Unchanged}
+	}
 	log := map[string]any{
 		"$schema": "https://json.schemastore.org/sarif-2.1.0.json",
 		"version": "2.1.0",
@@ -179,6 +204,10 @@ func nonNil(s []string) []string {
 func Markdown(r Report) string {
 	var b strings.Builder
 	b.WriteString("## Trace review\n\n")
+	if r.PullRequestBase != "" {
+		fmt.Fprintf(&b, "Follow-up from previously reviewed head `%s` to `%s`. Pull request merge base `%s`.\n\n",
+			mdCode(r.Base), mdCode(r.Head), mdCode(r.PullRequestBase))
+	}
 	added, removed := 0, 0
 	for _, f := range r.Files {
 		added += f.Additions()
@@ -192,6 +221,23 @@ func Markdown(r Report) string {
 		}
 	}
 	b.WriteString(".\n\n")
+	if r.Section != nil {
+		fmt.Fprintf(&b, "%s\n\n", r.Section.Summary())
+	}
+	if r.Scope != nil {
+		fmt.Fprintf(&b, "Review scope covers %d of %d reviewable changed files. Compared `%s` to `%s`.\n\n",
+			r.Scope.Selected, r.Scope.Available, mdCode(r.Base), mdCode(r.Head))
+		if len(r.Scope.Paths) > 0 {
+			b.WriteString("<details><summary>Selected files</summary>\n\n")
+			for _, file := range r.Scope.Paths {
+				fmt.Fprintf(&b, "- `%s`\n", mdCode(fmt.Sprintf("%q", file)))
+			}
+			if omitted := r.Scope.Selected - len(r.Scope.Paths); omitted > 0 {
+				fmt.Fprintf(&b, "\n%d selected paths omitted from this list.\n", omitted)
+			}
+			b.WriteString("\n</details>\n\n")
+		}
+	}
 	if len(r.Findings) == 0 {
 		b.WriteString("No structured findings.\n")
 	} else {

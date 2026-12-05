@@ -86,7 +86,7 @@ func TestCommitTrailerMessageSources(t *testing.T) {
 		want []string
 	}{
 		{"message file", []string{"-F", "MSG"}, "", []string{"from file"}},
-		{"editor", nil, "sed -i 1s/^/edited/", []string{"edited"}},
+		{"editor", nil, `sh -c 'tmp="$1.tmp"; printf "edited\n" > "$tmp" && cat "$1" >> "$tmp" && mv "$tmp" "$1"' _`, []string{"edited"}},
 		{"verbatim with trailers and comments", []string{"--cleanup=verbatim", "-m", "subject\n\nSigned-off-by: Dev <dev@example.invalid>\n# a comment"}, "",
 			[]string{"subject", "Signed-off-by: Dev <dev@example.invalid>", "# a comment"}},
 	} {

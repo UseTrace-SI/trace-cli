@@ -60,6 +60,30 @@ class ReleaseTest(unittest.TestCase):
         self.assertFalse((self.root / 'release').exists())
         self.assertEqual(list(self.root.iterdir()), [])
 
+    def test_static_asset_size_boundary(self):
+        item = self.stack['artifacts'][0]
+        path = '/downloads/v' + self.version + '/' + item['name']
+        ceiling = 25 * 1024 * 1024
+        value = self.contents[path].ljust(ceiling, b'\0')
+        self.contents[path] = value
+        item['bytes'] = ceiling
+        sums = self.contents[self.sum_path].decode().splitlines()
+        sums[0] = hashlib.sha256(value).hexdigest() + '  ' + item['name']
+        self.contents[self.sum_path] = ('\n'.join(sums) + '\n').encode()
+        self.contents['/stack.json'] = json.dumps(self.stack).encode()
+        out = self.root / 'at-ceiling'
+        prepare(self.version, out, self.origin)
+        self.assertEqual((out / item['name']).stat().st_size, ceiling)
+
+        self.contents[path] += b'\0'
+        with self.assertRaisesRegex(ValueError, 'download exceeds size budget'):
+            prepare(self.version, self.root / 'oversized-download', self.origin)
+        item['bytes'] = ceiling + 1
+        self.contents['/stack.json'] = json.dumps(self.stack).encode()
+        with self.assertRaisesRegex(ValueError, 'invalid archive size'):
+            prepare(self.version, self.root / 'oversized-manifest', self.origin)
+        self.assertEqual(list(self.root.iterdir()), [out])
+
     def test_duplicate_checksum_and_dirty_sources_are_refused(self):
         self.contents[self.sum_path] += self.contents[self.sum_path].splitlines()[0] + b'\n'
         with self.assertRaisesRegex(ValueError, 'ambiguous'):prepare(self.version, self.root / 'release', self.origin)

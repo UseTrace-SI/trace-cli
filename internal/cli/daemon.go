@@ -152,8 +152,11 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		// A single worker serializes checkpoints and logs their errors; one
 		// pending request is enough, so a turn cannot spawn an unbounded number
 		// of goroutines each copying the trace directory.
+		var wg sync.WaitGroup
 		checkpointReq := make(chan struct{}, 1)
+		wg.Add(1)
 		go func() {
+			defer wg.Done()
 			for {
 				select {
 				case <-ctx.Done():
@@ -207,7 +210,9 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return fmt.Errorf("marking personal sync support: %w", err)
 		}
 		defer os.Remove(personalReady)
+		wg.Add(1)
 		go func() {
+			defer wg.Done()
 			if err := watch.Run(ctx, root, func(paths []string) {
 				if !watchedCaptureAllowed(e) {
 					return
@@ -220,9 +225,13 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			}
 		}()
 		syncWake := make(chan struct{}, 1)
-		go autoSyncLoop(ctx, root, e, logger, syncWake)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			autoSyncLoop(ctx, root, e, logger, syncWake)
+		}()
 		// Collect expired history in the background. Wait for a collection in
-		// progress before the engine closes.
+		// progress and all worker goroutines before the engine closes.
 		gcDone := make(chan struct{})
 		go func() {
 			defer close(gcDone)
@@ -230,6 +239,7 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}()
 		defer func() {
 			cancel()
+			wg.Wait()
 			<-gcDone
 		}()
 		// Agents enabled by a marker are read from their own session files.

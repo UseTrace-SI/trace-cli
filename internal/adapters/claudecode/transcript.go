@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/UseTrace-SI/trace-cli/internal/adapters/transcriptio"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 	"github.com/UseTrace-SI/trace-cli/internal/repo"
@@ -54,7 +55,7 @@ func ReadTranscript(path string, offset int64, root string) (TranscriptContext, 
 	if path == "" || filepath.Ext(path) != ".jsonl" {
 		return result, offset, nil
 	}
-	f, err := os.Open(path)
+	f, info, err := transcriptio.OpenRegularNoFollow(path)
 	if os.IsNotExist(err) {
 		return result, offset, nil
 	}
@@ -62,10 +63,6 @@ func ReadTranscript(path string, offset int64, root string) (TranscriptContext, 
 		return result, offset, fmt.Errorf("opening Claude transcript: %w", err)
 	}
 	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return result, offset, fmt.Errorf("statting Claude transcript: %w", err)
-	}
 	if offset < 0 || offset > info.Size() {
 		offset = 0
 	}
@@ -79,7 +76,7 @@ func ReadTranscript(path string, offset int64, root string) (TranscriptContext, 
 	var tokensIn, tokensOut int64
 	r := redact.Redactor{}
 	for {
-		line, err := reader.ReadBytes('\n')
+		line, err := transcriptio.ReadBoundedLine(reader, transcriptio.MaxLineBytes)
 		if err == io.EOF { // Incomplete records are not consumed.
 			break
 		}

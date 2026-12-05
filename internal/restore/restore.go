@@ -1,6 +1,7 @@
 package restore
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
@@ -110,13 +112,57 @@ func Apply(target manifest.Manifest, root string, ig manifest.Ignorer, bs *blob.
 	return ApplyPlanned(target, root, Plan(current, target), bs)
 }
 
+// CheckPaths verifies that the plan can replace directories using only the
+// planned deletions. A directory can also contain uncaptured or ignored files.
+func CheckPaths(target manifest.Manifest, root string, changed []string) error {
+	removals := make(map[string]bool)
+	for _, rel := range changed {
+		if _, retained := target[rel]; !retained {
+			removals[rel] = true
+		}
+	}
+	for _, rel := range changed {
+		p, err := safePath(root, rel)
+		if err != nil {
+			return err
+		}
+		if removals[rel] {
+			continue
+		}
+		info, err := os.Lstat(p)
+		if err != nil || !info.IsDir() {
+			continue
+		}
+		if err := filepath.WalkDir(p, func(name string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+			file, err := filepath.Rel(root, name)
+			if err != nil {
+				return err
+			}
+			if !removals[filepath.ToSlash(file)] {
+				return fmt.Errorf("directory contains a file outside the restore plan: %q", file)
+			}
+			return nil
+		}); err != nil {
+			return fmt.Errorf("checking directory for %s: %w", rel, err)
+		}
+	}
+	return nil
+}
+
 // ApplyPlanned restores a plan computed from a saved manifest. Reusing the
 // manifest avoids scanning and storing the working tree a second time.
-func ApplyPlanned(target manifest.Manifest, root string, changed []string, bs *blob.Store) (applied []string, retErr error) {
-	for _, rel := range changed {
-		if _, err := safePath(root, rel); err != nil {
-			return nil, err
-		}
+func ApplyPlanned(target manifest.Manifest, root string, changed []string, bs *blob.Store) ([]string, error) {
+	return ApplyPlannedInStage(target, root, changed, bs, "")
+}
+
+// ApplyPlannedInStage uses a private worktree staging directory when a rename
+// is possible from there. The caller owns that directory and its cleanup.
+func ApplyPlannedInStage(target manifest.Manifest, root string, changed []string, bs *blob.Store, staging string) (applied []string, retErr error) {
+	if err := CheckPaths(target, root, changed); err != nil {
+		return nil, err
 	}
 	if err := checkObjects(target, changed, bs); err != nil {
 		return nil, err
@@ -180,34 +226,18 @@ func ApplyPlanned(target manifest.Manifest, root string, changed []string, bs *b
 				dirtyDirs = true
 			}
 		}
-		r, err := bs.Get(entry.Hash)
+		parent := filepath.Dir(p)
+		dir := staging
+		if dir == "" {
+			dir = parent
+		}
+		err = writeRestoredFile(bs, entry, rel, dir, p)
+		if dir != parent && errors.Is(err, syscall.EXDEV) {
+			// A separately mounted directory requires a temporary sibling.
+			err = writeRestoredFile(bs, entry, rel, parent, p)
+		}
 		if err != nil {
-			return nil, fmt.Errorf("loading %s: %w", rel, err)
-		}
-		tmp, err := os.CreateTemp(filepath.Dir(p), ".trace-restore-*")
-		if err != nil {
-			r.Close()
-			return nil, fmt.Errorf("creating temporary file for %s: %w", rel, err)
-		}
-		_, copyErr := io.Copy(tmp, r)
-		r.Close()
-		if copyErr != nil {
-			tmp.Close()
-			os.Remove(tmp.Name())
-			return nil, fmt.Errorf("writing %s: %w", rel, copyErr)
-		}
-		if err := tmp.Chmod(entry.Mode.Perm()); err != nil {
-			tmp.Close()
-			os.Remove(tmp.Name())
-			return nil, fmt.Errorf("setting mode on %s: %w", rel, err)
-		}
-		if err := tmp.Close(); err != nil {
-			os.Remove(tmp.Name())
-			return nil, fmt.Errorf("closing %s: %w", rel, err)
-		}
-		if err := os.Rename(tmp.Name(), p); err != nil {
-			os.Remove(tmp.Name())
-			return nil, fmt.Errorf("replacing %s: %w", rel, err)
+			return nil, err
 		}
 	}
 	pruned, err := pruneCreatedDirs(root, created)
@@ -216,4 +246,31 @@ func ApplyPlanned(target manifest.Manifest, root string, changed []string, bs *b
 		return nil, err
 	}
 	return changed, nil
+}
+
+func writeRestoredFile(bs *blob.Store, entry manifest.Entry, rel, staging, dest string) error {
+	r, err := bs.Get(entry.Hash)
+	if err != nil {
+		return fmt.Errorf("loading %s: %w", rel, err)
+	}
+	defer r.Close()
+	tmp, err := os.CreateTemp(staging, ".trace-restore-*")
+	if err != nil {
+		return fmt.Errorf("creating temporary file for %s: %w", rel, err)
+	}
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+	if _, err := io.Copy(tmp, r); err != nil {
+		return fmt.Errorf("writing %s: %w", rel, err)
+	}
+	if err := tmp.Chmod(entry.Mode.Perm()); err != nil {
+		return fmt.Errorf("setting mode on %s: %w", rel, err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("closing %s: %w", rel, err)
+	}
+	if err := os.Rename(tmp.Name(), dest); err != nil {
+		return fmt.Errorf("replacing %s: %w", rel, err)
+	}
+	return nil
 }

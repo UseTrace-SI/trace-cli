@@ -321,6 +321,18 @@ func TestCommitRecordUsesImportedHints(t *testing.T) {
 		!strings.Contains(string(b), `"urn:git-ai:session:s_1":{"model":"claude-sonnet-4-5","session":"s_1","source":"git-ai","tool":"cursor"}`) {
 		t.Fatalf("record: %s", b)
 	}
+	if _, err := db.Exec(`INSERT INTO imported_attributions(source,commit_sha,path,start_line,end_line,contributor,conversation,imported_at)
+		VALUES('git-ai',?,'f.txt',1,1,'human','h_1',1)`, sha); err != nil {
+		t.Fatal(err)
+	}
+	r, err = CommitRecord(db, bs, root, sha)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err = json.Marshal(r)
+	if err != nil || bytes.Contains(b, []byte(`"imported_hint_lines"`)) || !bytes.Contains(b, []byte(`"url":"trace://turn/t1"`)) {
+		t.Fatalf("conflicting notes or native attribution were mishandled: %s, %v", b, err)
+	}
 }
 
 func TestModelID(t *testing.T) {

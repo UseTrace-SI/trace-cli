@@ -20,6 +20,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
+	"github.com/UseTrace-SI/trace-cli/internal/repo"
 	"github.com/UseTrace-SI/trace-cli/internal/store"
 )
 
@@ -42,7 +43,12 @@ func maintenanceLock(root string) (func(), error) {
 		f.Close()
 		return nil, fmt.Errorf("history is in use; stop the Trace daemon before importing: %w", err)
 	}
-	return func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN); _ = f.Close() }, nil
+	restoreLock, err := repo.LockRestore(root)
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	return func() { _ = restoreLock.Close(); _ = f.Close() }, nil
 }
 
 func openHistoryReadOnly(path string) (*sql.DB, error) {

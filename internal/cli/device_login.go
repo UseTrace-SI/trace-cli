@@ -99,9 +99,10 @@ func deviceLoginStatus(c *cobra.Command, jsonOutput bool) error {
 			return fmt.Errorf("invalid computer login; run trace login")
 		}
 	}
-	expired := configured && cfg.ConnectionExpiresAt > 0 && cfg.ConnectionExpiresAt <= time.Now().UnixMilli()
+	expiresAt := savedConnectionExpiry(cfg)
+	expired := configured && expiresAt > 0 && expiresAt <= time.Now().UnixMilli()
 	if jsonOutput {
-		return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"configured": configured, "expired": expired, "paused": userstate.Disabled(), "endpoint": cfg.Endpoint, "expires_at": cfg.ConnectionExpiresAt, "scope": "account"})
+		return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"configured": configured, "expired": expired, "paused": userstate.Disabled(), "endpoint": cfg.Endpoint, "expires_at": expiresAt, "scope": "account"})
 	}
 	if !configured {
 		_, err = fmt.Fprintln(c.OutOrStdout(), "No computer login saved. Run trace login.")
@@ -242,6 +243,16 @@ func formatUnixMillis(ms int64) string {
 	return time.UnixMilli(ms).UTC().Format(time.RFC3339)
 }
 
+func savedConnectionExpiry(cfg syncclient.Config) int64 {
+	if cfg.Mode == "personal" && cfg.ConnectionID != "" {
+		if credentials, err := syncclient.LoadCredentials(cfg.CredentialKey()); err == nil &&
+			credentials.ConnectionID == cfg.ConnectionID && credentials.ExpiresAt > 0 {
+			return credentials.ExpiresAt
+		}
+	}
+	return cfg.ConnectionExpiresAt
+}
+
 func logoutCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var offline, project bool
 	cmd := &cobra.Command{
@@ -253,26 +264,27 @@ func logoutCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			removedDevice := false
 			removedProject := false
 
-			revokeAndDelete := func(cfg syncclient.Config) {
-				if cfg.Endpoint != "" {
-					if !offline && cfg.Mode == "personal" {
-						if creds, err := syncclient.LoadConfigCredentials(cfg); err == nil && creds.AccessToken != "" {
-							ctx, cancel := context.WithTimeout(c.Context(), 5*time.Second)
-							if err := syncclient.RevokeConnection(ctx, nil, cfg.Endpoint, creds.AccessToken); err == nil {
-								remoteRevoked = true
-							}
-							cancel()
-						}
-					}
-					_ = syncclient.DeleteCredentials(cfg.CredentialKey())
+			revokeAndDelete := func(cfg syncclient.Config) error {
+				if cfg.Endpoint == "" {
+					return nil
 				}
+				if cfg.Mode == "personal" {
+					ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+					defer cancel()
+					revoked, err := syncclient.ForgetPersonalConnection(ctx, cfg, offline)
+					remoteRevoked = remoteRevoked || revoked
+					return err
+				}
+				return syncclient.DeleteCredentials(cfg.CredentialKey())
 			}
 
 			if path, err := userstate.Path("device.json"); err == nil {
 				if data, err := os.ReadFile(path); err == nil {
 					var cfg syncclient.Config
 					if json.Unmarshal(data, &cfg) == nil {
-						revokeAndDelete(cfg)
+						if err := revokeAndDelete(cfg); err != nil {
+							return err
+						}
 					}
 					if err := os.Remove(path); err == nil {
 						removedDevice = true
@@ -286,7 +298,9 @@ func logoutCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 					if data, err := os.ReadFile(lp); err == nil {
 						var cfg syncclient.Config
 						if json.Unmarshal(data, &cfg) == nil {
-							revokeAndDelete(cfg)
+							if err := revokeAndDelete(cfg); err != nil {
+								return err
+							}
 						}
 						if err := os.Remove(lp); err == nil {
 							removedProject = true
@@ -356,7 +370,7 @@ func whoamiCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				return err
 			}
 
-			localExpired := cfg.ConnectionExpiresAt > 0 && cfg.ConnectionExpiresAt <= time.Now().UnixMilli()
+			expiresAt := savedConnectionExpiry(cfg)
 			liveChecked := false
 			liveOK := false
 			liveErr := ""
@@ -368,17 +382,23 @@ func whoamiCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 					liveErr = err.Error()
 				} else {
 					ctx, cancel := context.WithTimeout(c.Context(), 5*time.Second)
-					info, err := syncclient.Whoami(ctx, nil, cfg.Endpoint, creds.AccessToken)
+					info, err := syncclient.WhoamiWithCredentials(ctx, nil, cfg.Endpoint, creds)
 					cancel()
 					liveChecked = true
 					if err != nil {
 						liveErr = err.Error()
 					} else {
-						liveOK = info.Authenticated
+						liveOK = info.Authenticated && info.ConnectionID == cfg.ConnectionID
 						remoteInfo = info
+						if liveOK {
+							expiresAt = info.ExpiresAt
+						} else {
+							liveErr = "server returned a different connection identity"
+						}
 					}
 				}
 			}
+			localExpired := expiresAt > 0 && expiresAt <= time.Now().UnixMilli()
 
 			if *jsonOutput {
 				return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{
@@ -391,7 +411,7 @@ func whoamiCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 					"scope":         source,
 					"device":        remoteInfo.Device,
 					"connection_id": cfg.ConnectionID,
-					"expires_at":    cfg.ConnectionExpiresAt,
+					"expires_at":    expiresAt,
 					"expired":       localExpired,
 					"paused":        userstate.Disabled(),
 				})
@@ -417,7 +437,7 @@ func whoamiCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				source,
 				cfg.Mode,
 				deviceName,
-				formatUnixMillis(cfg.ConnectionExpiresAt),
+				formatUnixMillis(expiresAt),
 				map[bool]string{true: "paused", false: "enabled"}[userstate.Disabled()],
 			)
 			return err

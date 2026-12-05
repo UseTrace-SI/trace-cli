@@ -56,6 +56,7 @@ type verdict struct {
 	// which the line was first committed; rewrites lead from origin to commit.
 	commit, origin string
 	rewrites       []Rewrite
+	imported       *ImportedOrigin
 	// trail lists formatting-only edits passed on the way to the origin.
 	trail []verdict
 }

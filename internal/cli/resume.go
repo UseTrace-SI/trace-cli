@@ -180,7 +180,11 @@ func printResumePlan(w io.Writer, mode string, step, safety int64, workRoot, age
 	case "in-place":
 		fmt.Fprintf(&s, "Resuming from step %d without rewinding\n", step)
 	default:
-		fmt.Fprintf(&s, "Resumed at step %d; undo with trace rewind %d\n", step, safety)
+		if safety > 0 {
+			fmt.Fprintf(&s, "Resumed at step %d, undo with trace rewind --undo %d\n", step, safety)
+		} else {
+			fmt.Fprintf(&s, "Resumed at step %d\n", step)
+		}
 	}
 	verb := "Launching"
 	if noLaunch {

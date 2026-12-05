@@ -101,9 +101,10 @@ trace-graph --db DB --repo ROOT context --path FILE --query WORDS --limit 20
 
 Responses include `protocol: 1` and `status`. Results cap memories/symbols at 50
 and relations at 50; content/signatures are truncated. CLI caps stdout at 1 MiB
-and stderr at 4 KiB, bounds each lookup to two seconds, validates the protocol
-and repository scope, and discards invalid component data. Statuses distinguish
-`ready`, `not_installed`, `missing_index`, `needs_refresh`,
+and stderr at 4 KiB, validates the protocol and repository scope, and discards
+invalid component data. Offline lookups have a two-second deadline. Explicit
+learned memory lookups allow about one minute. Statuses distinguish
+`ready`, `not_installed`, `missing_index`, `needs_refresh`, `needs_embeddings`,
 `unsupported_protocol`, `invalid_response`, `failed`, `timeout`, `cancelled`,
 and `output_limit`. Missing companions leave history tools usable. This local
 protocol is separate from cloud sync protocol 2.
@@ -111,6 +112,20 @@ protocol is separate from cloud sync protocol 2.
 CLI scopes imported memories to the current Trace source, including when a
 legacy memory database contains imports from multiple projects. Manual notes
 in that local database remain available. Graph queries are repository-scoped.
+
+To include hybrid memory in assembled context, use compatible CLI and Brain
+builds and select an installed local Ollama model.
+
+```sh
+trace context 'automobile checkout' --learned-model MODEL --learned-hybrid --json
+```
+
+Trace still gathers recorded turns and code context. Brain combines keyword
+and vector ranks and returns the contributing ranks and any cosine score.
+`brain.learned.vector_status` can report `needs_embeddings` while keyword
+matches make `brain.status` ready. `--learned-min-score` filters vector
+matches. Add `--learned-include-documents` to include explicitly ingested
+local documents. Ordinary context and MCP `get_context` use offline retrieval.
 
 ## Verification
 

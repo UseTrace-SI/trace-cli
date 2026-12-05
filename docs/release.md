@@ -32,12 +32,13 @@ go run ./scripts/homebrew --version 1.1.0-solo.4 --checksums /private/path/check
 ```
 
 Commit the formula and release tooling before creating a `vX.Y.Z` publication tag.
-The tag workflow downloads the hosted archives with byte limits, verifies their
-hashes, required binary members, compiler/source metadata and embedded manifests,
-and refuses missing targets or ambiguous checksums. It also verifies that the
-published CLI source is an ancestor of the publication tag and that `cmd`,
-`internal`, `go.mod` and `go.sum` have not changed. Packaging/docs-only commits
-can therefore publish the already-tested binaries without rebuilding them.
+The tag workflow applies the Workers static asset limit of 25 MiB per archive.
+It verifies the hashes, required binary members, compiler and source metadata,
+and embedded manifests. Missing targets and ambiguous checksums fail validation.
+It also checks that the published CLI source is an ancestor of the publication
+tag and that `cmd`, `internal`, `go.mod` and `go.sum` match. Packaging and docs
+commits can publish the already-tested binaries without rebuilding them.
+[Workers static asset limits](https://developers.cloudflare.com/workers/platform/limits/)
 
 The publication tooling sends a `trace-cli-release` User-Agent because the hosted
 origin's bot protection answered urllib's default `Python-urllib/3.x` agent with

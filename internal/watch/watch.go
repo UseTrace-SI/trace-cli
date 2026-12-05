@@ -50,10 +50,16 @@ func dirsToWatch(root string) ([]string, error) {
 			continue
 		}
 		dir := filepath.Join(root, filepath.Dir(filepath.FromSlash(rel)))
-		if !insideRoot(root, dir) {
-			continue
+		for {
+			if !insideRoot(root, dir) || dirs[dir] {
+				break
+			}
+			dirs[dir] = true
+			if dir == root {
+				break
+			}
+			dir = filepath.Dir(dir)
 		}
-		dirs[dir] = true
 	}
 	// Pre-existing empty directories are intentionally not discovered with a
 	// full walk: walking ignored trees is exactly what this avoids. Directories

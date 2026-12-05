@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/UseTrace-SI/trace-cli/internal/adapters/transcriptio"
 	"github.com/UseTrace-SI/trace-cli/internal/event"
 )
 
@@ -50,12 +51,15 @@ func Run(ctx context.Context, root, sessionsDir string, process func(event.Event
 			}
 			cur, known := cursors[path]
 			if fresh && !known {
-				f, err := os.Open(path)
+				f, _, err := transcriptio.OpenRegularNoFollow(path)
 				if err != nil {
 					return err
 				}
-				line, _ := bufio.NewReader(f).ReadBytes('\n')
+				line, err := transcriptio.ReadBoundedLine(bufio.NewReader(f), transcriptio.MaxLineBytes)
 				f.Close()
+				if err != nil && err != io.EOF {
+					return err
+				}
 				parser := Parser{Root: root}
 				_, _ = parser.Feed(line)
 				cursors[path] = cursor{Offset: info.Size(), SessionID: parser.SessionID, Active: parser.Active}
@@ -64,7 +68,7 @@ func Run(ctx context.Context, root, sessionsDir string, process func(event.Event
 			if info.Size() <= cur.Offset {
 				return nil
 			}
-			f, err := os.Open(path)
+			f, _, err := transcriptio.OpenRegularNoFollow(path)
 			if err != nil {
 				return err
 			}
@@ -75,7 +79,7 @@ func Run(ctx context.Context, root, sessionsDir string, process func(event.Event
 			reader := bufio.NewReader(f)
 			parser := Parser{Root: root, SessionID: cur.SessionID, Active: cur.Active}
 			for {
-				line, err := reader.ReadBytes('\n')
+				line, err := transcriptio.ReadBoundedLine(reader, transcriptio.MaxLineBytes)
 				if err == io.EOF {
 					break
 				}

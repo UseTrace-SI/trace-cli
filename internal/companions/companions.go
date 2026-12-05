@@ -39,6 +39,9 @@ type Memory struct {
 	TurnID           string   `json:"turn_id,omitempty"`
 	CreatedAt        int64    `json:"created_at"`
 	Score            *float64 `json:"score,omitempty"`
+	KeywordRank      int      `json:"keyword_rank,omitempty"`
+	SemanticRank     int      `json:"semantic_rank,omitempty"`
+	CosineScore      *float64 `json:"cosine_score,omitempty"`
 	ContentTruncated bool     `json:"content_truncated,omitempty"`
 }
 
@@ -223,6 +226,9 @@ func LookupWithLearned(ctx context.Context, root, path, query string, limit int,
 		}
 		if options.IncludeDocuments {
 			brainArgs = append(brainArgs, "--learned-include-documents")
+		}
+		if options.Hybrid {
+			brainArgs = append(brainArgs, "--learned-hybrid")
 		}
 	}
 	brain.Status = run(ctx, root, "trace-brain", brainTimeout, &brain, brainArgs...).Status

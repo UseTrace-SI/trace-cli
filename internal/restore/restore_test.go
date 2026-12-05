@@ -189,6 +189,7 @@ func TestApplyKeepsIgnoredFileUnderReplacedDirectory(t *testing.T) {
 	}
 	if _, err := Apply(manifest.Manifest{
 		".gitignore":             {Hash: ignoreHash, Mode: 0600},
+		"keep.txt":               {Hash: contentHash, Mode: 0600},
 		"entry/nested/child.txt": {Hash: contentHash, Mode: 0600},
 	}, root, nil, bs); err != nil {
 		t.Fatal(err)
@@ -205,6 +206,11 @@ func TestApplyKeepsIgnoredFileUnderReplacedDirectory(t *testing.T) {
 	}
 	if content, err := os.ReadFile(ignored); err != nil || string(content) != "keep me" {
 		t.Fatalf("ignored file was removed: %q, %v", content, err)
+	}
+	for _, file := range []string{"keep.txt", "entry/nested/child.txt"} {
+		if content, err := os.ReadFile(filepath.Join(root, file)); err != nil || string(content) != "tracked" {
+			t.Fatalf("refused restore changed %s: %q, %v", file, content, err)
+		}
 	}
 }
 

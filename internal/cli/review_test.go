@@ -480,7 +480,7 @@ func TestReviewProvenanceIsCappedInTotal(t *testing.T) {
 		files = append(files, review.FileDiff{Path: fmt.Sprintf("dir/file-%03d-with-a-long-name.go", i), Hunks: []review.Hunk{{NewStart: 1, NewCount: 1, Added: []int{1}}}})
 	}
 	root := competitiveRepo(t)
-	got, err := reviewProvenance(root, false, files)
+	got, err := reviewProvenance(root, reviewTarget{}, files)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -567,7 +567,7 @@ func TestReviewProvenanceRefersToPromptsAcrossHunksAndRedactsPaths(t *testing.T)
 	root := provenanceFixture(t, "rename the line")
 	secretName := "notes-ghp_" + strings.Repeat("aB3dE5fG7h", 4) + ".txt"
 	files := []review.FileDiff{{Path: "file.txt", Hunks: []review.Hunk{{NewStart: 2, NewCount: 1, Added: []int{2}}, {NewStart: 3, NewCount: 1, Added: []int{3}}}}, {Path: secretName, Hunks: []review.Hunk{{NewStart: 1, NewCount: 1, Added: []int{1}}}}}
-	got, err := reviewProvenance(root, false, files)
+	got, err := reviewProvenance(root, reviewTarget{}, files)
 	if err != nil {
 		t.Fatal(err)
 	}

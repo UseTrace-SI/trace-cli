@@ -4,10 +4,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
+	"github.com/UseTrace-SI/trace-cli/internal/repo"
 )
 
 // rewindRepo creates a Git repository holding files, opens an engine on it and
@@ -186,13 +188,133 @@ func TestRewindReplacesCapturedPaths(t *testing.T) {
 			if got := describePath(t, p); got == before {
 				t.Fatalf("rewind left %s unchanged: %s", tc.path, got)
 			}
-			if _, _, err := e.Rewind(safety, "", false); err != nil {
+			if _, _, _, err := e.UndoRewind(safety, false); err != nil {
 				t.Fatal(err)
 			}
 			if got := describePath(t, p); got != before {
 				t.Fatalf("undo restored %s as %s, want %s", tc.path, got, before)
 			}
 		})
+	}
+}
+
+func TestScopedUndoReopensInterruptedPlanAndRetainsItsTarget(t *testing.T) {
+	root, first := rewindRepo(t, map[string]string{"affected-a.txt": "a old", "affected-b.txt": "b old", "notes.txt": "baseline"})
+	writeFiles(t, root, map[string]string{"affected-a.txt": "a new", "affected-b.txt": "b new", "notes.txt": "before rewind"})
+	if _, err := first.DB.Exec(`CREATE TRIGGER fail_rewind_finish BEFORE INSERT ON keyframes WHEN NEW.tag='rewind'
+		BEGIN SELECT RAISE(ABORT, 'interrupted finish'); END`); err != nil {
+		t.Fatal(err)
+	}
+	step, _, err := first.Rewind(0, "affected-*.txt", false)
+	if err == nil || step == 0 {
+		t.Fatalf("rewind never reached the interrupted finish: step %d, %v", step, err)
+	}
+	if got := describePath(t, filepath.Join(root, "affected-a.txt")); got != "file a old" {
+		t.Fatalf("restore did not run before interruption: %s", got)
+	}
+	if _, err := first.DB.Exec("DROP TRIGGER fail_rewind_finish"); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// One file is still at the pre-rewind value and a new edit is outside
+	// the rewind scope. A reopened process only has the saved plan.
+	writeFiles(t, root, map[string]string{"affected-b.txt": "b new", "notes.txt": "during recovery"})
+	e, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	if _, err := e.DB.Exec("UPDATE keyframes SET created_at=1 WHERE seq=?", step); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.GC(0, false); err != nil {
+		t.Fatal(err)
+	}
+	checkUndo := func(dryRun bool) int64 {
+		t.Helper()
+		undo, safety, changed, err := e.UndoRewind(0, dryRun)
+		if err != nil || undo.Step != step || !undo.Pending || !slices.Equal(changed, []string{"affected-a.txt"}) {
+			t.Fatalf("unexpected recovery plan %+v, safety %d, paths %v, error %v", undo, safety, changed, err)
+		}
+		return safety
+	}
+	if checkUndo(true) != 0 || describePath(t, filepath.Join(root, "affected-a.txt")) != "file a old" {
+		t.Fatal("dry run changed the working tree")
+	}
+	if checkUndo(false) == 0 {
+		t.Fatal("undo did not save a safety step of its own")
+	}
+	for file, want := range map[string]string{"affected-a.txt": "file a new", "affected-b.txt": "file b new", "notes.txt": "file during recovery"} {
+		if got := describePath(t, filepath.Join(root, file)); got != want {
+			t.Errorf("%s after scoped undo: %q, want %q", file, got, want)
+		}
+	}
+	var pending int
+	if err := e.DB.QueryRow("SELECT COUNT(*) FROM rewind_plans WHERE pending=1").Scan(&pending); err != nil || pending != 0 {
+		t.Fatalf("interruption was not settled: %d, %v", pending, err)
+	}
+}
+
+func TestScopedUndoRefusesOtherGitRefsAndLegacySafetySteps(t *testing.T) {
+	root, e := rewindRepo(t, map[string]string{"app.txt": "old"})
+	ref, err := e.rewindRef()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFiles(t, root, map[string]string{"app.txt": "new"})
+	step, _, err := e.Rewind(0, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	switchRef := func(name string) {
+		t.Helper()
+		if output, err := exec.Command("git", "-C", root, "symbolic-ref", "HEAD", name).CombinedOutput(); err != nil {
+			t.Fatalf("switch ref: %v %s", err, output)
+		}
+	}
+	switchRef("refs/heads/other")
+	if _, _, _, err := e.UndoRewind(0, false); err == nil || !strings.Contains(err.Error(), "belongs to Git ref") {
+		t.Fatalf("undo after a branch switch: %v", err)
+	}
+	switchRef(ref)
+	if _, err := e.DB.Exec("DELETE FROM rewind_plans"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := e.UndoRewind(0, false); err == nil || !strings.Contains(err.Error(), "predates scoped undo") {
+		t.Fatalf("undo with a legacy safety step: %v", err)
+	}
+	if got := describePath(t, filepath.Join(root, "app.txt")); got != "file old" {
+		t.Fatalf("refused undo changed the working file: %s", got)
+	}
+	if _, _, err := e.Rewind(step, "", false); err != nil {
+		t.Fatalf("explicit restore of a legacy safety step: %v", err)
+	}
+}
+
+func TestRewindAndGCHonorWorktreeRestoreLock(t *testing.T) {
+	root, e := rewindRepo(t, map[string]string{"app.txt": "old"})
+	writeFiles(t, root, map[string]string{"app.txt": "new"})
+	lock, err := repo.LockRestore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if _, _, err := e.Rewind(0, "", false); err == nil || !strings.Contains(err.Error(), "locking restore") {
+		t.Fatalf("rewind ignored a held restore lock: %v", err)
+	}
+	if _, err := e.GC(0, false); err == nil || !strings.Contains(err.Error(), "locking restore") {
+		t.Fatalf("GC ignored a held restore lock: %v", err)
+	}
+	if got := describePath(t, filepath.Join(root, "app.txt")); got != "file new" {
+		t.Fatalf("blocked operations changed the file: %s", got)
+	}
+	if err := lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.Rewind(0, "", false); err != nil {
+		t.Fatalf("rewind after releasing the lock: %v", err)
 	}
 }
 

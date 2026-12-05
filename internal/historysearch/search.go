@@ -90,8 +90,10 @@ func Search(db *sql.DB, opt Options) ([]Hit, error) {
 		statement += " AND k.seq<?"
 		params = append(params, opt.Before)
 	}
-	if relevance && (opt.Scope == "turns" || opt.Scope == "messages") {
-		statement += " ORDER BY bm25(" + map[string]string{"turns": "turn_fts", "messages": "message_fts"}[opt.Scope] + ") LIMIT ?"
+	if relevance && query != "" && opt.Scope == "turns" {
+		statement += " ORDER BY bm25(turn_fts) LIMIT ?"
+	} else if relevance && query != "" && opt.Scope == "messages" {
+		statement += " GROUP BY k.seq ORDER BY MIN(bm25(message_fts)) LIMIT ?"
 	} else {
 		statement += " ORDER BY k.seq DESC LIMIT ?"
 	}
@@ -182,12 +184,22 @@ func runeCeil(s string, i int) int {
 
 func makeSnippet(text, term string) string {
 	lower := strings.ToLower(text)
-	idx := strings.Index(lower, strings.ToLower(term))
-	if idx < 0 {
+	lowerTerm := strings.ToLower(term)
+	lowerIdx := strings.Index(lower, lowerTerm)
+	if lowerIdx < 0 {
 		if len(text) > 120 {
 			return text[:runeFloor(text, 120)] + "..."
 		}
 		return text
+	}
+	idx := len(text)
+	lowerPos := 0
+	for i, r := range text {
+		if lowerPos >= lowerIdx {
+			idx = i
+			break
+		}
+		lowerPos += len(strings.ToLower(string(r)))
 	}
 	start := runeFloor(text, max(idx-60, 0))
 	end := runeCeil(text, min(idx+len(term)+60, len(text)))

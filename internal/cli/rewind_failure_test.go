@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -99,4 +100,99 @@ func TestRewindFailureNamesUndoStep(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRewindUndoPreservesUnrelatedEditsAndRefusesConflicts(t *testing.T) {
+	root := competitiveRepo(t)
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(name, want string) {
+		t.Helper()
+		if got, err := os.ReadFile(filepath.Join(root, name)); err != nil || string(got) != want {
+			t.Fatalf("%s: %q, %v, want %q", name, got, err, want)
+		}
+	}
+	write("app.txt", "baseline")
+	write("notes.txt", "baseline notes")
+	e, err := engine.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Baseline(); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Close(); err != nil {
+		t.Fatal(err)
+	}
+	write("app.txt", "work before rewind")
+	run := func(args ...string) (rewindResult, error) {
+		t.Helper()
+		jsonOutput := true
+		cmd := rewindCommand(&root, &jsonOutput)
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		var stdout bytes.Buffer
+		cmd.SetOut(&stdout)
+		cmd.SetArgs(args)
+		if err := cmd.Execute(); err != nil {
+			return rewindResult{}, err
+		}
+		var result rewindResult
+		if err := json.Unmarshal(stdout.Bytes(), &result); err != nil {
+			t.Fatalf("invalid rewind output: %v\n%s", err, stdout.String())
+		}
+		return result, nil
+	}
+	plan, err := run("0", "--files", "app.txt", "--dry-run")
+	if err != nil || len(plan.Plan) != 64 || plan.Repo == "" {
+		t.Fatalf("rewind preview: %+v, %v", plan, err)
+	}
+	write("app.txt", "same path changed after preview")
+	if _, err := run("0", "--files", "app.txt", "--expect-plan="+plan.Plan); err == nil || !strings.Contains(err.Error(), "preview is stale") {
+		t.Fatalf("changed input accepted the earlier preview: %v", err)
+	}
+	check("app.txt", "same path changed after preview")
+	write("app.txt", "work before rewind")
+	rewound, err := run("0", "--files", "app.txt", "--expect-plan="+plan.Plan)
+	if err != nil || rewound.Safety == 0 {
+		t.Fatalf("rewind: %+v, %v", rewound, err)
+	}
+	write("notes.txt", "edited later")
+	write("added.txt", "new file")
+	preview, err := run("--undo", "--dry-run")
+	if err != nil || preview.Step != rewound.Safety || !preview.Undo || preview.Interrupted || preview.Safety != 0 || len(preview.Plan) != 64 || !slices.Equal(preview.Changed, []string{"app.txt"}) {
+		t.Fatalf("undo preview: %+v, %v", preview, err)
+	}
+	check("app.txt", "baseline")
+	write("app.txt", "further edit")
+	if _, err := run("--undo"); err == nil || !strings.Contains(err.Error(), "app.txt") {
+		t.Fatalf("overlapping edit was accepted: %v", err)
+	}
+	check("app.txt", "further edit")
+	write("app.txt", "work before rewind")
+	if _, err := run("--undo", "--expect-plan="+preview.Plan); err == nil || !strings.Contains(err.Error(), "preview is stale") {
+		t.Fatalf("a path already restored after preview accepted an outdated plan: %v", err)
+	}
+	write("app.txt", "baseline")
+	write("notes.txt", "edited again after preview")
+	undone, err := run("--undo", fmt.Sprint(rewound.Safety), "--expect-plan="+preview.Plan)
+	if err != nil || undone.Safety == 0 || undone.Step != rewound.Safety || !slices.Equal(undone.Changed, []string{"app.txt"}) {
+		t.Fatalf("undo: %+v, %v", undone, err)
+	}
+	check("app.txt", "work before rewind")
+	check("notes.txt", "edited again after preview")
+	check("added.txt", "new file")
+}
+
+type rewindResult struct {
+	Step        int64    `json:"step"`
+	Safety      int64    `json:"safety_step"`
+	Changed     []string `json:"changed"`
+	Undo        bool     `json:"undo"`
+	Interrupted bool     `json:"interrupted"`
+	Plan        string   `json:"plan_id"`
+	Repo        string   `json:"repo"`
 }

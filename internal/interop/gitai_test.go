@@ -1,6 +1,7 @@
 package interop
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -78,20 +79,20 @@ func TestImportGitAIIsReadOnlyAndIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if r, err := ImportGitAI(db.DB, root); err != nil || r.Notes != 0 {
+	if r, err := ImportGitAI(t.Context(), db.DB, root); err != nil || r.Notes != 0 {
 		t.Fatalf("without notes: %+v %v", r, err)
 	}
 	git(t, root, "notes", "--ref=ai", "add", "-m", specNote, "HEAD")
-	git(t, root, "notes", "--ref=ai", "add", "-m", "garbage", "HEAD~0^{tree}")
+	git(t, root, "notes", "--ref=ai", "add", "-m", specNote, "HEAD~0^{tree}")
 	before := git(t, root, "for-each-ref") + git(t, root, "notes", "--ref=ai", "list") + git(t, root, "log", "--all", "--format=%H %B")
-	first, err := ImportGitAI(db.DB, root)
+	first, err := ImportGitAI(t.Context(), db.DB, root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.Notes != 2 || first.Imported != 4 || len(first.Skipped) != 1 {
+	if first.Notes != 2 || first.Imported != 4 || len(first.Skipped) != 1 || !strings.HasSuffix(first.Skipped[0], "not a local commit") {
 		t.Fatalf("first import: %+v", first)
 	}
-	second, err := ImportGitAI(db.DB, root)
+	second, err := ImportGitAI(t.Context(), db.DB, root)
 	if err != nil || second.Imported != 0 || second.Existing != 4 {
 		t.Fatalf("second import: %+v %v", second, err)
 	}
@@ -106,6 +107,142 @@ func TestImportGitAIIsReadOnlyAndIdempotent(t *testing.T) {
 	}
 	if excluded, _ := HintsFor(db, head, ".env"); len(excluded) != 0 {
 		t.Fatalf("stored excluded path: %+v", excluded)
+	}
+}
+
+func TestImportGitAIReconcilesCorrectedAndRemovedNotes(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init", "-q", "-b", "main")
+	commit := func(message string) string {
+		git(t, root, "commit", "-q", "--allow-empty", "-m", message)
+		return strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
+	}
+	first, second := commit("first"), commit("second")
+	db, err := store.Open(filepath.Join(t.TempDir(), "trace.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	refresh := func() Report {
+		t.Helper()
+		report, err := ImportGitAI(t.Context(), db.DB, root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return report
+	}
+	git(t, root, "notes", "--ref=ai", "add", "-m", specNote, first)
+	git(t, root, "notes", "--ref=ai", "add", "-m", specNote, second)
+	if report := refresh(); report.Imported != 8 || report.Notes != 2 {
+		t.Fatalf("initial snapshot: %+v", report)
+	}
+	corrected := strings.ReplaceAll(specNote, "1-10,15-20", "1-10")
+	corrected = strings.ReplaceAll(corrected, "claude-sonnet-4-5-20250514", "gpt-5")
+	git(t, root, "notes", "--ref=ai", "add", "-f", "-m", corrected, first)
+	git(t, root, "notes", "--ref=ai", "remove", second)
+	if report := refresh(); report.Imported != 1 || report.Existing != 2 || report.Removed != 5 {
+		t.Fatalf("corrected snapshot: %+v", report)
+	}
+	if report := refresh(); report.Imported != 0 || report.Existing != 3 || report.Removed != 0 {
+		t.Fatalf("second refresh: %+v", report)
+	}
+	if hints, err := HintsFor(db, first, "src/main.rs"); err != nil || len(hints) != 2 || hints[0].Model != "gpt-5" || hints[0].EndLine != 10 {
+		t.Fatalf("corrected hints: %+v %v", hints, err)
+	}
+	if hints, err := HintsFor(db, second, "src/main.rs"); err != nil || len(hints) != 0 {
+		t.Fatalf("deleted note hints: %+v %v", hints, err)
+	}
+	if _, err := db.Exec(`CREATE TRIGGER reject_fixture BEFORE INSERT ON imported_attributions WHEN NEW.model = 'reject-model'
+		BEGIN SELECT RAISE(ABORT, 'fixture cannot store note'); END`); err != nil {
+		t.Fatal(err)
+	}
+	rejected := strings.ReplaceAll(corrected, "gpt-5", "reject-model")
+	rejected = strings.ReplaceAll(rejected, "  h_31dce776f88375 11\n", "")
+	git(t, root, "notes", "--ref=ai", "add", "-f", "-m", rejected, first)
+	if _, err := ImportGitAI(t.Context(), db.DB, root); err == nil {
+		t.Fatal("wanted failed snapshot replacement")
+	}
+	if hints, err := HintsFor(db, first, "src/main.rs"); err != nil || len(hints) != 2 || hints[0].Model != "gpt-5" || hints[1].Contributor != "human" {
+		t.Fatalf("failed refresh erased hints: %+v %v", hints, err)
+	}
+	git(t, root, "update-ref", "-d", "refs/notes/ai")
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := ImportGitAI(canceled, db.DB, root); err == nil {
+		t.Fatal("wanted canceled snapshot replacement")
+	}
+	if report := refresh(); report.Notes != 0 || report.Removed != 3 {
+		t.Fatalf("missing notes ref: %+v", report)
+	}
+}
+
+func TestGitAINoteSnapshotHandlesFanout(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init", "-q", "-b", "main")
+	git(t, root, "commit", "-q", "--allow-empty", "-m", "annotated commit")
+	target := strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
+	git(t, root, "switch", "--orphan", "notes-tree")
+	if err := os.Mkdir(filepath.Join(root, target[:2]), 0700); err != nil {
+		t.Fatal(err)
+	}
+	notePath := filepath.Join(target[:2], target[2:])
+	if err := os.WriteFile(filepath.Join(root, notePath), []byte(specNote), 0600); err != nil {
+		t.Fatal(err)
+	}
+	git(t, root, "add", notePath)
+	git(t, root, "commit", "-qm", "fanout note")
+	tip := strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
+	git(t, root, "update-ref", GitAINotesRef, tip)
+	fields := strings.Fields(git(t, root, "notes", "--ref=ai", "list"))
+	if len(fields) != 2 || fields[1] != target {
+		t.Fatalf("expected Git to read the fan-out note: %v", fields)
+	}
+	notes, err := snapshotNotes(t.Context(), root, tip)
+	if err != nil || len(notes) != 1 || notes[0] != (gitAINote{target: target, blob: fields[0]}) {
+		t.Fatalf("import reads different notes than git notes list: %+v %v", notes, err)
+	}
+}
+
+func TestImportGitAIRejectsMovedRefBeforePublishing(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init", "-q", "-b", "main")
+	git(t, root, "commit", "-q", "--allow-empty", "-m", "annotated commit")
+	target := strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
+	git(t, root, "notes", "--ref=ai", "add", "-m", specNote, target)
+	db, err := store.Open(filepath.Join(t.TempDir(), "trace.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := ImportGitAI(t.Context(), db.DB, root); err != nil {
+		t.Fatal(err)
+	}
+	git(t, root, "notes", "--ref=ai", "add", "-f", "-m", strings.ReplaceAll(specNote, "claude-sonnet-4-5-20250514", "gpt-5"), target)
+	gitBinary, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shim := t.TempDir()
+	if err := os.WriteFile(filepath.Join(shim, "git"), []byte(`#!/bin/sh
+if [ "$4" = for-each-ref ]; then
+  if [ -f "$TRACE_NOTE_REF_MARKER" ]; then
+    "$TRACE_NOTE_REAL_GIT" -C "$2" update-ref -d refs/notes/ai || exit
+  else
+    : > "$TRACE_NOTE_REF_MARKER"
+  fi
+fi
+exec "$TRACE_NOTE_REAL_GIT" "$@"
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TRACE_NOTE_REAL_GIT", gitBinary)
+	t.Setenv("TRACE_NOTE_REF_MARKER", filepath.Join(shim, "ref-read"))
+	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if _, err := ImportGitAI(t.Context(), db.DB, root); err == nil || !strings.Contains(err.Error(), "notes changed") {
+		t.Fatalf("import published data from a moved notes ref: %v", err)
+	}
+	if hints, err := HintsFor(db, target, "src/main.rs"); err != nil || len(hints) != 3 || hints[0].Model != "claude-sonnet-4-5-20250514" {
+		t.Fatalf("moving the ref changed the prior snapshot: %+v %v", hints, err)
 	}
 }
 

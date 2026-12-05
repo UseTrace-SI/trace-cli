@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -38,10 +39,11 @@ type hunkTurn struct {
 
 // reviewProvenance describes, for each changed hunk, the recorded turns that
 // wrote its added lines and their prompts, redacted and capped. Lines are
-// explained like `trace why`; a file whose reviewed content cannot be
+// explained like `trace why`, using the committed head for revision ranges;
+// a file whose reviewed content cannot be
 // explained (binary, too large, a symlink, or staged content that differs
 // from the working tree) is listed as unavailable.
-func reviewProvenance(root string, staged bool, files []review.FileDiff) (string, error) {
+func reviewProvenance(root string, target reviewTarget, files []review.FileDiff) (string, error) {
 	e, err := engine.Open(root)
 	if err != nil {
 		return "", err
@@ -52,10 +54,7 @@ func reviewProvenance(root string, staged bool, files []review.FileDiff) (string
 	omitted := 0
 	redactor := redact.Redactor{}
 	for _, f := range files {
-		var added []int
-		for _, h := range f.Hunks {
-			added = append(added, h.Added...)
-		}
+		added := f.AddedLines()
 		if len(added) == 0 {
 			continue
 		}
@@ -73,23 +72,10 @@ func reviewProvenance(root string, staged bool, files []review.FileDiff) (string
 				shown[step] = true
 			}
 		}
-		current, reason := reviewedContent(root, f.Path, staged, f.Binary)
+		byLine, reason := explainReviewFile(e, target, f, added)
 		if reason != "" {
-			write(provenanceEntry{text: fmt.Sprintf("%s: provenance unavailable (%s)\n", f.Path, reason)})
+			write(provenanceEntry{text: fmt.Sprintf("%s: provenance unavailable (%s)\n", oneLine(review.Printable(f.Path)), reason)})
 			continue
-		}
-		origins, err := attribution.ExplainLines(e.DB, e.Blobs, root, f.Path, current, added, false)
-		if err != nil {
-			// Provenance is context for reviewers; one unexplainable file
-			// should not stop the review.
-			write(provenanceEntry{text: fmt.Sprintf("%s: provenance unavailable (history lookup failed)\n", f.Path)})
-			continue
-		}
-		byLine := map[int]attribution.Origin{}
-		for i, line := range added {
-			if i < len(origins) && len(origins[i]) > 0 {
-				byLine[line] = origins[i][len(origins[i])-1]
-			}
 		}
 		for _, h := range f.Hunks {
 			if len(h.Added) > 0 {
@@ -104,6 +90,34 @@ func reviewProvenance(root string, staged bool, files []review.FileDiff) (string
 		b.WriteString("(no added lines to explain)\n")
 	}
 	return b.String(), nil
+}
+
+func explainReviewFile(e *engine.Engine, target reviewTarget, f review.FileDiff, added []int) (map[int]attribution.Origin, string) {
+	byLine := make(map[int]attribution.Origin, len(added))
+	if target.revision != nil {
+		origins, err := attribution.ExplainCommitLines(e.DB, e.Blobs, e.Root, target.revision.Head, f.Path, added)
+		if err != nil {
+			return nil, "history lookup failed"
+		}
+		for i, line := range added {
+			byLine[line] = origins[i]
+		}
+		return byLine, ""
+	}
+	current, reason := reviewedContent(e.Root, f.Path, target.staged, f.Binary)
+	if reason != "" {
+		return nil, reason
+	}
+	origins, err := attribution.ExplainLines(e.DB, e.Blobs, e.Root, f.Path, current, added, false)
+	if err != nil {
+		return nil, "history lookup failed"
+	}
+	for i, line := range added {
+		if len(origins[i]) > 0 {
+			byLine[line] = origins[i][len(origins[i])-1]
+		}
+	}
+	return byLine, ""
 }
 
 // hunkProvenance renders the turns behind one hunk's added lines, most lines
@@ -136,6 +150,7 @@ func hunkProvenance(path string, h review.Hunk, byLine map[int]attribution.Origi
 		return ordered[i].step < ordered[j].step
 	})
 	first, last := h.Added[0], h.Added[len(h.Added)-1]
+	path = oneLine(review.Printable(path))
 	label := fmt.Sprintf("%s lines %d-%d", path, first, last)
 	if first == last {
 		label = fmt.Sprintf("%s line %d", path, first)
@@ -203,7 +218,12 @@ func reviewedContent(root, path string, staged, binary bool) (string, string) {
 
 // gitBlobLimited reads a blob, failing when it exceeds limit bytes.
 func gitBlobLimited(root, object string, limit int64) (string, error) {
-	cmd := exec.Command("git", "-C", root, "cat-file", "blob", object)
+	return gitBlobLimitedContext(context.Background(), root, object, limit)
+}
+
+func gitBlobLimitedContext(ctx context.Context, root, object string, limit int64) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", "-C", root, "cat-file", "blob", object)
+	cmd.Env = append(cmd.Environ(), "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1")
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return "", err

@@ -119,3 +119,56 @@ func TestCompanionLearnedContextConfigurationIsLoopbackAndExplicit(t *testing.T)
 		t.Fatal("IPv6 loopback rejected", err)
 	}
 }
+
+func TestCompanionHybridContextValidatesRankSourcesAndColdVectors(t *testing.T) {
+	reply := learnedFixture()
+	reply.Retrieval = "hybrid_local_ollama"
+	reply.Learned.VectorStatus = "ready"
+	reply.Memories[0].SemanticRank = 1
+	reply.Memories[0].CosineScore = reply.Memories[0].Score
+	one, two := 1.0/61, 1.0/62
+	reply.Memories[0].Score = &one
+	reply.Memories = append(reply.Memories, Memory{
+		ID: "new-note", Scope: "project", Content: "automobile checkout", Source: "manual", KeywordRank: 2, Score: &two,
+	})
+	lookup := func(r MemoryContext, hybrid bool) MemoryContext {
+		t.Helper()
+		t.Setenv("PATH", learnedHelper(t, r))
+		brain, _ := LookupWithLearned(context.Background(), t.TempDir(), "", "automobile checkout", 20,
+			LearnedOptions{Model: "test:1", Scope: "project", Hybrid: hybrid, MinScore: 0.8})
+		return brain
+	}
+	argsFile := filepath.Join(t.TempDir(), "args")
+	t.Setenv("TRACE_TEST_LEARNED_ARGS", argsFile)
+	if brain := lookup(reply, true); brain.Status != "ready" || len(brain.Memories) != 2 {
+		t.Fatalf("valid hybrid response rejected: %+v", brain)
+	}
+	data, err := os.ReadFile(argsFile)
+	if err != nil || !strings.Contains(string(data), "--learned-hybrid\n") {
+		t.Fatalf("explicit hybrid option was not forwarded: %s %v", data, err)
+	}
+	if brain := lookup(reply, false); brain.Status != "invalid_response" {
+		t.Fatalf("accepted hybrid evidence without opt-in: %+v", brain)
+	}
+	for _, mutate := range []func(*MemoryContext){
+		func(r *MemoryContext) { r.Memories[1].Score = &one },
+		func(r *MemoryContext) { r.Memories[1].CosineScore = &one },
+		func(r *MemoryContext) { r.Memories[1].SemanticRank = 2 },
+		func(r *MemoryContext) { r.Memories[1].KeywordRank = -1 },
+		func(r *MemoryContext) { score := 0.2; r.Memories[0].CosineScore = &score },
+	} {
+		bad := reply
+		bad.Memories = append([]Memory{}, reply.Memories...)
+		mutate(&bad)
+		if brain := lookup(bad, true); brain.Status != "invalid_response" || len(brain.Memories) != 0 {
+			t.Fatalf("accepted invalid hybrid ranks: %+v", brain)
+		}
+	}
+	reply.Memories = reply.Memories[1:]
+	reply.Learned.VectorStatus = "needs_embeddings"
+	reply.Learned.IndexedMemories = 0
+	reply.Learned.MissingVectors = 1
+	if brain := lookup(reply, true); brain.Status != "ready" || len(brain.Memories) != 1 || brain.Learned.VectorStatus != "needs_embeddings" {
+		t.Fatalf("cold vectors hid the keyword context: %+v", brain)
+	}
+}
