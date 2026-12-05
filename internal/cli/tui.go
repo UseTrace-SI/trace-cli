@@ -78,6 +78,7 @@ var tuiSlashCommands = []tuiSlashCmd{
 	{name: "/diff", usage: "/diff", category: "history", desc: "Open full colorized diff of selected step"},
 	{name: "/rewind", usage: "/rewind [step]", category: "history", desc: "Safe dry-run rewind preview (full or code-only)"},
 	{name: "/rewind-code", usage: "/rewind-code [step]", category: "history", desc: "Preview decoupled code-only rewind (preserves chat)"},
+	{name: "/rewind-undo", usage: "/rewind-undo [safety-step]", category: "history", desc: "Preview undo for a completed or interrupted rewind"},
 	{name: "/fork", usage: "/fork [step]", category: "history", desc: "Branch a saved step into a separate Git worktree"},
 	{name: "/export-pr", usage: "/export-pr", category: "history", desc: "Generate redacted GitHub PR Markdown summary"},
 	{name: "/copy", usage: "/copy", category: "history", desc: "Copy active step, memory, symbol, or output to clipboard"},
@@ -173,6 +174,9 @@ type tuiModel struct {
 	rewindPreview string
 	rewindSeq     int64
 	rewindCode    bool
+	rewindUndo    bool
+	rewindPlan    string
+	rewindRequest uint64
 	slashInput    string
 	slashCursor   int
 	slashHistory  []string
@@ -222,8 +226,11 @@ type tuiStepDetailMsg struct {
 type tuiDiffMsg struct{ text string }
 type tuiWhyMsg struct{ text string }
 type tuiRewindPreviewMsg struct {
+	request  uint64
 	seq      int64
 	codeOnly bool
+	undo     bool
+	plan     string
 	text     string
 }
 type tuiCmdOutputMsg struct {
@@ -248,18 +255,17 @@ var tuiSpinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦",
 
 // Clean, calm, editorial dark palette inspired by OpenCode, Charm Crush & Claude Code.
 var (
-	colAccent     = lipgloss.Color("#7AA2F7")
-	colText       = lipgloss.Color("#E6EDF3")
-	colMuted      = lipgloss.Color("#8B949E")
-	colSubtle     = lipgloss.Color("#484F58")
-	colBorder     = lipgloss.Color("#30363D")
-	colBorderAct  = lipgloss.Color("#7AA2F7")
-	colGreen      = lipgloss.Color("#73DACA")
-	colAmber      = lipgloss.Color("#E0AF68")
-	colRose       = lipgloss.Color("#F7768E")
-	colLavender   = lipgloss.Color("#BB9AF7")
-	colSelectBg   = lipgloss.Color("#1F2937")
-	colSurfaceBar = lipgloss.Color("#161B22")
+	colAccent    = lipgloss.Color("#7AA2F7")
+	colText      = lipgloss.Color("#E6EDF3")
+	colMuted     = lipgloss.Color("#8B949E")
+	colSubtle    = lipgloss.Color("#484F58")
+	colBorder    = lipgloss.Color("#30363D")
+	colBorderAct = lipgloss.Color("#7AA2F7")
+	colGreen     = lipgloss.Color("#73DACA")
+	colAmber     = lipgloss.Color("#E0AF68")
+	colRose      = lipgloss.Color("#F7768E")
+	colLavender  = lipgloss.Color("#BB9AF7")
+	colSelectBg  = lipgloss.Color("#1F2937")
 
 	tuiBrandStyle      = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#0D1117")).Background(colAccent).Padding(0, 1)
 	tuiRepoStyle       = lipgloss.NewStyle().Bold(true).Foreground(colText)
@@ -271,7 +277,6 @@ var (
 	tuiBarActiveStyle  = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colBorderAct).Padding(0, 1)
 	tuiSelectStyle     = lipgloss.NewStyle().Bold(true).Foreground(colText).Background(colSelectBg)
 	tuiTitleStyle      = lipgloss.NewStyle().Bold(true).Foreground(colText)
-	tuiLabelStyle      = lipgloss.NewStyle().Foreground(colMuted)
 	tuiDimStyle        = lipgloss.NewStyle().Foreground(colMuted)
 	tuiSubtleStyle     = lipgloss.NewStyle().Foreground(colSubtle)
 	tuiAddStyle        = lipgloss.NewStyle().Foreground(colGreen)
@@ -339,7 +344,6 @@ func applyTUITheme(name string) string {
 	tuiBarActiveStyle = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colBorderAct).Padding(0, 1)
 	tuiSelectStyle = lipgloss.NewStyle().Bold(true).Foreground(colText).Background(colSelectBg)
 	tuiTitleStyle = lipgloss.NewStyle().Bold(true).Foreground(colText)
-	tuiLabelStyle = lipgloss.NewStyle().Foreground(colMuted)
 	tuiDimStyle = lipgloss.NewStyle().Foreground(colMuted)
 	tuiSubtleStyle = lipgloss.NewStyle().Foreground(colSubtle)
 	tuiAddStyle = lipgloss.NewStyle().Foreground(colGreen)
@@ -394,8 +398,8 @@ func loadTUISyncInfo(root string, e *engine.Engine) tuiSyncInfo {
 	info.mode = cfg.Mode
 	info.device = cfg.Device
 	info.autoSync = cfg.AutoSync && !info.paused
-	info.expiresAt = cfg.ConnectionExpiresAt
-	info.expired = cfg.ConnectionExpiresAt > 0 && cfg.ConnectionExpiresAt <= time.Now().UnixMilli()
+	info.expiresAt = savedConnectionExpiry(cfg)
+	info.expired = info.expiresAt > 0 && info.expiresAt <= time.Now().UnixMilli()
 
 	if root == "" || e == nil {
 		return info
@@ -414,7 +418,7 @@ func loadTUISyncInfo(root string, e *engine.Engine) tuiSyncInfo {
 	if state.Target != expected {
 		state.Cursors = nil
 	}
-	for _, table := range []string{"sessions", "turns", "keyframes", "ops", "commits", "messages", "sync_updates", "context_snapshots"} {
+	for _, table := range []string{"sessions", "turns", "keyframes", "ops", "commits", "messages", "comments", "trails", "sync_updates", "context_snapshots"} {
 		if table == "context_snapshots" && cfg.Mode != "personal" {
 			continue
 		}
@@ -584,57 +588,83 @@ func tuiLoadDiff(root string, seq int64) tea.Cmd {
 	}
 }
 
-func tuiLoadRewindPreview(root string, seq int64, codeOnly bool) tea.Cmd {
+func tuiLoadRewindPreview(root string, seq int64, codeOnly, undo bool, request uint64) tea.Cmd {
 	return func() tea.Msg {
+		msg := tuiRewindPreviewMsg{request: request, seq: seq, codeOnly: codeOnly, undo: undo}
 		e, err := engine.Open(root)
 		if err != nil {
-			return tuiRewindPreviewMsg{seq: seq, codeOnly: codeOnly, text: fmt.Sprintf("error: %v", err)}
+			msg.text = fmt.Sprintf("Cannot preview rewind: %v", err)
+			return msg
 		}
 		defer e.Close()
-		target, err := e.ManifestAt(seq)
-		if err != nil {
-			return tuiRewindPreviewMsg{seq: seq, codeOnly: codeOnly, text: fmt.Sprintf("cannot read keyframe #%d: %v", seq, err)}
-		}
-		var latestSeq int64
-		latest := manifest.Manifest{}
-		if err := e.DB.QueryRow("SELECT seq FROM keyframes ORDER BY seq DESC LIMIT 1").Scan(&latestSeq); err == nil {
-			latest, _ = e.ManifestAt(latestSeq)
-		}
-		plan := restore.Plan(latest, target)
-		var b strings.Builder
-		modeNote := "Full rewind (creates safety keyframe first)"
-		if codeOnly {
-			modeNote = "Code-only rewind (--code-only · conversation context preserved)"
-		}
-		fmt.Fprintf(&b, "Rewind Dry-Run Preview  ->  Step #%d (from #%d)\n%s\n\n", seq, latestSeq, modeNote)
-		if len(plan) == 0 {
-			b.WriteString("Working tree already matches target keyframe (0 files changed).\n")
+		approval := &engine.RewindApproval{}
+		var files []string
+		var operation engine.RewindUndo
+		if undo {
+			operation, _, files, err = e.UndoRewindApproved(seq, true, approval)
+			msg.seq = operation.Step
 		} else {
-			fmt.Fprintf(&b, "Files affected (%d):\n", len(plan))
-			for _, f := range plan {
-				_, inLatest := latest[f]
-				_, inTarget := target[f]
-				marker := "~"
-				switch {
-				case !inLatest && inTarget:
-					marker = "+"
-				case inLatest && !inTarget:
-					marker = "-"
-				}
-				fmt.Fprintf(&b, "  %s %s\n", marker, f)
+			_, files, err = e.RewindApproved(seq, "", true, approval)
+		}
+		if err != nil {
+			msg.text = fmt.Sprintf("Cannot preview rewind: %v", err)
+			return msg
+		}
+		var b strings.Builder
+		if undo {
+			if operation.Pending {
+				fmt.Fprintf(&b, "Undo interrupted rewind at safety step #%d\n", msg.seq)
+			} else {
+				fmt.Fprintf(&b, "Undo rewind at safety step #%d\n", msg.seq)
+			}
+		} else {
+			fmt.Fprintf(&b, "Rewind Dry-Run Preview to Step #%d\n", msg.seq)
+		}
+		if codeOnly {
+			b.WriteString("Code-only rewind (--code-only · conversation context preserved)\n")
+		}
+		if len(files) == 0 {
+			b.WriteString("No working-tree files need to change.\n")
+		} else {
+			msg.plan = approval.ID
+			fmt.Fprintf(&b, "\nFiles affected (%d)\n", len(files))
+			for _, file := range files {
+				fmt.Fprintf(&b, "  %q\n", file)
 			}
 		}
-		return tuiRewindPreviewMsg{seq: seq, codeOnly: codeOnly, text: b.String()}
+		msg.text = b.String()
+		return msg
 	}
 }
 
-func tuiExecCommand(root, cmdLine string, reload bool) tea.Cmd {
-	return tuiExecBinary(root, "", cmdLine, reload)
+func (m tuiModel) startRewindPreview(seq int64, codeOnly, undo bool) (tea.Model, tea.Cmd) {
+	m.view = tuiModeRewind
+	m.rewindRequest++
+	m.rewindPreview = "Preparing rewind preview…"
+	m.rewindPlan = ""
+	m.scrollRight = 0
+	return m, tuiLoadRewindPreview(m.root, seq, codeOnly, undo, m.rewindRequest)
+}
+
+func (m tuiModel) applyRewindPreview(codeOnly bool) (tea.Model, tea.Cmd) {
+	args := fmt.Sprintf("rewind %d --expect-plan=%s", m.rewindSeq, m.rewindPlan)
+	label := fmt.Sprintf("Rewinding to #%d...", m.rewindSeq)
+	if m.rewindUndo {
+		args += " --undo"
+		label = fmt.Sprintf("Undoing rewind at safety step #%d...", m.rewindSeq)
+	} else if codeOnly {
+		args += " --code-only"
+	}
+	m.rewindPlan = ""
+	return m.startCmd(label, "", args, true)
 }
 
 func tuiExecBinary(root, binaryName, cmdLine string, reload bool) tea.Cmd {
+	return tuiExecBinaryArgs(root, binaryName, strings.Fields(strings.TrimSpace(cmdLine)), reload)
+}
+
+func tuiExecBinaryArgs(root, binaryName string, fields []string, reload bool) tea.Cmd {
 	return func() tea.Msg {
-		fields := strings.Fields(strings.TrimSpace(cmdLine))
 		if len(fields) == 0 {
 			return tuiCmdOutputMsg{title: "trace", output: "(empty command)"}
 		}
@@ -829,11 +859,12 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.syncInfo = msg.syncInfo
 		m.statsInfo = msg.statsInfo
 		m.uninitialized = false
-		if m.cursor >= len(m.steps) {
+		visible := m.filteredSteps()
+		if m.cursor >= len(visible) {
 			m.cursor = 0
 		}
-		if len(m.steps) > 0 {
-			return m, tuiLoadStepDetail(m.root, m.steps[m.cursor].seq)
+		if len(visible) > 0 {
+			return m, tuiLoadStepDetail(m.root, visible[m.cursor].seq)
 		}
 		return m, nil
 	case tuiStepDetailMsg:
@@ -862,8 +893,13 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.scrollRight = 0
 		return m, nil
 	case tuiRewindPreviewMsg:
+		if m.view != tuiModeRewind || msg.request != m.rewindRequest {
+			return m, nil
+		}
 		m.rewindSeq = msg.seq
 		m.rewindCode = msg.codeOnly
+		m.rewindUndo = msg.undo
+		m.rewindPlan = msg.plan
 		m.rewindPreview = msg.text
 		m.view = tuiModeRewind
 		m.scrollRight = 0
@@ -1226,25 +1262,21 @@ func (m tuiModel) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			case tuiTabTimeline:
 				return m.startCmd("Exporting PR Markdown...", "", "export --format pr-markdown", false)
 			case tuiTabBrain:
-				return m.startCmd("Exporting Brain Markdown...", "trace-brain", "export --format md", false)
+				return m.startCmdArgs("Exporting Brain Markdown...", "trace-brain", []string{"--db", companions.DBPath(m.root, "brain"), "export", "--format", "md"}, false)
 			case tuiTabGraph:
-				return m.startCmd("Building Graph HTML report...", "trace-graph", "report --format html", false)
+				return m.startCmdArgs("Building Graph HTML report...", "trace-graph", []string{"--db", companions.DBPath(m.root, "graph"), "--repo", m.root, "report", "--format", "html"}, false)
 			}
 		}
 	case "c":
-		if m.view == tuiModeRewind && m.rewindSeq > 0 {
-			return m.startCmd(fmt.Sprintf("Code-only rewind to #%d...", m.rewindSeq), "", fmt.Sprintf("rewind %d --code-only", m.rewindSeq), true)
+		if m.view == tuiModeRewind && m.rewindPlan != "" && !m.rewindUndo {
+			return m.applyRewindPreview(true)
 		}
 		if m.view == tuiModeNormal && m.tab == tuiTabBrain {
-			return m.startCmd("Checking stale Brain facts...", "trace-brain", "facts check-stale", false)
+			return m.startCmdArgs("Checking stale Brain facts...", "trace-brain", []string{"--db", companions.DBPath(m.root, "brain"), "facts", "check-stale", "--graph-db", companions.DBPath(m.root, "graph")}, false)
 		}
 	case "y":
-		if m.view == tuiModeRewind && m.rewindSeq > 0 {
-			cmd := fmt.Sprintf("rewind %d", m.rewindSeq)
-			if m.rewindCode {
-				cmd += " --code-only"
-			}
-			return m.startCmd(fmt.Sprintf("Rewinding to #%d...", m.rewindSeq), "", cmd, true)
+		if m.view == tuiModeRewind && m.rewindPlan != "" {
+			return m.applyRewindPreview(m.rewindCode)
 		}
 	case "Y":
 		return m.copyActiveContent()
@@ -1306,6 +1338,9 @@ func (m tuiModel) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "d", "enter":
 		visible := m.filteredSteps()
 		if m.tab == tuiTabTimeline && (m.view == tuiModeNormal || m.view == 1) && len(visible) > 0 {
+			if m.cursor >= len(visible) {
+				m.cursor = 0
+			}
 			seq := visible[m.cursor].seq
 			if m.diffText != "" && m.detailSeq == seq && msg.String() == "enter" {
 				m.view = tuiModeFullDiff
@@ -1322,7 +1357,10 @@ func (m tuiModel) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "r":
 		visible := m.filteredSteps()
 		if m.tab == tuiTabTimeline && m.view == tuiModeNormal && len(visible) > 0 {
-			return m, tuiLoadRewindPreview(m.root, visible[m.cursor].seq, false)
+			if m.cursor >= len(visible) {
+				m.cursor = 0
+			}
+			return m.startRewindPreview(visible[m.cursor].seq, false, false)
 		}
 	case "esc", "backspace":
 		if m.view != tuiModeNormal {
@@ -1360,6 +1398,12 @@ func (m tuiModel) startCmd(label, binary, args string, reload bool) (tea.Model, 
 	m.busy = true
 	m.busyLabel = label
 	return m, tuiExecBinary(m.root, binary, args, reload)
+}
+
+func (m tuiModel) startCmdArgs(label, binary string, args []string, reload bool) (tea.Model, tea.Cmd) {
+	m.busy = true
+	m.busyLabel = label
+	return m, tuiExecBinaryArgs(m.root, binary, args, reload)
 }
 
 func (m tuiModel) executeSlashCommand(raw string) (tea.Model, tea.Cmd) {
@@ -1431,6 +1475,9 @@ func (m tuiModel) executeSlashCommand(raw string) (tea.Model, tea.Cmd) {
 				m.toast = "No step selected"
 				return m, nil
 			}
+			if m.cursor >= len(visible) {
+				m.cursor = 0
+			}
 			target = strconv.FormatInt(visible[m.cursor].seq, 10)
 		}
 		return m.startCmd("Inspecting step #"+target+"...", "", "show "+target, false)
@@ -1442,6 +1489,9 @@ func (m tuiModel) executeSlashCommand(raw string) (tea.Model, tea.Cmd) {
 				m.toast = "No step available to fork"
 				return m, nil
 			}
+			if m.cursor >= len(visible) {
+				m.cursor = 0
+			}
 			target = strconv.FormatInt(visible[m.cursor].seq, 10)
 		}
 		return m.startCmd("Forking step #"+target+"...", "", "fork "+target+" --no-launch", false)
@@ -1451,9 +1501,9 @@ func (m tuiModel) executeSlashCommand(raw string) (tea.Model, tea.Cmd) {
 			m.toastIsErr = true
 			return m, nil
 		}
-		return m.startCmd("Saving Brain memory...", "trace-brain", "remember "+rest, true)
+		return m.startCmdArgs("Saving Brain memory...", "trace-brain", []string{"--db", companions.DBPath(m.root, "brain"), "remember", rest}, true)
 	case "brain-facts":
-		return m.startCmd("Loading Brain facts...", "trace-brain", "facts list", false)
+		return m.startCmdArgs("Loading Brain facts...", "trace-brain", []string{"--db", companions.DBPath(m.root, "brain"), "facts", "list"}, false)
 	case "brain":
 		if rest != "" {
 			m.brainQuery = rest
@@ -1509,7 +1559,7 @@ func (m tuiModel) executeSlashCommand(raw string) (tea.Model, tea.Cmd) {
 			m.toastIsErr = true
 			return m, nil
 		}
-		return m.startCmd("Pulling history...", "", "sync pull --into "+rest, false)
+		return m.startCmdArgs("Pulling history...", "", []string{"sync", "pull", "--into", rest}, false)
 	case "sync-preview":
 		return m.startCmd("Previewing upload...", "", "sync --dry-run", false)
 	case "auto-sync":
@@ -1533,38 +1583,45 @@ func (m tuiModel) executeSlashCommand(raw string) (tea.Model, tea.Cmd) {
 			m.toast = "No step selected"
 			return m, nil
 		}
+		if m.cursor >= len(visible) {
+			m.cursor = 0
+		}
 		return m, tuiLoadDiff(m.root, visible[m.cursor].seq)
-	case "rewind", "rewind-code":
+	case "rewind", "rewind-code", "rewind-undo":
+		undo := name == "rewind-undo"
 		codeOnly := name == "rewind-code" || strings.Contains(rest, "--code-only")
 		clean := strings.TrimSpace(strings.ReplaceAll(rest, "--code-only", ""))
 		var seq int64
 		if clean != "" {
 			n, err := strconv.ParseInt(clean, 10, 64)
-			if err != nil {
+			if err != nil || n < 0 || (undo && n == 0) {
 				m.toast = "Invalid step number: " + clean
 				m.toastIsErr = true
 				return m, nil
 			}
 			seq = n
-		} else {
+		} else if !undo {
 			visible := m.filteredSteps()
 			if len(visible) == 0 {
 				m.toast = "No step available to rewind"
 				return m, nil
 			}
+			if m.cursor >= len(visible) {
+				m.cursor = 0
+			}
 			seq = visible[m.cursor].seq
 		}
-		return m, tuiLoadRewindPreview(m.root, seq, codeOnly)
+		return m.startRewindPreview(seq, codeOnly && !undo, undo)
 	case "export-pr":
 		return m.startCmd("Exporting PR Markdown...", "", "export --format pr-markdown", false)
 	case "copy":
 		return m.copyActiveContent()
 	case "brain-stale":
-		return m.startCmd("Checking stale Brain facts...", "trace-brain", "facts check-stale", false)
+		return m.startCmdArgs("Checking stale Brain facts...", "trace-brain", []string{"--db", companions.DBPath(m.root, "brain"), "facts", "check-stale", "--graph-db", companions.DBPath(m.root, "graph")}, false)
 	case "brain-export":
-		return m.startCmd("Exporting Brain Markdown...", "trace-brain", "export --format md", false)
+		return m.startCmdArgs("Exporting Brain Markdown...", "trace-brain", []string{"--db", companions.DBPath(m.root, "brain"), "export", "--format", "md"}, false)
 	case "graph-report":
-		return m.startCmd("Building Graph HTML report...", "trace-graph", "report --format html", false)
+		return m.startCmdArgs("Building Graph HTML report...", "trace-graph", []string{"--db", companions.DBPath(m.root, "graph"), "--repo", m.root, "report", "--format", "html"}, false)
 	case "refresh":
 		return m.startCmd("Refreshing Brain & Graph...", "", "companions refresh", true)
 	case "doctor":
@@ -1810,7 +1867,16 @@ func (m tuiModel) View() string {
 				sliceLines(m.whyText, m.scrollRight, bodyH-4),
 		)
 	case tuiModeRewind:
-		actions := "\n" + tuiKeyStyle.Render("[y]") + " apply rewind   " + tuiKeyStyle.Render("[c]") + " code-only rewind (--code-only)   " + tuiKeyStyle.Render("[esc]") + " cancel"
+		actions := tuiKeyStyle.Render("[esc]") + " cancel"
+		if m.rewindPlan != "" {
+			apply := tuiKeyStyle.Render("[y]") + " apply rewind   "
+			if m.rewindUndo {
+				apply = tuiKeyStyle.Render("[y]") + " undo rewind   "
+			} else {
+				apply += tuiKeyStyle.Render("[c]") + " code-only rewind (--code-only)   "
+			}
+			actions = apply + actions
+		}
 		body = tuiPanelFocusStyle.Width(w - 2).Height(bodyH).Render(
 			sliceLines(m.rewindPreview, m.scrollRight, bodyH-4) + "\n" + actions,
 		)
@@ -2334,7 +2400,7 @@ func (m tuiModel) renderFooter() string {
 	case tuiModeFilter:
 		return tuiFooterStyle.Render(" enter apply filter   esc cancel")
 	case tuiModeRewind:
-		return tuiFooterStyle.Render(" y full rewind   c code-only rewind   ↑/↓ scroll   esc cancel")
+		return tuiFooterStyle.Render(" ↑/↓ scroll   esc cancel")
 	case tuiModeWhyInput:
 		return tuiFooterStyle.Render(" enter lookup   esc cancel")
 	case tuiModeHelp:

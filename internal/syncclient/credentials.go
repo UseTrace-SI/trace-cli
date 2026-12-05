@@ -1,6 +1,7 @@
 package syncclient
 
 import (
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/userstate"
 )
@@ -19,6 +21,17 @@ const service = "usetrace-sync"
 // LoadConfigCredentials migrates only a legacy entry whose identity matches the
 // checkout. Never infer ownership from a project label shared by two accounts.
 func LoadConfigCredentials(cfg Config) (Credentials, error) {
+	if cfg.Mode == "personal" && !cfg.Device {
+		// Reading a pre-migration project can write its old credential to
+		// the current key. Serialize that write with renewal and logout.
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		unlock, err := lockPersonalConnection(ctx, cfg)
+		if err != nil {
+			return Credentials{}, err
+		}
+		defer unlock()
+	}
 	return loadConfigCredentials(cfg, LoadCredentials, SaveCredentials)
 }
 
@@ -60,14 +73,15 @@ func loadConfigCredentials(cfg Config, read func(string) (Credentials, error), s
 }
 
 type Credentials struct {
-	Scope            string `json:"scope,omitempty"`
-	ConnectionID     string `json:"connection_id,omitempty"`
-	AccessToken      string `json:"access_token"`
-	RefreshToken     string `json:"refresh_token,omitempty"`
-	ExpiresAt        int64  `json:"expires_at,omitempty"`
-	RefreshExpiresAt int64  `json:"refresh_expires_at,omitempty"`
-	ProSyncKey       string `json:"pro_sync_key,omitempty"`
-	ProSyncSalt      string `json:"pro_sync_salt,omitempty"` // base64 .trace/sync-salt the key was derived with
+	Scope              string `json:"scope,omitempty"`
+	ConnectionID       string `json:"connection_id,omitempty"`
+	AccessToken        string `json:"access_token"`
+	PendingAccessToken string `json:"pending_access_token,omitempty"`
+	RefreshToken       string `json:"refresh_token,omitempty"`
+	ExpiresAt          int64  `json:"expires_at,omitempty"`
+	RefreshExpiresAt   int64  `json:"refresh_expires_at,omitempty"`
+	ProSyncKey         string `json:"pro_sync_key,omitempty"`
+	ProSyncSalt        string `json:"pro_sync_salt,omitempty"` // base64 .trace/sync-salt the key was derived with
 }
 
 func (c Credentials) encode() (string, error) {
@@ -154,10 +168,23 @@ func writeFallbackCredentialsMap(entries map[string]Credentials) error {
 		tmp.Close()
 		return err
 	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
 	if err := tmp.Close(); err != nil {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
+}
+
+func deleteOSCredentials(remote string) {
+	switch runtime.GOOS {
+	case "darwin":
+		_ = exec.Command("security", "delete-generic-password", "-a", remote, "-s", service).Run()
+	case "linux":
+		_ = exec.Command("secret-tool", "clear", service, remote).Run()
+	}
 }
 
 func SaveCredentials(remote string, credentials Credentials) error {
@@ -172,8 +199,18 @@ func SaveCredentials(remote string, credentials Credentials) error {
 			}
 		}
 	}
+	// Remove any older OS keychain entry so a stale token cannot shadow the
+	// newer fallback credential once the keychain becomes accessible again.
+	deleteOSCredentials(remote)
 	// Headless Linux (SSH/WSL/Docker without D-Bus secret-tool) or Windows:
 	// fall back safely to a private mode-0600 file in $TRACE_HOME.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	unlock, err := credentialLock(ctx, "credentials-file.lock")
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	entries, err := readFallbackCredentialsMap()
 	if err != nil {
 		return fmt.Errorf("reading fallback credentials: %w", err)
@@ -189,15 +226,17 @@ func DeleteCredentials(remote string) error {
 	if remote == "" {
 		return nil
 	}
-	switch runtime.GOOS {
-	case "darwin":
-		_ = exec.Command("security", "delete-generic-password", "-a", remote, "-s", service).Run()
-	case "linux":
-		_ = exec.Command("secret-tool", "clear", service, remote).Run()
+	deleteOSCredentials(remote)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	unlock, err := credentialLock(ctx, "credentials-file.lock")
+	if err != nil {
+		return err
 	}
+	defer unlock()
 	entries, err := readFallbackCredentialsMap()
 	if err != nil {
-		return nil
+		return fmt.Errorf("reading fallback credentials: %w", err)
 	}
 	if _, ok := entries[remote]; ok {
 		delete(entries, remote)

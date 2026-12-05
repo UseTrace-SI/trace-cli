@@ -29,6 +29,7 @@ func (e agentExit) Error() string { return fmt.Sprintf("agent exited with status
 type boundedOutput struct {
 	data      bytes.Buffer
 	truncated bool
+	limit     int
 }
 
 type synchronizedWriter struct {
@@ -52,7 +53,10 @@ func (w synchronizedWriter) Write(p []byte) (int, error) {
 }
 
 func (w *boundedOutput) Write(p []byte) (int, error) {
-	const limit = 64 << 10
+	limit := w.limit
+	if limit == 0 {
+		limit = 64 << 10
+	}
 	remaining := limit - w.data.Len()
 	if remaining < len(p) {
 		w.truncated = true

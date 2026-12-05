@@ -53,7 +53,11 @@ func connectCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		if _, err := fmt.Fprintf(c.ErrOrStderr(), "Approve this repository in your Trace dashboard:\n%s\n", flow.VerificationURI); err != nil {
+		if flow.UserCode != "" {
+			if _, err := fmt.Fprintf(c.ErrOrStderr(), "Approve this repository in your Trace dashboard:\n%s\nConfirmation code: %s\n", flow.VerificationURI, flow.UserCode); err != nil {
+				return err
+			}
+		} else if _, err := fmt.Fprintf(c.ErrOrStderr(), "Approve this repository in your Trace dashboard:\n%s\n", flow.VerificationURI); err != nil {
 			return err
 		}
 		if !noBrowser {

@@ -18,7 +18,11 @@ repository authorization. The server encrypts content for authenticated browsing
 this is separate from opaque Pro client encryption.
 
 Each connection is project-scoped, expires after 90 days, and is revocable from
-the dashboard. Tokens stay in the OS credential store. Existing and new history
+the dashboard. Tokens stay in the OS credential store or Trace's private
+credential file when the store is unavailable. New CLI and Platform versions
+renew active personal connections as expiry approaches. The CLI saves the
+replacement before requesting rotation, so a later run can finish renewal
+after an interrupted response or local save. Existing and new history
 upload automatically after approval; `trace sync disable-auto` stops background
 uploads. A fresh connection identity resets the upload cursor when reconnecting,
 including when switching accounts. Recovery uses the same `trace sync pull` path.

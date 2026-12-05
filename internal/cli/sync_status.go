@@ -56,7 +56,7 @@ func syncStatusCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}
 		defer e.Close()
 		var pending int64
-		for _, table := range []string{"sessions", "turns", "keyframes", "ops", "commits", "messages", "sync_updates", "context_snapshots"} {
+		for _, table := range []string{"sessions", "turns", "keyframes", "ops", "commits", "messages", "comments", "trails", "sync_updates", "context_snapshots"} {
 			if table == "context_snapshots" && cfg.Mode != "personal" {
 				continue
 			}
@@ -89,7 +89,8 @@ func syncStatusCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			_, lookupErr := exec.LookPath("secret-tool")
 			storeReady = lookupErr == nil && os.Getenv("DBUS_SESSION_BUS_ADDRESS") != ""
 		}
-		expired := cfg.ConnectionExpiresAt > 0 && cfg.ConnectionExpiresAt <= time.Now().UnixMilli()
+		expiresAt := savedConnectionExpiry(cfg)
+		expired := expiresAt > 0 && expiresAt <= time.Now().UnixMilli()
 		paused := userstate.Disabled()
 		automatic := cfg.AutoSync && !paused
 		if *jsonOutput {
@@ -104,7 +105,7 @@ func syncStatusCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			}
 		}
 		if !storeReady {
-			fmt.Fprintln(c.OutOrStdout(), "Linux sync needs secret-tool and an unlocked Secret Service in this user's D-Bus session.")
+			fmt.Fprintln(c.OutOrStdout(), "Linux Secret Service (secret-tool) is unavailable; sync credentials use ~/.trace/credentials.json (mode 0600).")
 		}
 		if h.Action != "" {
 			fmt.Fprintln(c.OutOrStdout(), h.Action)

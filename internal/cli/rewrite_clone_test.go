@@ -42,6 +42,13 @@ func TestWhySurvivesRewritesAcrossClones(t *testing.T) {
 		{"app.go", "\treturn 1", "baseline", "", "exact", nil},
 	}
 	a.check(checks)
+	const moved = "app moved café.go"
+	a.git("mv", "app.go", moved)
+	a.git("commit", "-qm", "move the rewritten file")
+	for i := range checks {
+		checks[i].path = moved
+	}
+	a.check(checks)
 	bundle := filepath.Join(t.TempDir(), "history.tar.gz")
 	if err := writeBundle(a.root, bundle); err != nil {
 		t.Fatal(err)

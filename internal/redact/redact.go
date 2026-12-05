@@ -102,6 +102,16 @@ var candidate = regexp.MustCompile(`[A-Za-z0-9_+/=-]{12,}`)
 var keyContext = regexp.MustCompile(`(?i)(key|secret|token|password|passwd|api)`)
 
 func (r Redactor) Text(s string) string {
+	return r.text(s, false)
+}
+
+// LineText redacts a complete source blob while preserving LF positions so
+// callers can display the original Git line numbers.
+func (r Redactor) LineText(s string) string {
+	return r.text(s, true)
+}
+
+func (r Redactor) text(s string, preserveLines bool) string {
 	if s == "" {
 		return s
 	}
@@ -116,7 +126,7 @@ func (r Redactor) Text(s string) string {
 		if !possible {
 			continue
 		}
-		s = replaceMatches(p.rx, s, p.kind)
+		s = replaceMatches(p.rx, s, p.kind, preserveLines)
 	}
 	context := hasKeyContext(s)
 	if context {
@@ -146,10 +156,17 @@ func (r Redactor) Text(s string) string {
 
 // replaceMatches replaces each match of rx with a marker, or only its
 // submatch s when the pattern has one.
-func replaceMatches(rx *regexp.Regexp, s, kind string) string {
+func replaceMatches(rx *regexp.Regexp, s, kind string, preserveLines bool) string {
+	replacement := func(value string) string {
+		masked := marker(kind, value)
+		if preserveLines {
+			masked += strings.Repeat("\n", strings.Count(value, "\n"))
+		}
+		return masked
+	}
 	group := rx.SubexpIndex("s")
 	if group < 0 {
-		return rx.ReplaceAllStringFunc(s, func(v string) string { return marker(kind, v) })
+		return rx.ReplaceAllStringFunc(s, replacement)
 	}
 	matches := rx.FindAllStringSubmatchIndex(s, -1)
 	if len(matches) == 0 {
@@ -160,7 +177,7 @@ func replaceMatches(rx *regexp.Regexp, s, kind string) string {
 	for _, m := range matches {
 		start, end := m[2*group], m[2*group+1]
 		out.WriteString(s[last:start])
-		out.WriteString(marker(kind, s[start:end]))
+		out.WriteString(replacement(s[start:end]))
 		last = end
 	}
 	out.WriteString(s[last:])

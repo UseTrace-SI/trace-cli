@@ -37,6 +37,7 @@ type Origin struct {
 	// differs from Commit; Rewrites lead from OriginCommit to Commit.
 	OriginCommit string
 	Rewrites     []Rewrite
+	Imported     *ImportedOrigin
 }
 
 // Rewrite is one recorded Git rewrite that carried a line to a new commit.
@@ -134,7 +135,7 @@ func (w *walker) origins(v verdict, all bool) ([]Origin, error) {
 
 func (w *walker) origin(v verdict) (Origin, error) {
 	o := Origin{Time: v.at, Symbol: v.symbol, Message: v.message, Confidence: v.confidence, TurnID: v.turnID,
-		Commit: v.commit, Rewrites: v.rewrites}
+		Commit: v.commit, Rewrites: v.rewrites, Imported: v.imported}
 	if v.origin != v.commit {
 		o.OriginCommit = v.origin
 	}

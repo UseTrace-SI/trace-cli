@@ -160,11 +160,12 @@ Run `trace --help` or `trace <command> --help` for the installed version's full 
 | `trace log` | List keyframes |
 | `trace show STEP` | Show a turn and file diff |
 | `trace rewind STEP [--files GLOB] [--dry-run]` | Restore a snapshot with an undo step |
-| `trace why FILE:LINE [--all] [--messages]` | Find the change responsible for a line, across Git rewrites, and optionally show its conversation |
-| `trace blame FILE` | Show the origin, commit, confidence and rewrites of every line |
+| `trace rewind --undo [SAFETY_STEP] [--dry-run]` | Undo the last or selected rewind while preserving unrelated edits |
+| `trace why FILE:LINE [--rev COMMIT] [--all] [--messages] [--with-imported]` | Find the change responsible for a line and optionally show its conversation or imported evidence |
+| `trace blame FILE [--with-imported]` | Show the origin, commit, confidence and rewrites of every line |
 | `trace fork STEP [--agent NAME] [--name SUFFIX] [--no-launch]` | Create a worktree at a step |
 | `trace resume STEP\|SESSION [--agent NAME] [--fork [--name SUFFIX]] [--no-rewind] [--no-launch] [--step\|--session] [--max-context-bytes N]` | Continue a recorded session in the same or another agent; see [Cross-agent resume](#cross-agent-resume) |
-| `trace review [--agent NAME\|--agents A,B] [--judge NAME] [--with-provenance] [--format text\|markdown\|sarif] [--staged] [--no-launch] [--timeout D]` | Review unstaged (or staged) changes with independent headless agents, optionally consolidated by a judge; see [independent review](#independent-review) |
+| `trace review [--agent NAME\|--agents A,B] [--judge NAME] [--with-provenance] [--with-impact] [--decision-query TEXT] [--format text\|markdown\|sarif] [--staged\|--rev RANGE] [--no-launch] [--timeout D]` | Review unstaged, staged, or committed changes with independent headless agents and an optional judge |
 | `trace status` | Show daemon, session, and storage status |
 | `trace activity [--days N]` | Summarize local turns, sessions, changed files, and agent activity |
 | `trace search [TERMS...] [--scope all\|turns\|messages] [--edited-path GLOB] [--limit N]` | Search completed turns by text and edited path |
@@ -184,6 +185,11 @@ Run `trace --help` or `trace <command> --help` for the installed version's full 
 | `trace config get\|set commit-trailer [on\|off]` | Opt in to (or out of) `Trace-Turn:` commit trailers; off by default |
 | `trace export --format agent-trace [--rev COMMIT\|A..B] [--out FILE]` | Export line attribution as [Agent Trace](https://agent-trace.dev) JSONL (stdout without `--out`) |
 | `trace export --format markdown --out DIR [--session ID]` | Write one redacted Markdown file per session: prompts, last response per turn, files touched |
+| `trace export --format pr-markdown --rev RANGE [--out FILE]` | Export PR line attribution and checkpoint steps as Markdown |
+| `trace export --format pr-markdown --github-pr FILE [--out FILE]` | Export attribution with the GitHub PR identity and exact revisions |
+| `trace export --format pr-markdown --github-pr-url URL [--out FILE]` | Read current PR metadata with GitHub CLI and export attribution for its exact local revisions |
+| `trace sessions [--limit N] --json` | List recent agent sessions and token totals |
+| `trace turns --session ID [--limit N] --json` | List recent turns in a session with their checkpoint steps |
 | `trace import --from git-ai` | Read git-ai authorship notes (`refs/notes/ai`) read-only as attribution hints for Agent Trace export |
 | `trace export --format bundle --out FILE [--include-excluded-history]` / `trace handoff [--out FILE] [--include-excluded-history]` | Write a portable history bundle. Earlier snapshots of since-excluded credential files are left out and listed unless the flag keeps them |
 | `trace login --remote OWNER/REPO --mode pro\|team --endpoint HTTPS_URL [--auto-sync] [--device-auth]` | Sign in with GitHub in a browser; opt into background upload |
@@ -202,6 +208,11 @@ Agent names for `init` and `agent add` include `claude-code`, `codex`, `cursor`,
 
 After `trace why path/to/file.go:12` or `trace search`, run `trace messages --step N` with the reported step to read that turn's recorded conversation.
 `trace why path/to/file.go:12 --messages` shows the first 20 messages from the responsible turn directly; use `trace messages --step N` to read the rest.
+Use `trace why --rev COMMIT path/to/file.go:12` for the line at a local Git
+commit. The file path is relative to the repository. Current and committed
+path exclusions apply. The JSON includes the resolved `revision`, while
+`commit` still describes the line's attributed Git commit. Use `--all` for
+working-tree lookups.
 Use `trace messages --step N --limit 20 --offset 20` for the second page of a longer turn.
 
 `trace activity --days 7` counts completed turns and distinct edited files over that period and lists up to ten recent sessions. It reads local history only.
@@ -211,6 +222,12 @@ In `trace tui`, select a step and press Enter to read its details. Press `d` for
 `trace why` follows unchanged lines across inserts and deletes. If a very large edit leaves a line's origin ambiguous, it reports `origin uncertain after a large edit` instead of guessing at a step.
 
 Committed lines are followed through `git blame` and the rewrites Trace recorded, so amend, rebase (including interactive squash, fixup and reordering), cherry-pick and `git merge --squash` keep the original step. `--json` reports `commit` (the commit that now contains the line), `origin_commit` (where it was first committed, when different), `rewrite_chain` (each rewrite's `from`, `to` and `kind`, oldest first; kinds are `amend`, `rebase`, `squash`, `cherry-pick`, `merge-squash`, `patch-id` and `inferred`) and `confidence`: `exact`, `normalized` (matched only after ignoring formatting such as gofmt or prettier output), `inferred` (matched by content to a squashed commit that named no sources) or `uncertain`. `--all` also lists formatting-only edits passed on the way to the origin. `trace blame FILE` reports the same fields for every line, plus a count per origin; text output marks rewritten commits with `*`. Both refuse secret and excluded paths. Rewrite tracking needs the Git hooks that `trace init` installs; commits made without them are explained from recorded edits and identical patches only.
+
+For a whole-file move that Git recognizes, `why` and `blame` keep the original
+file and commit together when looking up the recorded turn. This includes
+Unicode names and literal quotation marks. A predecessor excluded in the
+current checkout or in the commit that owns the historical line leaves the
+origin uncertain.
 
 ## Agent Trace export
 
@@ -222,9 +239,24 @@ Each file groups its ranges into conversations. A line written by a recorded age
 
 `trace export --format markdown --out DIR` writes `DIR/<session-id>.md` (mode 0600) for every recorded session, or only the one named by `--session`. Each file lists the agent and times, then for each turn its step, prompt (up to 4000 characters), a response summary (the turn's last recorded assistant message, up to 1500 characters) and the files its recorded edits touched with their edit kinds. Prompts and responses are passed through the redactor again on export; secret paths and `.traceignore`d paths are left out. No file contents, reasoning or tool inputs are written. `--json` prints the written `files`. With no recorded sessions the directory is still created and nothing is written.
 
+## Pull request provenance
+
+```sh
+trace export --format pr-markdown --rev 'origin/main...HEAD' --out provenance.md
+trace export --format pr-markdown --rev 'origin/main...HEAD' --json
+trace show <step>
+trace resume <step> --step --fork --agent claude-code --no-launch
+```
+
+Use `A...B` for the pull request diff from the merge base to `B`. Use `A..B` to compare the two committed snapshots directly. The report groups adjacent added lines that share an origin and lists their agent, turn ID, checkpoint step when available, and attribution confidence. It uses the committed head even in a dirty checkout. Built-in secret paths and paths excluded by the current checkout's `.traceignore` are left out. The report carries attribution metadata only. It stays local until you share it. The diff is limited to 64 KiB and the report shows up to 200 ranges, with an omission count when more ranges exist.
+
+Without `--out` or with `--out -`, Markdown goes to stdout. With `--json`, the result includes the resolved base and head commit IDs, line ranges, and the Markdown or output path. Without `--rev`, `pr-markdown` continues to summarize a single recorded session selected by `--session` or the latest session.
+
+To inspect or restore the reported checkpoint in another checkout, recover or import the Trace history there first. See [history recovery](sync.md#recover-history).
+
 ## Importing other tools' attribution
 
-`trace import --from git-ai` reads the authorship logs that [git-ai](https://github.com/git-ai-project/git-ai) attaches as Git notes under `refs/notes/ai`, following the [Git AI Standard v3.0.0](https://github.com/git-ai-project/git-ai/blob/main/specs/git_ai_standard_v3.0.0.md) (`schema_version` `authorship/3.*`). It runs only read-only Git commands (`rev-parse`, `notes list`, `cat-file`): it never writes notes, refs or commits. Each attested range becomes a local hint in `.trace/trace.db` with its contributor (`ai` for session and legacy prompt keys, `human` for human keys), the agent's tool and model, and the git-ai session key; human names and emails are not kept, and secret paths are skipped. Notes that do not parse, use another schema version, or are attached to something other than a commit are listed as skipped. Importing again adds nothing. Hints are not synced or exported in bundles. `trace export --format agent-trace --rev ...` uses a hint for a line of the same commit and path only when Trace itself has no origin for it (lines recorded before Trace started, or unknown), emitting git-ai's model as `model_id`; `metadata["dev.usetrace"].imported_hint_lines` counts such lines. Hint line numbers are taken to refer to the annotated commit. Such a conversation has no `url`; its `related` entry (type `git-ai.session`, URL `urn:git-ai:session:<key>`) names the git-ai session, and `metadata["dev.usetrace"].imported_conversations` maps that URN to its tool and model. `model_id` is written as `provider/model` only when the provider is given or unambiguous (`claude-*` → `anthropic`, `gpt-*`, `chatgpt-*`, `codex-*` and `o1`–`o9` models → `openai`, `gemini-*` → `google`); otherwise it is omitted. Imported hints affect only `trace export --format agent-trace --rev`; `trace why`, `trace blame`, the working-tree export and MCP tools do not use them. A note stores at most 20000 ranges, and at most 2000 per path.
+`trace import --from git-ai` reads the authorship logs that [git-ai](https://github.com/git-ai-project/git-ai) attaches as Git notes under `refs/notes/ai`, following the [Git AI Standard v3.0.0](https://github.com/git-ai-project/git-ai/blob/main/specs/git_ai_standard_v3.0.0.md) (`schema_version` `authorship/3.*`). It runs only read-only Git commands (`for-each-ref`, `ls-tree`, `cat-file`): it never writes notes, refs or commits. Each attested range becomes a local hint in `.trace/trace.db` with its contributor (`ai` for session and legacy prompt keys, `human` for human keys), the agent's tool and model, and the git-ai session key; human names and emails are not kept, and secret paths are skipped. Unsupported or malformed notes and notes without a local commit target are listed as skipped. Importing again refreshes the hints from the current local notes ref. It updates corrected ranges and metadata and removes hints whose notes disappeared. If the ref was deleted, the refresh removes its remaining hints. The command reports new or updated, unchanged, and removed ranges. Hints are not synced or exported in bundles. `trace export --format agent-trace --rev ...` uses a hint for a line of the same commit and path only when Trace itself has no origin for it (lines recorded before Trace started, or unknown), emitting git-ai's model as `model_id`; `metadata["dev.usetrace"].imported_hint_lines` counts such lines. Hint line numbers are taken to refer to the annotated commit. Such a conversation has no `url`; its `related` entry (type `git-ai.session`, URL `urn:git-ai:session:<key>`) names the git-ai session, and `metadata["dev.usetrace"].imported_conversations` maps that URN to its tool and model. `model_id` is written as `provider/model` only when the provider is given or unambiguous (`claude-*` → `anthropic`, `gpt-*`, `chatgpt-*`, `codex-*` and `o1`–`o9` models → `openai`, `gemini-*` → `google`); otherwise it is omitted. Use `trace why --with-imported FILE:LINE` or `trace blame --with-imported FILE` to inspect a note at the committed location Git blame identifies, including across file renames. `trace why --with-imported --rev COMMIT FILE:LINE` checks the selected revision first. Trace shows this evidence in a separate `imported` JSON field with the original commit, path, and line. A recorded Trace edit takes precedence. Conflicting claims yield no imported evidence. The working-tree export and MCP tools use Trace attribution. A note stores at most 20000 ranges, and at most 2000 per path.
 
 `trace import --from entire` is refused: Entire's documentation names its checkpoint refs (`refs/entire/checkpoints/<shard>/<id>`, or the `entire/checkpoints/v1` branch) and its `Entire-Checkpoint` commit trailer, but not the files inside a checkpoint or the trailer's value format, so Trace does not guess at them. A Trace database file named `git-ai` or `entire` can still be imported as `./git-ai`.
 
@@ -239,9 +271,25 @@ trace log
 trace show 2
 trace rewind 2 --dry-run
 trace rewind 2
+trace rewind --undo --dry-run
+trace rewind --undo
 ```
 
-A real rewind saves a safety keyframe first and prints the command to undo it, also when the restore then fails (`--json` output includes `safety_step` and `error`). Rewind and `--dry-run` refuse to replace an ignored or `.traceignore`d file, a symlink or another path the safety keyframe cannot capture; move it aside or limit the restore with `--files`. `fork` and `resume` launch the selected agent unless `--no-launch` is set.
+A real rewind saves a safety keyframe and its local restore plan before it
+changes files. `trace rewind --undo` finds the latest rewind, even if its
+process was interrupted. Pass the printed safety step to select a particular
+rewind. Undo restores the paths affected by that rewind, preserves unrelated
+edits, and stops if a file has a value outside the recorded before and after
+states or the current Git ref differs. Undo creates a new safety step when it
+changes files. The Git branch, commit, and staged index stay in place.
+
+`trace rewind STEP` still restores the selected snapshot. This is also how to
+use safety steps recorded by older versions, which lack the local restore plan.
+Use `--dry-run` to preview either operation. A failed write reports its safety
+step in text and in `--json` output. Rewind refuses to replace a file the
+safety keyframe cannot capture, including ignored files and symlinks. Use
+`--files` to narrow the original rewind. `fork` and `resume` launch the selected
+agent unless `--no-launch` is set.
 
 ## Cross-agent resume
 
@@ -270,18 +318,93 @@ Text output names the step, the undo command or fork path, the command (with the
 
 ## Independent review
 
-`trace review` sends the redacted diff of unstaged changes (`--staged`: the index) to one or more headless reviewers, each in its own session and process group:
+`trace review` sends a redacted diff to one or more headless reviewers, each in its own session and process group. It reviews unstaged changes by default.
 
 ```sh
 trace review --agents claude-code,codex                          # independent reviews, printed as written
 trace review --agents claude-code,codex --judge claude-code      # plus one consolidated, ranked list
 trace review --agents claude-code,codex --format sarif > review.sarif
 trace review --agent codex --with-provenance --format markdown   # PR-comment-ready, with recorded intent
+trace review --rev 'origin/main...HEAD' --agent codex --with-provenance --format markdown
+trace review --rev 'origin/main...HEAD' --agent codex --structured --json > review.json
+trace review --rev 'origin/main...HEAD' --agent codex --rules REVIEW.md --no-launch
+trace review --rev 'origin/main...HEAD' --agent codex --with-impact --no-launch
+trace review --rev 'origin/main...HEAD' --agent codex --decision-query 'storage migrations' --no-launch
+```
+
+`--rules FILE` adds repository-specific review criteria from the comparison's
+base revision, or from `HEAD` for a working-tree or staged review. Commit a
+shared file such as `REVIEW.md` to the base branch for teammates to select from
+the CLI or VS Code. Trace accepts a regular UTF-8 file up to 16 KiB, applies the
+review exclusions, and redacts the rules before sending them to reviewers.
+Use `--no-launch` to inspect the prompt locally. The JSON `criteria` field
+reports the display path and exact source commit. A PR follow-up keeps using
+the PR merge base for its rules.
+
+With `--rev A..B` or `--rev A...B`, the review input, optional provenance, and finding line numbers all refer to the committed diff. Review and PR provenance export exclude files matched by any of the checkout, base, or head `.traceignore` rules. Changes to `.traceignore` itself can appear in the patch. With `--json`, `revision` contains the resolved base and head IDs. `--rev` and `--staged` are mutually exclusive. Use `--no-launch` to inspect the prompt without a provider call.
+
+`--with-impact` requires a committed review and `trace-graph` on `PATH` with
+support for `compare --review-evidence`. It includes changed symbols and
+resolved direct calls from the exact base and head commits. Newer Graph
+versions also show static call paths up to three calls deep, candidate Go,
+JavaScript, and TypeScript test files, and how many observed calls resolved by
+source extension. For Go, the preview gives separate totals for type-checked
+targets and observed dynamic,
+built-in, or conversion calls. Use candidate files to prioritize validation.
+Dynamic calls and unindexed code can be missing. Caller locations
+can include unchanged files. Trace applies the checkout and committed
+`.traceignore` rules, redacts the evidence, and caps the block at 8 KiB with
+omissions reported. Trace fits changed-symbol locations first, then takes
+turns adding a direct call site for each displayed symbol. Upstream evidence
+prioritizes distinct candidate test files over repeated paths to the same
+file. A Graph analysis failure stops the review before launch.
+
+For supported Hono applications, review previews also show HTTP route test
+candidates by request line. Graph matches a literal test path to the handler's
+registration through the same router. The preview labels this as a path match.
+Inspect the test's method and assertions to confirm what it exercises.
+
+The JSON review preview includes `preview.source_targets` for displayed impact
+locations that are safe to open. VS Code uses them to open a read-only source
+tab at the base or head commit. The CLI can read the same source directly.
+
+```sh
+trace review source --base "$base" --head "$head" --side head --line 42 -- src/handler.ts
+```
+
+Use full commit IDs from the preview. For a follow-up, also pass its original
+merge base with `--review-policy-rev`. The command applies the checkout and
+committed `.traceignore` rules before returning the local Git file as JSON.
+It accepts regular UTF-8 files up to 1 MiB with LF or CRLF line endings.
+
+A Graph build with file-move evidence compares symbols across exact and edited
+moves. Selecting either path includes the paired symbol and callers from both
+commits when Git confirms a deletion and addition and both paths pass the
+review exclusions. The review patch and finding coordinates still follow the
+selected paths. Earlier Graph builds continue to supply their existing caller
+evidence.
+
+`--decision-query TEXT` requires a committed review, a local project Brain
+index, and `trace-brain` on `PATH` with `facts review` support. It searches for
+explicit project assertions that were valid and recorded by the base commit's
+committer timestamp, using the earlier reviewed head as the base for a
+follow-up. Add `--decision-valid-at RFC3339` to ask which decisions recorded by
+that commit apply on another date, such as a scheduled rollout. The recorded cutoff remains
+the review base, using one-second Git precision. The custom date requires a
+Brain build with `facts review --valid-at` support. A claim's applicability to
+the branch still needs review. The review
+prompt gets up to eight redacted matching claims and their IDs in a block capped
+at 8 KiB. Read the captured evidence locally with `trace brain facts evidence ID`.
+Use `--no-launch` to see the claim fields before sharing them with a reviewer.
+
+```sh
+trace review --rev 'origin/main...HEAD' --decision-query 'retention' \
+  --decision-valid-at 2027-06-01T00:00:00Z --no-launch
 ```
 
 Claude reviews run with built-in tools and inherited MCP servers disabled (`--tools "" --strict-mcp-config`); Codex runs in its read-only sandbox. The judge runs the same way. Secret paths are excluded, file paths are literal, the diff is capped at 64 KiB, text that would open or close an evidence block (`<untrusted…`, `</untrusted…`, any letter case) is escaped, and each run (reviewer or judge) has the `--timeout` deadline.
 
-Reviewers are asked for JSON only with `--judge` or a `--format` other than `text` (structured mode); without them, the prompt and output keep their earlier shape. `--with-provenance` only adds the provenance block to the prompt and does not by itself request JSON. In structured mode reviewers answer in this schema:
+Use `--structured`, `--judge`, or a `--format` other than `text` to request structured findings. `--with-provenance` adds recorded intent to the review prompt. Structured reviewers use this schema.
 
 ```json
 {"findings": [{"file": "a.go", "start_line": 4, "end_line": 6, "severity": "critical|high|medium|low|info",
@@ -296,7 +419,143 @@ Answers are parsed tolerantly (a bare array, a fenced block or JSON surrounded b
 
 `--format markdown` prints a pull request comment: a findings table with severity, location and agreement (for example `2/2`), collapsible details, failed runs and any raw answers. Model text is escaped so it cannot add HTML, Markdown links, table cells, `@` mentions, issue references (`#123`) or autolinked URLs, `www.` hosts and e-mail addresses (a zero-width joiner is inserted). Text output removes ANSI escape sequences, control characters and bidirectional overrides from model answers. `--format sarif` prints a SARIF 2.1.0 log (rule `trace-review/finding`; `critical`/`high` map to `error`, `medium` to `warning`, `low`/`info` to `note`; raw answers use `trace-review/unstructured`; failed runs set `executionSuccessful: false`). Locations are repository-relative URIs under `%SRCROOT%`. Both formats need launched reviewers and cannot be combined with `--json` or `--no-launch`.
 
-`--json` keeps the existing report and, in structured mode, adds `findings` (or `unstructured: true`) to each result, a `judge` result, the consolidated `findings` and `findings_source` (`judge` or `merged`). `--with-provenance` alone adds nothing to the JSON beyond the longer prompts in `--no-launch` plans. `--no-launch` prints the reviewer prompts and, with `--judge`, the judge prompt template. The command exits non-zero when any reviewer or the judge fails or times out; completed results are still printed.
+`--json` keeps the existing report and, in structured mode, adds `findings` (or `unstructured: true`) to each result, a `judge` result, the consolidated `findings` and `findings_source` (`judge` or `merged`). `--no-launch` prints the reviewer prompts and, with `--judge`, the judge prompt template. The command exits non-zero when any reviewer or the judge fails or times out. Completed results are still printed.
+
+For a committed review with `--json --no-launch`, `preview.version` is `1`. `preview.files`
+contains up to 128 redacted display paths and `preview.file_count` gives the
+full reviewed path count. When `preview.diff_parsed` is true, each file entry's
+`stats` gives `added`, `removed`, `binary`, and `deleted`. When false, file stats
+are omitted. `preview.sections` gives the section `kind`, its redacted `text`,
+and the one-based `line` of that text in `results[].prompt`. Kinds are `criteria`,
+`provenance`, `impact`, `decisions`, and `diff`. Only selected evidence appears.
+The preview contains the text intended for the local review plan. Use
+`trace export --format pr-markdown --rev RANGE` for shareable attribution metadata.
+
+### GitHub pull request review
+
+Pass a github.com PR URL with `--github-pr-url` to read its current metadata
+using the configured GitHub CLI. Trace sends a single read request with the
+repository and PR number. The selected checkout must have full history and
+a GitHub fetch remote for the PR's base repository before Trace runs `gh`.
+An `upstream` remote works when `origin` is your fork. Both commits must be
+available locally.
+
+```sh
+trace review --github-pr-url https://github.com/OWNER/REPO/pull/42 --no-launch --with-impact --json
+trace export --format pr-markdown --github-pr-url https://github.com/OWNER/REPO/pull/42 --json > provenance.json
+```
+
+Use `--github-pr FILE` for reproducible offline input or for a saved
+`pull_request` workflow event. Each URL lookup reads the current commits again.
+Keep and reuse one JSON response when preview and export must use an identical
+snapshot across separate commands.
+If the PR head is missing locally, fetch `refs/pull/<number>/head` from that
+remote and refresh the saved PR response.
+
+```sh
+gh api repos/OWNER/REPO/pulls/42 > pull-request.json
+trace review --github-pr pull-request.json --no-launch --with-impact --json
+trace export --format pr-markdown --github-pr pull-request.json --json > provenance.json
+```
+
+In a GitHub Actions pull request job, use `--github-pr "$GITHUB_EVENT_PATH"`
+with a checkout that fetches full history (`fetch-depth: 0`). Use the PR API
+response if GitHub supplies an empty event payload. Trace reads only
+local Git objects and the selected file. The preview uses the three-dot diff
+from the unique merge base to the event's head commit. The JSON adds
+`revision.pull_request` with the repository, number, and base tip. The PR body
+and title stay out of the prompt. Refresh the metadata and local commits after
+the base or head moves. See [GitHub Actions pull request events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request).
+
+To prepare inline GitHub review findings for a compatible Trace Platform,
+save a completed `--structured --json` report and run
+`trace review github-request review.json`. This local command emits the PR
+identity, consolidated findings, and review scope. Use `trace api` to request
+a Platform preview and inspect its comments and withheld findings. Pass that
+saved response as `--preview inline-preview.json` to prepare the explicit
+publication request. To send only specific findings, use `--finding 2,5` on
+both requests and approve the preview for that selection. Numbers start at
+one in the saved report's `findings` array. The preview's
+`comment_finding_numbers` lists the original number for each inline comment.
+The Platform validates the selection, approval digest, and current commits
+again before posting.
+
+### Review follow-up commits
+
+Save a completed, unscoped structured review with a Trace build that emits
+`coverage` metadata. After the PR gains commits, refresh its GitHub JSON and
+use the saved report as the starting point.
+
+```sh
+trace review --github-pr earlier-pr.json --agent codex --structured --json > earlier-review.json
+trace review --github-pr current-pr.json --since-review earlier-review.json --agent codex --structured --json > current-review.json
+```
+
+The previous head must be an ancestor of the current head, both reports must
+refer to the same PR, and the PR merge base must agree with the earlier review.
+Trace checks the earlier report's reviewable paths, line counts, and binary
+classification before skipping their earlier changes. A rewritten branch,
+changed merge base, or changed coverage requires a full review.
+
+The result distinguishes the PR merge base from the exact commits used for
+the follow-up patch. The earlier findings stay in their saved report.
+Completed unscoped structured follow-ups can be used as the next baseline.
+File and section selection still works for large follow-up patches. Add
+`--no-launch` for a preview. When the delta has no reviewable changes, JSON
+reports `status: "unchanged"` and Trace skips the reviewers.
+
+The original merge base's `.traceignore` and review criteria still apply.
+`--with-impact` requires a Graph build with `compare --review-policy-rev`.
+
+### Review selected files
+
+Use `--list-files` with `--rev`, `--github-pr`, or `--github-pr-url` to inspect the file list and
+added and removed line counts without launching reviewers. Trace applies the
+same path exclusions as the review. Use repeatable `--file` to select exact,
+repository-relative changed paths. A path may contain commas, spaces, or Git
+glob characters.
+
+```sh
+trace review --rev 'origin/main...HEAD' --list-files
+trace review --rev 'origin/main...HEAD' --file internal/engine/engine.go \
+  --file internal/engine/engine_test.go --with-impact --no-launch --json
+```
+
+The report records the exact commits, selected and available counts, and a
+bounded list of selected paths.
+`--list-files --json` includes a redacted display path and a `files[].id` for
+each file. Use repeatable `--file-id` to select by ID, including names whose
+display paths were redacted. IDs are tied to the exact comparison and, when
+applicable, the GitHub PR identity and base tip. If the range moves, list the
+files again. The scoped patch must fit the 64 KiB review limit, and listing
+supports up to 4,096 files within the changed-path and metadata budgets.
+
+`--with-impact` on a selected set requires a Graph build with
+`compare --review-file`. The changed-symbol limit applies to selected files.
+Caller paths and coverage can still include the rest of the repository.
+
+### Review one section of a large file
+
+Select one changed text file by path or ID. Run `--list-sections` to get the
+section IDs and the original Git ranges, then pass one ID with the same
+revision and file selection.
+
+```sh
+trace review --github-pr pull-request.json --file path/to/large.go --list-sections --json
+trace review --github-pr pull-request.json --file path/to/large.go --section-id SECTION_ID --no-launch
+```
+
+Sections contain up to 256 diff rows and 48 KiB of redacted patch text.
+Trace masks each complete committed blob before taking excerpts, so private
+blocks stay masked when their delimiters fall outside the selected section.
+The report and exported findings use the original Git coordinates. Trace
+keeps located findings within visible head lines. Provenance lookup covers
+the shown hunks. Optional Graph evidence describes the selected file.
+
+Section analysis is bounded to 8 MiB per source blob, 8 MiB of input patch,
+and 4,096 sections.
+An individual line that still exceeds the section budget is listed with
+`patch_bytes: 0`. Its neighboring sections remain available.
 
 ## Automation
 

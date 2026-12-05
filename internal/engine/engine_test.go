@@ -584,3 +584,44 @@ func TestEventsAfterSessionEndReuseSessionRow(t *testing.T) {
 		t.Fatalf("sessions = %d (open %d), want one reopened row", rows, open)
 	}
 }
+
+func TestOverlappingTurnsAttributeOpsToEndingTurn(t *testing.T) {
+	root := t.TempDir()
+	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %s: %v", out, err)
+	}
+	e, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	if err := e.Baseline(); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UnixMilli()
+	if err := e.Process(event.Event{Agent: "claude-code", AgentSessionID: "sess-a", Kind: event.TurnStart, Prompt: "first", Worktree: root, At: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Process(event.Event{Agent: "codex", AgentSessionID: "sess-b", Kind: event.TurnStart, Prompt: "second", Worktree: root, At: now + 10}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "a.go"), []byte("package a\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Process(event.Event{Agent: "claude-code", AgentSessionID: "sess-a", Kind: event.ToolEdit, Paths: []string{"a.go"}, Worktree: root, At: now + 20}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Process(event.Event{Agent: "claude-code", AgentSessionID: "sess-a", Kind: event.TurnEnd, Worktree: root, At: now + 30}); err != nil {
+		t.Fatal(err)
+	}
+	var turnAgent, opAgent string
+	if err := e.DB.QueryRow(`SELECT st.agent, so.agent FROM ops o
+		JOIN sessions st ON st.id = (SELECT session_id FROM turns WHERE id = o.turn_id)
+		JOIN sessions so ON so.id = o.session_id
+		WHERE o.path = 'a.go'`).Scan(&turnAgent, &opAgent); err != nil {
+		t.Fatal(err)
+	}
+	if turnAgent != "claude-code" || opAgent != "claude-code" {
+		t.Fatalf("attributed to turn=%q op=%q, want both claude-code", turnAgent, opAgent)
+	}
+}

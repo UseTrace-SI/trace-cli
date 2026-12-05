@@ -11,19 +11,21 @@ import (
 
 	"github.com/UseTrace-SI/trace-cli/internal/attribution"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
+	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	"github.com/spf13/cobra"
 )
 
 type blameLine struct {
-	Line         int                   `json:"line"`
-	Agent        string                `json:"agent"`
-	Step         int64                 `json:"step,omitempty"`
-	Time         int64                 `json:"time,omitempty"`
-	Commit       string                `json:"commit,omitempty"`
-	OriginCommit string                `json:"origin_commit,omitempty"`
-	Confidence   string                `json:"confidence"`
-	RewriteChain []attribution.Rewrite `json:"rewrite_chain,omitempty"`
-	Message      string                `json:"message,omitempty"`
+	Line         int                         `json:"line"`
+	Agent        string                      `json:"agent"`
+	Step         int64                       `json:"step,omitempty"`
+	Time         int64                       `json:"time,omitempty"`
+	Commit       string                      `json:"commit,omitempty"`
+	OriginCommit string                      `json:"origin_commit,omitempty"`
+	Confidence   string                      `json:"confidence"`
+	RewriteChain []attribution.Rewrite       `json:"rewrite_chain,omitempty"`
+	Message      string                      `json:"message,omitempty"`
+	Imported     *attribution.ImportedOrigin `json:"imported,omitempty"`
 }
 
 type blameReport struct {
@@ -33,7 +35,8 @@ type blameReport struct {
 }
 
 func blameCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
-	return &cobra.Command{Use: "blame <file>", Short: "Show who wrote each line of a file", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
+	var imported bool
+	cmd := &cobra.Command{Use: "blame <file>", Short: "Show who wrote each line of a file", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
 			return err
@@ -41,6 +44,13 @@ func blameCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		file, err := attribution.ResolvePath(root, args[0])
 		if err != nil {
 			return err
+		}
+		excluded, err := manifest.CaptureExcluded(root, file)
+		if err != nil {
+			return fmt.Errorf("reading path exclusions: %w", err)
+		}
+		if excluded {
+			return fmt.Errorf("file is excluded from Trace")
 		}
 		f, err := os.Open(filepath.Join(root, filepath.FromSlash(file)))
 		if err != nil {
@@ -67,7 +77,11 @@ func blameCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		for i := range lines {
 			lines[i] = i + 1
 		}
-		origins, err := attribution.ExplainLines(e.DB, e.Blobs, root, file, current, lines, false)
+		lookup := attribution.ExplainLines
+		if imported {
+			lookup = attribution.ExplainLinesWithImported
+		}
+		origins, err := lookup(e.DB, e.Blobs, root, file, current, lines, false)
 		if err != nil {
 			return err
 		}
@@ -76,7 +90,7 @@ func blameCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			origin := line[len(line)-1]
 			report.Lines = append(report.Lines, blameLine{Line: i + 1, Agent: origin.Agent, Step: origin.Step, Time: origin.Time,
 				Commit: origin.Commit, OriginCommit: origin.OriginCommit, Confidence: string(origin.Confidence),
-				RewriteChain: origin.Rewrites, Message: origin.Message})
+				RewriteChain: origin.Rewrites, Message: origin.Message, Imported: origin.Imported})
 			report.Summary[origin.Agent]++
 		}
 		if *jsonOutput {
@@ -87,6 +101,13 @@ func blameCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			if line.Step > 0 {
 				label = fmt.Sprintf("%s #%d", line.Agent, line.Step)
 			}
+			evidence := line.Confidence
+			spokenEvidence := "confidence " + evidence
+			if line.Imported != nil {
+				label = importedLabel(line.Imported)
+				evidence = "git-ai note"
+				spokenEvidence = "source Git AI note"
+			}
 			commit := "working"
 			if line.Commit != "" {
 				commit = line.Commit[:min(8, len(line.Commit))]
@@ -95,15 +116,28 @@ func blameCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				}
 			}
 			if accessible() {
-				if _, err := fmt.Fprintf(c.OutOrStdout(), "line %d: %s, commit %s, confidence %s | %s\n", line.Line, label, commit, line.Confidence, text[i]); err != nil {
+				if _, err := fmt.Fprintf(c.OutOrStdout(), "line %d: %s, commit %s, %s | %s\n", line.Line, label, commit, spokenEvidence, text[i]); err != nil {
 					return err
 				}
 				continue
 			}
-			if _, err := fmt.Fprintf(c.OutOrStdout(), "%5d %-18s %-9s %-10s | %s\n", line.Line, label, commit, line.Confidence, text[i]); err != nil {
+			if _, err := fmt.Fprintf(c.OutOrStdout(), "%5d %-18s %-9s %-10s | %s\n", line.Line, label, commit, evidence, text[i]); err != nil {
 				return err
 			}
 		}
 		return nil
 	}}
+	cmd.Flags().BoolVar(&imported, "with-imported", false, "show matching authorship from imported Git AI notes")
+	return cmd
+}
+
+func importedLabel(h *attribution.ImportedOrigin) string {
+	label := h.Contributor
+	if h.Tool != "" {
+		label += " · " + h.Tool
+	}
+	if h.Model != "" {
+		label += " · " + h.Model
+	}
+	return label
 }

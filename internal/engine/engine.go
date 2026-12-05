@@ -644,7 +644,7 @@ func (e *Engine) turnEnd(ev event.Event) error {
 		return fmt.Errorf("beginning keyframe transaction: %w", err)
 	}
 	defer tx.Rollback()
-	m, err := e.recordChanges(dirty, full, tx)
+	m, err := e.recordChangesForTurn(dirty, full, tx, tid, sessionID, ev.Agent)
 	if err != nil {
 		return err
 	}
@@ -861,8 +861,19 @@ func (e *Engine) ManifestAt(seq int64) (manifest.Manifest, error) {
 }
 
 func (e *Engine) Rewind(seq int64, glob string, dryRun bool) (int64, []string, error) {
+	return e.RewindApproved(seq, glob, dryRun, nil)
+}
+
+func (e *Engine) RewindApproved(seq int64, glob string, dryRun bool, approval *RewindApproval) (int64, []string, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if !dryRun {
+		lock, err := repo.LockRestore(e.Root)
+		if err != nil {
+			return 0, nil, err
+		}
+		defer lock.Close()
+	}
 	target, err := e.ManifestAt(seq)
 	if err != nil {
 		return 0, nil, err
@@ -900,56 +911,23 @@ func (e *Engine) Rewind(seq int64, glob string, dryRun bool) (int64, []string, e
 	if unsaved := uncapturedTargets(e.Root, current, changed); len(unsaved) > 0 {
 		return 0, nil, fmt.Errorf("rewind would replace %s, which the undo step could not restore (ignored, excluded or not a regular file); move it aside or limit the restore with trace rewind --files", strings.Join(unsaved, ", "))
 	}
+	var ref string
+	if approval != nil {
+		if err := restore.CheckPaths(target, e.Root, changed); err != nil {
+			return 0, nil, err
+		}
+		ref, err = e.rewindRef()
+		if err != nil {
+			return 0, nil, err
+		}
+		if err := approval.check(e.Root, ref, "rewind", seq, current, target, changed); err != nil {
+			return 0, nil, err
+		}
+	}
 	if dryRun || len(changed) == 0 {
 		return 0, changed, nil
 	}
-	h, err := current.Save(e.Blobs)
-	if err != nil {
-		return 0, nil, err
-	}
-	var safetySeq int64
-	if err := e.DB.QueryRow("SELECT COALESCE(MAX(seq),0)+1 FROM keyframes").Scan(&safetySeq); err != nil {
-		return 0, nil, fmt.Errorf("finding safety sequence: %w", err)
-	}
-	keyID, err := id.New()
-	if err != nil {
-		return 0, nil, err
-	}
-	if _, err := e.DB.Exec("INSERT INTO keyframes(id,seq,manifest_hash,git_head,tag,created_at) VALUES(?,?,?,?,?,?)", keyID, safetySeq, h, e.head(), "pre-rewind", time.Now().UnixMilli()); err != nil {
-		return 0, nil, fmt.Errorf("saving safety keyframe: %w", err)
-	}
-	changed, err = restore.ApplyPlanned(target, e.Root, changed, e.Blobs)
-	if err != nil {
-		return safetySeq, nil, err
-	}
-	if _, err := e.recordManifest(target, nil); err != nil {
-		return safetySeq, changed, err
-	}
-	// Make the restored tree the latest keyframe so later turns, commits, and
-	// history lookups describe what is actually on disk.
-	restoredHash, err := target.Save(e.Blobs)
-	if err != nil {
-		return safetySeq, changed, err
-	}
-	restoredID, err := id.New()
-	if err != nil {
-		return safetySeq, changed, err
-	}
-	if _, err := e.DB.Exec("INSERT INTO keyframes(id,seq,manifest_hash,git_head,tag,created_at) VALUES(?,?,?,?,?,?)",
-		restoredID, safetySeq+1, restoredHash, e.head(), "rewind", time.Now().UnixMilli()); err != nil {
-		return safetySeq, changed, fmt.Errorf("saving rewind keyframe: %w", err)
-	}
-	opID, err := id.New()
-	if err != nil {
-		return safetySeq, changed, err
-	}
-	if _, err := e.DB.Exec("INSERT INTO ops(id,path,kind,source,at) VALUES(?,?,?,?,?)", opID, "", "rewind", "user", time.Now().UnixMilli()); err != nil {
-		return safetySeq, changed, fmt.Errorf("recording rewind: %w", err)
-	}
-	if err := os.WriteFile(filepath.Join(repo.TraceDir(e.Root), "force-scan"), []byte("1\n"), 0600); err != nil {
-		return safetySeq, changed, fmt.Errorf("marking full scan after rewind: %w", err)
-	}
-	return safetySeq, changed, nil
+	return e.applyRewind(current, target, changed, ref, "")
 }
 
 // uncapturedTargets lists planned paths where the tree holds a file that

@@ -83,6 +83,64 @@ func TestGCCollectsEmptySessions(t *testing.T) {
 	}
 }
 
+func TestGCKeepsOffsetsAndUpdatesForPartiallyCollectedSessions(t *testing.T) {
+	root := t.TempDir()
+	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %s: %v", out, err)
+	}
+	e, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	if err := e.Baseline(); err != nil {
+		t.Fatal(err)
+	}
+	oldAt := time.Now().Add(-2 * time.Hour).UnixMilli()
+	if err := e.Process(event.Event{Agent: "codex", AgentSessionID: "s", Worktree: root, At: oldAt, Kind: event.TurnStart}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Process(event.Event{Agent: "codex", AgentSessionID: "s", Worktree: root, At: oldAt + 1, Kind: event.TurnEnd}); err != nil {
+		t.Fatal(err)
+	}
+	newAt := time.Now().UnixMilli()
+	if err := e.Process(event.Event{Agent: "codex", AgentSessionID: "s", Worktree: root, At: newAt, Kind: event.TurnStart}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Process(event.Event{Agent: "codex", AgentSessionID: "s", Worktree: root, At: newAt + 1, Kind: event.TurnEnd}); err != nil {
+		t.Fatal(err)
+	}
+	var sessionID string
+	if err := e.DB.QueryRow("SELECT id FROM sessions LIMIT 1").Scan(&sessionID); err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		"INSERT INTO sync_updates(id,table_name,row_id,data) VALUES('u','sessions','" + sessionID + "','{}')",
+		"INSERT INTO transcript_offsets(session_id,path,offset) VALUES('" + sessionID + "','p',42)",
+		"UPDATE keyframes SET created_at=1 WHERE seq=2",
+	} {
+		if _, err := e.DB.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := e.GC(1, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.RemovedSessions != 0 {
+		t.Fatalf("expected active session to survive, removed=%d", res.RemovedSessions)
+	}
+	for _, query := range []string{
+		"SELECT COUNT(*) FROM sync_updates WHERE table_name='sessions' AND row_id='" + sessionID + "'",
+		"SELECT COUNT(*) FROM transcript_offsets WHERE session_id='" + sessionID + "'",
+	} {
+		var n int
+		if err := e.DB.QueryRow(query).Scan(&n); err != nil || n != 1 {
+			t.Fatalf("%s = %d (want 1), %v", query, n, err)
+		}
+	}
+}
+
 // An unattended collection keeps unreferenced objects that are still fresh:
 // another process may be storing them for a keyframe it has not recorded.
 func TestGCMinBlobAgeKeepsFreshUnreferencedObjects(t *testing.T) {

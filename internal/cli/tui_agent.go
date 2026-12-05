@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io/fs"
@@ -9,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/companions"
@@ -170,6 +170,27 @@ func tuiAgentContextSearch(root, query, filePath string) tea.Cmd {
 	}
 }
 
+type cappedShellBuffer struct {
+	limit     int
+	buf       strings.Builder
+	truncated bool
+}
+
+func (c *cappedShellBuffer) Write(p []byte) (int, error) {
+	if c.buf.Len() >= c.limit {
+		c.truncated = true
+		return len(p), nil
+	}
+	remain := c.limit - c.buf.Len()
+	if len(p) > remain {
+		c.buf.Write(p[:remain])
+		c.truncated = true
+		return len(p), nil
+	}
+	c.buf.Write(p)
+	return len(p), nil
+}
+
 func tuiAgentShellExec(root, cmdLine string) tea.Cmd {
 	return func() tea.Msg {
 		start := time.Now()
@@ -179,13 +200,20 @@ func tuiAgentShellExec(root, cmdLine string) tea.Cmd {
 		if root != "" {
 			c.Dir = root
 		}
-		var buf bytes.Buffer
-		c.Stdout = &buf
-		c.Stderr = &buf
+		c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		c.Cancel = func() error {
+			if c.Process != nil {
+				return syscall.Kill(-c.Process.Pid, syscall.SIGKILL)
+			}
+			return nil
+		}
+		buf := &cappedShellBuffer{limit: 65536}
+		c.Stdout = buf
+		c.Stderr = buf
 		err := c.Run()
-		raw := buf.String()
-		if len(raw) > 65536 {
-			raw = raw[:65536] + "\n… (output truncated at 64 KiB)"
+		raw := buf.buf.String()
+		if buf.truncated {
+			raw += "\n… (output truncated at 64 KiB)"
 		}
 		redacted := strings.TrimSpace((redact.Redactor{}).Text(raw))
 		if redacted == "" {
@@ -474,7 +502,7 @@ func (m tuiModel) submitAgentComposer(slashItems []tuiSlashCmd, atFiles []string
 			m.toast = "stream cleared"
 			m.toastIsErr = false
 			return m, nil
-		case "timeline", "brain", "graph", "sync", "stats", "help", "quit", "exit", "q", "login", "theme", "diff", "rewind", "rewind-code":
+		case "timeline", "brain", "graph", "sync", "stats", "help", "quit", "exit", "q", "login", "theme", "diff", "rewind", "rewind-code", "rewind-undo":
 			return m.executeSlashCommand(raw)
 		default:
 			// Run command and stream its output right back into Agent Stream!

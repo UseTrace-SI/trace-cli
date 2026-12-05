@@ -58,23 +58,29 @@ func loadPolicy(root string) (capturePolicy, error) {
 	if err != nil {
 		return p, err
 	}
-	if len(b) > 65536 {
-		return p, fmt.Errorf(".traceignore exceeds 64 KiB")
+	p.excludes, err = parsePathExclusions(string(b))
+	return p, err
+}
+
+func parsePathExclusions(text string) ([]string, error) {
+	if len(text) > 65536 {
+		return nil, fmt.Errorf(".traceignore exceeds 64 KiB")
 	}
-	for _, line := range strings.Split(string(b), "\n") {
+	var patterns []string
+	for _, line := range strings.Split(text, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 		if strings.HasPrefix(line, "!") || strings.Contains(line, "**") {
-			return p, fmt.Errorf(".traceignore supports relative paths, directory prefixes and single-level globs; ! and ** are unsupported")
+			return nil, fmt.Errorf(".traceignore supports relative paths, directory prefixes and single-level globs; ! and ** are unsupported")
 		}
 		if _, err := path.Match(line, ""); err != nil {
-			return p, fmt.Errorf("invalid .traceignore pattern: %w", err)
+			return nil, fmt.Errorf("invalid .traceignore pattern: %w", err)
 		}
-		p.excludes = append(p.excludes, strings.TrimPrefix(line, "/"))
+		patterns = append(patterns, strings.TrimPrefix(line, "/"))
 	}
-	return p, nil
+	return patterns, nil
 }
 
 func (p capturePolicy) excluded(rel string) bool {
@@ -122,6 +128,23 @@ func (p capturePolicy) check(root, rel string, size, total int64) error {
 func CaptureExcluded(root, rel string) (bool, error) {
 	p, err := loadPolicy(root)
 	return Excluded(rel) || p.excluded(rel), err
+}
+
+// PathExclusions takes a snapshot of project exclusions and adds the policies
+// supplied by callers inspecting Git history. Every policy is restrictive.
+func PathExclusions(root string, additional ...string) (func(string) bool, error) {
+	p, err := loadPolicy(root)
+	if err != nil {
+		return nil, err
+	}
+	for _, content := range additional {
+		patterns, err := parsePathExclusions(content)
+		if err != nil {
+			return nil, err
+		}
+		p.excludes = append(p.excludes, patterns...)
+	}
+	return func(path string) bool { return Excluded(path) || p.excluded(path) }, nil
 }
 
 type boundedFile struct {

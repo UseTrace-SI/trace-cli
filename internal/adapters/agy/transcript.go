@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/UseTrace-SI/trace-cli/internal/adapters/transcriptio"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 )
@@ -63,7 +64,7 @@ func userRequest(content string) string {
 // LatestPrompt finds the last complete user input and its byte offset. Reading
 // from that offset at Stop keeps prior turns out of the current keyframe.
 func LatestPrompt(path string) (string, int64, error) {
-	f, err := os.Open(ExpandTranscriptPath(path))
+	f, _, err := transcriptio.OpenRegularNoFollow(ExpandTranscriptPath(path))
 	if os.IsNotExist(err) {
 		return "", 0, nil
 	}
@@ -75,7 +76,7 @@ func LatestPrompt(path string) (string, int64, error) {
 	var offset, latest int64
 	var prompt string
 	for {
-		line, err := reader.ReadBytes('\n')
+		line, err := transcriptio.ReadBoundedLine(reader, transcriptio.MaxLineBytes)
 		if err == io.EOF {
 			break
 		}
@@ -100,7 +101,7 @@ func ReadTranscript(path string, offset int64, root string) (TranscriptContext, 
 	if path == "" || filepath.Ext(path) != ".jsonl" {
 		return result, offset, nil
 	}
-	f, err := os.Open(ExpandTranscriptPath(path))
+	f, info, err := transcriptio.OpenRegularNoFollow(ExpandTranscriptPath(path))
 	if os.IsNotExist(err) {
 		return result, offset, nil
 	}
@@ -108,10 +109,6 @@ func ReadTranscript(path string, offset int64, root string) (TranscriptContext, 
 		return result, offset, fmt.Errorf("opening Antigravity transcript: %w", err)
 	}
 	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return result, offset, fmt.Errorf("statting Antigravity transcript: %w", err)
-	}
 	if offset < 0 || offset > info.Size() {
 		offset = 0
 	}
@@ -124,7 +121,7 @@ func ReadTranscript(path string, offset int64, root string) (TranscriptContext, 
 	var calls []ToolCall
 	readFiles, writtenFiles := map[string]bool{}, map[string]bool{}
 	for {
-		line, err := reader.ReadBytes('\n')
+		line, err := transcriptio.ReadBoundedLine(reader, transcriptio.MaxLineBytes)
 		if err == io.EOF { // Retry a partial final record later.
 			break
 		}
@@ -163,7 +160,10 @@ func ReadTranscript(path string, offset int64, root string) (TranscriptContext, 
 					}
 					rel, err := filepath.Rel(root, path)
 					if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-						call.Path = filepath.ToSlash(rel)
+						slashRel := filepath.ToSlash(rel)
+						if !manifest.Excluded(slashRel) {
+							call.Path = slashRel
+						}
 					}
 				}
 				calls = append(calls, call)

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -18,7 +19,138 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/repo"
 	"github.com/UseTrace-SI/trace-cli/internal/syncclient"
+	"github.com/UseTrace-SI/trace-cli/internal/userstate"
 )
+
+type credentialRoundTripper func(*http.Request) (*http.Response, error)
+
+func (fn credentialRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
+	return fn(request)
+}
+
+func TestSyncTokenProviderRecoversSavedPersonalReplacement(t *testing.T) {
+	t.Setenv("TRACE_HOME", t.TempDir())
+	t.Setenv("PATH", "")
+	cfg := syncclient.Config{
+		Endpoint: "https://trace.example", Remote: "demo/project", Mode: "personal",
+		ConnectionID: "computer", Device: true, ConnectionExpiresAt: time.Now().Add(-time.Hour).UnixMilli(),
+	}
+	staged := syncclient.Credentials{
+		AccessToken: "trace_" + strings.Repeat("a", 43), PendingAccessToken: "trace_" + strings.Repeat("b", 43),
+		ConnectionID: cfg.ConnectionID, Scope: "account", ExpiresAt: cfg.ConnectionExpiresAt,
+	}
+	if err := syncclient.SaveCredentials(cfg.CredentialKey(), staged); err != nil {
+		t.Fatal(err)
+	}
+	expiresAt := time.Now().Add(90 * 24 * time.Hour).UnixMilli()
+	originalTransport := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = originalTransport })
+	requests := 0
+	http.DefaultTransport = credentialRoundTripper(func(req *http.Request) (*http.Response, error) {
+		requests++
+		if req.URL.Path != "/v1/cli/whoami" || req.Header.Get("Authorization") != "Bearer "+staged.PendingAccessToken {
+			t.Fatal("the provider did not attempt to confirm the saved replacement")
+		}
+		data, err := json.Marshal(syncclient.WhoamiResult{
+			Authenticated: true, ConnectionID: cfg.ConnectionID, Scope: "account", ExpiresAt: expiresAt,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(string(data)))}, nil
+	})
+
+	provider, err := syncTokenProvider(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		token, err := provider(t.Context())
+		if err != nil || token != staged.PendingAccessToken {
+			t.Fatalf("sync did not recover the active credential: %v", err)
+		}
+	}
+	saved, err := syncclient.LoadCredentials(cfg.CredentialKey())
+	if err != nil || saved.PendingAccessToken != "" || saved.AccessToken != staged.PendingAccessToken ||
+		requests != 1 || savedConnectionExpiry(cfg) != expiresAt {
+		t.Fatalf("promotion did not save the active credential and expiry: %v", err)
+	}
+}
+
+func TestPersonalWhoamiAndLogoutHandleInterruptedRenewal(t *testing.T) {
+	t.Setenv("TRACE_HOME", t.TempDir())
+	t.Setenv("PATH", "")
+	cfg := syncclient.Config{
+		Endpoint: "https://trace.example", Remote: "device/all-projects", Mode: "personal",
+		ConnectionID: "computer", Device: true, ConnectionExpiresAt: time.Now().Add(-time.Hour).UnixMilli(),
+	}
+	staged := syncclient.Credentials{
+		AccessToken: "trace_" + strings.Repeat("a", 43), PendingAccessToken: "trace_" + strings.Repeat("b", 43),
+		ConnectionID: cfg.ConnectionID, Scope: "account", ExpiresAt: cfg.ConnectionExpiresAt,
+	}
+	if err := syncclient.SaveCredentials(cfg.CredentialKey(), staged); err != nil {
+		t.Fatal(err)
+	}
+	device, err := userstate.Path("device.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeSyncConfig(device, cfg); err != nil {
+		t.Fatal(err)
+	}
+	originalTransport := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = originalTransport })
+	active := staged.PendingAccessToken
+	expiresAt := time.Now().Add(time.Hour).UnixMilli()
+	http.DefaultTransport = credentialRoundTripper(func(req *http.Request) (*http.Response, error) {
+		token := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
+		code, body := http.StatusUnauthorized, "null"
+		if token == active {
+			code = http.StatusOK
+			switch req.URL.Path {
+			case "/v1/cli/whoami":
+				raw, err := json.Marshal(syncclient.WhoamiResult{Authenticated: true, ConnectionID: cfg.ConnectionID, Scope: "account", ExpiresAt: expiresAt})
+				if err != nil {
+					return nil, err
+				}
+				body = string(raw)
+			case "/v1/cli/logout":
+				active = ""
+			default:
+				t.Fatal("unexpected personal connection request")
+			}
+		}
+		return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+
+	repoPath, jsonOutput := t.TempDir(), true
+	who := whoamiCommand(&repoPath, &jsonOutput)
+	var out bytes.Buffer
+	who.SetOut(&out)
+	who.SetArgs([]string{})
+	if err := who.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var status struct {
+		Authenticated bool  `json:"authenticated"`
+		Expired       bool  `json:"expired"`
+		ExpiresAt     int64 `json:"expires_at"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &status); err != nil || !status.Authenticated || status.Expired || status.ExpiresAt != expiresAt {
+		t.Fatalf("whoami did not report the confirmed replacement: %v", err)
+	}
+
+	logout := logoutCommand(&repoPath, &jsonOutput)
+	out.Reset()
+	logout.SetOut(&out)
+	logout.SetArgs([]string{})
+	if err := logout.Execute(); err != nil || active != "" {
+		t.Fatalf("logout did not revoke the active replacement: %v", err)
+	}
+	if _, err := syncclient.LoadCredentials(cfg.CredentialKey()); err == nil {
+		t.Fatal("logout left a saved credential")
+	}
+}
 
 // recoverable seals a row with cipher and opens it the way trace sync pull
 // does: from the passphrase and the salt uploaded with the row.

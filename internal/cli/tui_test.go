@@ -131,7 +131,8 @@ func TestTUINavigationSlashCommandsAndTabs(t *testing.T) {
 	if m.view != tuiModeFullDiff || !strings.Contains(m.View(), "+new") {
 		t.Fatalf("full diff view failed: mode=%d", m.view)
 	}
-	next, _ = m.Update(tuiRewindPreviewMsg{seq: 2, codeOnly: true, text: "Rewind Dry-Run Preview -> Step #2"})
+	m.view = tuiModeRewind
+	next, _ = m.Update(tuiRewindPreviewMsg{seq: 2, codeOnly: true, plan: strings.Repeat("a", 64), text: "Rewind Dry-Run Preview -> Step #2"})
 	m = next.(tuiModel)
 	if m.view != tuiModeRewind || !strings.Contains(m.View(), "code-only rewind (--code-only)") {
 		t.Fatalf("rewind modal missing code-only action:\n%s", m.View())

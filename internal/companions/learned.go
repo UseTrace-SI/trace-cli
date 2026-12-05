@@ -19,11 +19,13 @@ type LearnedOptions struct {
 	Scope            string
 	MinScore         float64
 	IncludeDocuments bool
+	Hybrid           bool
 }
 type LearnedInfo struct {
 	Model             string `json:"model"`
 	ModelDigest       string `json:"model_digest,omitempty"`
 	ModelStatus       string `json:"model_status"`
+	VectorStatus      string `json:"vector_status,omitempty"`
 	StaleVectors      int    `json:"stale_vectors"`
 	MissingVectors    int    `json:"missing_vectors"`
 	IndexedMemories   int    `json:"indexed_memories"`
@@ -39,6 +41,9 @@ func (options LearnedOptions) origin() string {
 }
 func (options LearnedOptions) Validate(query string) error {
 	if options.Model == "" {
+		if options.Hybrid {
+			return fmt.Errorf("hybrid context requires an installed local model")
+		}
 		return nil
 	}
 	if strings.TrimSpace(options.Model) != options.Model || len(options.Model) > 256 || !utf8.ValidString(options.Model) || strings.ContainsFunc(options.Model, unicode.IsControl) || (redact.Redactor{}).Text(options.Model) != options.Model {
@@ -66,14 +71,19 @@ func (options LearnedOptions) Validate(query string) error {
 
 func (options LearnedOptions) validReply(brain MemoryContext) bool {
 	info := brain.Learned
-	if brain.Retrieval != "learned_local_ollama" || info == nil || info.Model != options.Model || info.DocumentsIncluded != options.IncludeDocuments {
+	retrieval := "learned_local_ollama"
+	if options.Hybrid {
+		retrieval = "hybrid_local_ollama"
+	}
+	if brain.Retrieval != retrieval || info == nil || info.Model != options.Model || info.DocumentsIncluded != options.IncludeDocuments {
 		return false
 	}
 	if info.StaleVectors < 0 || info.MissingVectors < 0 || info.IndexedMemories < 0 || info.StaleVectors > 100000 || info.MissingVectors > 100000 || info.IndexedMemories > 100000 || info.StaleVectors+info.MissingVectors+info.IndexedMemories > 100000 {
 		return false
 	}
 	if brain.Status == "missing_index" || brain.Status == "needs_refresh" {
-		return info.ModelStatus == "not_probed" && info.ModelDigest == "" && len(brain.Memories) == 0 && info.StaleVectors+info.MissingVectors+info.IndexedMemories == 0
+		return info.ModelStatus == "not_probed" && info.ModelDigest == "" && info.VectorStatus == "" &&
+			len(brain.Memories) == 0 && info.StaleVectors+info.MissingVectors+info.IndexedMemories == 0
 	}
 	if brain.Status != "ready" && brain.Status != "needs_embeddings" {
 		return false
@@ -87,13 +97,19 @@ func (options LearnedOptions) validReply(brain MemoryContext) bool {
 	if brain.Status == "needs_embeddings" && (info.IndexedMemories != 0 || len(brain.Memories) != 0) {
 		return false
 	}
-	if brain.Status == "ready" && info.IndexedMemories == 0 {
-		return false
-	}
-	if len(brain.Memories) > info.IndexedMemories {
+	if options.Hybrid {
+		vectorStatus := "needs_embeddings"
+		if info.IndexedMemories > 0 {
+			vectorStatus = "ready"
+		}
+		if info.VectorStatus != vectorStatus || (brain.Status == "ready" && info.IndexedMemories == 0 && len(brain.Memories) == 0) {
+			return false
+		}
+	} else if info.VectorStatus != "" || (brain.Status == "ready" && info.IndexedMemories == 0) || len(brain.Memories) > info.IndexedMemories {
 		return false
 	}
 	ids := map[string]bool{}
+	var keywordRanks, semanticRanks [51]bool
 	for _, memory := range brain.Memories {
 		if memory.ID == "" || ids[memory.ID] {
 			return false
@@ -104,7 +120,26 @@ func (options LearnedOptions) validReply(brain MemoryContext) bool {
 				return false
 			}
 		}
-		if memory.Score == nil || math.IsNaN(*memory.Score) || math.IsInf(*memory.Score, 0) || *memory.Score < -1 || *memory.Score > 1 || *memory.Score < options.MinScore || len(memory.Content) > 2048 || !utf8.ValidString(memory.Content) {
+		if memory.Score == nil || len(memory.Content) > 2048 || !utf8.ValidString(memory.Content) {
+			return false
+		}
+		if options.Hybrid {
+			if !validFusedMemory(memory, options.MinScore, info.IndexedMemories) {
+				return false
+			}
+			for _, r := range []struct {
+				rank int
+				seen *[51]bool
+			}{{memory.KeywordRank, &keywordRanks}, {memory.SemanticRank, &semanticRanks}} {
+				if r.rank != 0 {
+					if r.seen[r.rank] {
+						return false
+					}
+					r.seen[r.rank] = true
+				}
+			}
+		} else if memory.KeywordRank != 0 || memory.SemanticRank != 0 || memory.CosineScore != nil ||
+			!(*memory.Score >= options.MinScore && *memory.Score >= -1 && *memory.Score <= 1) {
 			return false
 		}
 		if options.Scope != "" && memory.Scope != options.Scope {
@@ -115,4 +150,26 @@ func (options LearnedOptions) validReply(brain MemoryContext) bool {
 		}
 	}
 	return true
+}
+
+func validFusedMemory(memory Memory, minScore float64, indexed int) bool {
+	if memory.KeywordRank < 0 || memory.KeywordRank > 50 || memory.SemanticRank < 0 ||
+		memory.SemanticRank > min(indexed, 50) || memory.KeywordRank+memory.SemanticRank == 0 {
+		return false
+	}
+	if memory.SemanticRank == 0 {
+		if memory.CosineScore != nil {
+			return false
+		}
+	} else if memory.CosineScore == nil || !(*memory.CosineScore >= minScore && *memory.CosineScore >= -1 && *memory.CosineScore <= 1) {
+		return false
+	}
+	// Protocol-1 hybrid replies use reciprocal rank fusion with k=60.
+	expected := 0.0
+	for _, rank := range []int{memory.KeywordRank, memory.SemanticRank} {
+		if rank != 0 {
+			expected += 1 / float64(60+rank)
+		}
+	}
+	return math.Abs(*memory.Score-expected) <= 1e-12
 }

@@ -66,15 +66,15 @@ func importGitAI(c *cobra.Command, root string, jsonOutput bool) error {
 		return err
 	}
 	defer e.Close()
-	report, err := interop.ImportGitAI(e.DB.DB, root)
+	report, err := interop.ImportGitAI(c.Context(), e.DB.DB, root)
 	if err != nil {
 		return err
 	}
 	if jsonOutput {
 		return json.NewEncoder(c.OutOrStdout()).Encode(report)
 	}
-	_, err = fmt.Fprintf(c.OutOrStdout(), "read %d git-ai notes from %s: %d new range hints, %d already imported, %d notes skipped\n",
-		report.Notes, report.Ref, report.Imported, report.Existing, len(report.Skipped))
+	_, err = fmt.Fprintf(c.OutOrStdout(), "read %d git-ai notes from %s: %d new or updated range hints, %d unchanged, %d removed, %d notes skipped\n",
+		report.Notes, report.Ref, report.Imported, report.Existing, report.Removed, len(report.Skipped))
 	for _, s := range report.Skipped {
 		if err == nil {
 			_, err = fmt.Fprintf(c.OutOrStdout(), "  skipped %s\n", s)

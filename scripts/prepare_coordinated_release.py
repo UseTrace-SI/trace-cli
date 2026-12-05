@@ -15,7 +15,8 @@ ORIGIN = 'https://usetrace.si'
 # agent with HTTP 403 (curl, an empty agent and a descriptive agent were accepted),
 # so identify this tooling.
 USER_AGENT = 'trace-cli-release/1 (+https://github.com/UseTrace-SI/trace-cli)'
-LIMIT = 20 * 1024 * 1024
+# Cloudflare Workers serves these downloads as individual static assets.
+MAX_RELEASE_ARCHIVE_BYTES = 25 * 1024 * 1024
 REPOS = {'trace-cli', 'trace-brain', 'trace-graph', 'trace-platform'}
 
 
@@ -74,7 +75,7 @@ def prepare(version, output, origin=ORIGIN):
     try:
         for artifact in artifacts:
             name, size = artifact['name'], artifact.get('bytes')
-            if type(size) is not int or not 0 < size <= LIMIT:
+            if type(size) is not int or not 0 < size <= MAX_RELEASE_ARCHIVE_BYTES:
                 raise ValueError('invalid archive size')
             value = fetch(prefix + name, size)
             if len(value) != size or hashlib.sha256(value).hexdigest() != checksums[name]:

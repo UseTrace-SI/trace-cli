@@ -40,6 +40,15 @@ func (f FileDiff) Additions() int {
 	return n
 }
 
+// AddedLines returns the new-side lines added by all hunks in order.
+func (f FileDiff) AddedLines() []int {
+	var lines []int
+	for _, h := range f.Hunks {
+		lines = append(lines, h.Added...)
+	}
+	return lines
+}
+
 // Deletions counts removed lines across hunks.
 func (f FileDiff) Deletions() int {
 	n := 0

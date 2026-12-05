@@ -72,7 +72,10 @@ trace rewind 2 --dry-run
 trace rewind 2
 ```
 
-Preview first. A real rewind saves a safety keyframe and prints the command to undo the restore.
+Preview first. A real rewind saves a safety keyframe and prints the command to
+undo the restore. `trace rewind --undo --dry-run` finds the latest rewind even
+after an interruption. `trace rewind --undo` restores its changes while
+preserving edits to unrelated files.
 
 ```sh
 trace fork 2 --agent codex --no-launch

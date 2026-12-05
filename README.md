@@ -164,6 +164,71 @@ Run `trace setup` once to install automatic recording hooks for Claude Code and 
 
 ## Status
 
+Rerun `trace import --from git-ai` after Git AI corrects or removes local
+authorship notes. Trace refreshes the imported ranges for committed Agent Trace
+exports. `trace why --with-imported` and `trace blame --with-imported` show
+matching notes at the committed line location.
+
+Personal dashboard connections use retry-safe token renewal on Platform
+versions that support it. A saved replacement lets the CLI recover a rotation
+after an interrupted request.
+
+`trace sessions --json` and `trace turns --session ID --json` expose recent history
+and checkpoint steps to editors. Use `trace review --structured --json` to export
+line-anchored findings for the editor with one reviewer.
+`trace why --rev COMMIT FILE:LINE` looks up the recorded turn for a line at a
+local Git commit. The VS Code review action uses this lookup to open the
+checkpoint for a committed finding.
+`trace why` and `trace blame` follow whole-file moves recognized by Git,
+including paths Git quotes. When a merge takes lines from two files in the
+same source commit, each line keeps its own recorded origin.
+
+This checkout adds committed pull request provenance and review ranges. Use
+`trace export --format pr-markdown --rev 'origin/main...HEAD'` to see which
+recorded turns and checkpoints explain the PR's added lines, or
+`trace review --rev 'origin/main...HEAD'` to review the same committed diff.
+Use `--github-pr FILE` with a GitHub pull request response or Actions event to
+preview the exact PR from a local checkout. Trace matches the base repository to
+a GitHub fetch remote and displays the base tip, merge base, and head. The same
+file pins `trace export --format pr-markdown`. See [GitHub PR review](docs/cli.md#github-pull-request-review).
+Use `--github-pr-url https://github.com/OWNER/REPO/pull/42` with a configured
+GitHub CLI to read current PR metadata before reviewing or exporting attribution.
+The verified base and head commits must already be available locally.
+For a compatible Trace Platform, `trace review github-request` prepares the
+inline review payload from a completed structured report for explicit preview
+and approval. Use `--finding` with one or more numbered findings to keep the
+rest of the local report out of the publication request.
+
+Save a completed structured PR review as JSON to resume with
+`--since-review` after the PR gains commits. Trace verifies the prior report
+and compares its head to the current PR head. See [follow-up reviews](docs/cli.md#review-follow-up-commits).
+
+For a large committed review, use `--list-files` to see changed files and
+`--file` to review a selected set. If one file is still too large, use
+`--list-sections` and `--section-id` to review a section at its original Git
+line numbers. See [review file selection](docs/cli.md#review-selected-files).
+
+Add `--with-impact` to include changed symbols and caller evidence from the
+same commits when `trace-graph` is installed. Use `--no-launch` to preview the
+evidence locally.
+Under the prompt limit, Trace prioritizes changed-symbol locations and distinct
+candidate Go, JavaScript, and TypeScript test files, then distributes direct
+call sites across the symbols.
+Supported Hono route tests show the request line and the HTTP method when Graph
+can determine it. A path-only label means the request method was unresolved.
+JSON previews also provide source locations for displayed impact evidence.
+VS Code can open them at the exact reviewed commit.
+Graph builds with file-move evidence show both locations when a reviewed symbol
+moves between files, including when you select just the destination file.
+Add `--decision-query TEXT` with `trace-brain` to include matching project claims
+recorded by the base commit time and claim IDs for looking up captured evidence.
+Use `--rules REVIEW.md` to apply a team rules file from the review base. Trace
+reports the rules file's source commit so the CLI and VS Code can show which
+version governed the review.
+Committed JSON previews include a versioned `preview` field with changed-file
+counts and the locations of evidence sections in the reviewer prompt.
+See [pull request provenance](docs/cli.md#pull-request-provenance).
+
 Install once per macOS/Linux user, then run `trace login` from any directory.
 The CLI opens Trace's website and displays a short code to enter there. Approve
 this computer, then run `trace enable` once. Supported installed CLI and desktop
@@ -230,6 +295,10 @@ ordinary recall stay offline. The tool searches existing learned vectors and
 does not download models or build an index. Live installed-model qualification
 remains outstanding.
 
+Use `trace context 'task words' --learned-model MODEL --learned-hybrid`
+with a compatible Brain build to combine keyword and vector memory alongside
+recorded turns and code context. See [hybrid context](docs/companions.md#context-contract).
+
 `trace brain documents sync --root /path/to/docs` also ingests bounded DOCX
 main-body text. It uses the existing source exclusions, redaction and local-only
 publication policy. Paragraph/table text is searchable; comments, other document
@@ -238,7 +307,7 @@ before the previous memory index changes.
 
 Local chunk reads now close synchronously, including partial reads and errors. Sync protocol 2 transfers large files as bounded chunks in Team and Pro modes; upgrade the companion platform alongside the CLI. See [sync upgrade notes](docs/sync.md#protocol-2-upgrade) for repository identity changes and legacy hosted history.
 
-The CLI records Claude Code, Codex, Cursor Agent, Antigravity CLI (`agy`), OpenCode, Windsurf Cascade, Gemini CLI, Copilot CLI, Qwen Code, Factory Droid, Pi, Oh My Pi, Grok Build, Goose, Amp, Kilo, and Kiro turns, stores compressed keyframes, and supports log, show, rewind, status, why, blame, fork, resume, garbage collection, read-only MCP history tools, and [Agent Trace](https://agent-trace.dev) export of line attribution for the working tree, a commit or a commit range (`trace export --format agent-trace --rev A..B`), redacted per-session Markdown export (`trace export --format markdown --out DIR`), read-only import of git-ai attribution notes (`trace import --from git-ai`), and opt-in `Trace-Turn:` commit trailers (`trace config set commit-trailer on`; off by default, see the [CLI reference](docs/cli.md#commit-trailers)). The daemon stays resident until stopped, recovers automatically from the next agent session, and rotates its log. Rewind handles files changing into directories and back, removes empty directories created by earlier restores, preserves ignored files, refuses to replace an ignored, `.traceignore`d or non-regular file its undo step could not restore, and records the restored tree as the latest keyframe. A rewind that fails part-way names its undo step. It captures available assistant text, tool names, and read paths from agent hooks or transcripts. Optional Tree-sitter builds classify structural edits. An opt-in [Pro/Team sync client](docs/sync.md) uploads history in Worker-sized batches, appends corrections for completed turns and sessions, and can recover it into a fresh Git checkout through the separate Trace app. `trace login --auto-sync` opts a repository into background upload of existing and new history; without it, sync stays local until `trace sync` is run manually. `trace sync disable-auto` turns background upload off. `make test-sync` checks the client. Recent additions: `trace resume <step|session> --agent NAME` continues a session in another agent (for example a Claude Code session in Codex) with a redacted, size-capped handoff of the goal, turns, changed files and open items, optionally in a fork (see [cross-agent resume](docs/cli.md#cross-agent-resume)); `trace diff <a> <b>` compares any two keyframes, `trace messages` lists the conversation per turn, `trace worktree gc` cleans up Trace-created worktrees, `trace init --if-needed` is safe for scripts/agents, ops record per-edit actor attribution, and `trace doctor` self-diagnoses setup issues. The local CLI also offers keyword search across turns and messages with edited-path filters, recent-work dispatch, local activity reports, individual agent management, a timeline TUI, and diagnostics. See [quickstart](docs/quickstart.md), [CLI reference](docs/cli.md), and [privacy](docs/privacy.md).
+The CLI records Claude Code, Codex, Cursor Agent, Antigravity CLI (`agy`), OpenCode, Windsurf Cascade, Gemini CLI, Copilot CLI, Qwen Code, Factory Droid, Pi, Oh My Pi, Grok Build, Goose, Amp, Kilo, and Kiro turns, stores compressed keyframes, and supports log, show, rewind, status, why, blame, fork, resume, garbage collection, read-only MCP history tools, and [Agent Trace](https://agent-trace.dev) export of line attribution for the working tree, a commit or a commit range (`trace export --format agent-trace --rev A..B`), redacted per-session Markdown export (`trace export --format markdown --out DIR`), read-only import of git-ai attribution notes (`trace import --from git-ai`), and opt-in `Trace-Turn:` commit trailers (`trace config set commit-trailer on`; off by default, see the [CLI reference](docs/cli.md#commit-trailers)). The daemon stays resident until stopped, recovers automatically from the next agent session, and rotates its log. Rewind handles files changing into directories and back, removes empty directories created by earlier restores, preserves ignored files, refuses to replace an ignored, `.traceignore`d or non-regular file its undo step could not restore, and records the restored tree as the latest keyframe. Scoped undo recovers an interrupted rewind while preserving unrelated work and refusing overlapping edits. It captures available assistant text, tool names, and read paths from agent hooks or transcripts. Optional Tree-sitter builds classify structural edits. An opt-in [Pro/Team sync client](docs/sync.md) uploads history in Worker-sized batches, appends corrections for completed turns and sessions, and can recover it into a fresh Git checkout through the separate Trace app. `trace login --auto-sync` opts a repository into background upload of existing and new history; without it, sync stays local until `trace sync` is run manually. `trace sync disable-auto` turns background upload off. `make test-sync` checks the client. Recent additions: `trace resume <step|session> --agent NAME` continues a session in another agent (for example a Claude Code session in Codex) with a redacted, size-capped handoff of the goal, turns, changed files and open items, optionally in a fork (see [cross-agent resume](docs/cli.md#cross-agent-resume)); `trace diff <a> <b>` compares any two keyframes, `trace messages` lists the conversation per turn, `trace worktree gc` cleans up Trace-created worktrees, `trace init --if-needed` is safe for scripts/agents, ops record per-edit actor attribution, and `trace doctor` self-diagnoses setup issues. The local CLI also offers keyword search across turns and messages with edited-path filters, recent-work dispatch, local activity reports, individual agent management, a timeline TUI, and diagnostics. See [quickstart](docs/quickstart.md), [CLI reference](docs/cli.md), and [privacy](docs/privacy.md).
 
 `trace acp -- <agent>` (preview) records Agent Client Protocol agents run by Zed, JetBrains IDEs and other ACP editors through a byte-for-byte stdio proxy; see [ACP](docs/acp.md).
 

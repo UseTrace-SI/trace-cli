@@ -24,6 +24,7 @@ type Pairing struct {
 	ExpiresAt       int64  `json:"expires_at"`
 	Interval        int    `json:"interval"`
 	verifier        string
+	account         bool
 }
 
 func pairingRequest(ctx context.Context, client *http.Client, endpoint, path string, body any, out any) (int, error) {
@@ -89,12 +90,13 @@ func startPairing(ctx context.Context, client *http.Client, cfg Config, device s
 	if account {
 		validTarget = err == nil && verification.Path == "/connect" && verification.RawQuery == "" && validUserCode(out.UserCode)
 	} else {
-		validTarget = validTarget && verification.Query().Get("request") == out.ID
+		validTarget = validTarget && verification.Query().Get("request") == out.ID && (out.UserCode == "" || validUserCode(out.UserCode))
 	}
 	if err != nil || verification.Scheme != "https" || verification.Host != expected.Host || verification.User != nil || verification.Fragment != "" || !validTarget || len(out.ID) != 43 || out.ExpiresAt <= time.Now().UnixMilli() || out.ExpiresAt > time.Now().Add(15*time.Minute).UnixMilli() || out.Interval < 1 || out.Interval > 30 {
 		return Pairing{}, errors.New("trace server returned an invalid connection request")
 	}
 	out.verifier = verifier
+	out.account = account
 	return out, nil
 }
 
@@ -129,7 +131,7 @@ func WaitPairing(ctx context.Context, client *http.Client, endpoint string, pair
 				return Credentials{}, err
 			}
 			if status == http.StatusOK {
-				if pairing.UserCode != "" && out.Scope != "account" {
+				if pairing.account && out.Scope != "account" {
 					return Credentials{}, errors.New("trace server did not approve a computer connection")
 				}
 				if out.ConnectionID == "" || len(out.ConnectionID) > 128 || !strings.HasPrefix(out.AccessToken, "trace_") || len(out.AccessToken) != 49 || out.ExpiresAt <= time.Now().UnixMilli() {
@@ -175,7 +177,7 @@ func Whoami(ctx context.Context, client *http.Client, endpoint, token string) (W
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return WhoamiResult{}, errors.New("connection revoked or expired on server")
+		return WhoamiResult{}, ErrPersonalConnectionInactive
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return WhoamiResult{}, fmt.Errorf("whoami failed: %s", resp.Status)

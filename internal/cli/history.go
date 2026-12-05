@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -180,9 +181,10 @@ func showCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}
 		defer e.Close()
 		var prompt, reasoning, tools, agent string
+		var tokensIn, tokensOut int64
 		var tag string
-		err = e.DB.QueryRow(`SELECT COALESCE(t.prompt,''),COALESCE(t.reasoning,''),COALESCE(t.tool_calls,''),COALESCE(s.agent,''),COALESCE(k.tag,'')
-			FROM keyframes k LEFT JOIN turns t ON t.id=k.turn_id LEFT JOIN sessions s ON s.id=t.session_id WHERE k.seq=?`, seq).Scan(&prompt, &reasoning, &tools, &agent, &tag)
+		err = e.DB.QueryRow(`SELECT COALESCE(t.prompt,''),COALESCE(t.reasoning,''),COALESCE(t.tool_calls,''),COALESCE(s.agent,''),COALESCE(t.tokens_in,0),COALESCE(t.tokens_out,0),COALESCE(k.tag,'')
+			FROM keyframes k LEFT JOIN turns t ON t.id=k.turn_id LEFT JOIN sessions s ON s.id=t.session_id WHERE k.seq=?`, seq).Scan(&prompt, &reasoning, &tools, &agent, &tokensIn, &tokensOut, &tag)
 		if err != nil {
 			return fmt.Errorf("finding step: %w", err)
 		}
@@ -240,7 +242,7 @@ func showCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if truncated {
 			diffText += "\n... file content truncated at 1 MiB; the diff may be incomplete\n"
 		}
-		result := map[string]any{"step": seq, "tag": tag, "agent": agent, "prompt": prompt, "reasoning": reasoning, "tool_calls": tools, "files": files, "symbols": symbols, "diff": diffText, "truncated": truncated}
+		result := map[string]any{"step": seq, "tag": tag, "agent": agent, "prompt": prompt, "reasoning": reasoning, "tool_calls": tools, "tokens_in": tokensIn, "tokens_out": tokensOut, "files": files, "symbols": symbols, "diff": diffText, "truncated": truncated}
 		if *jsonOutput {
 			return json.NewEncoder(c.OutOrStdout()).Encode(result)
 		}
@@ -262,10 +264,33 @@ func rewindCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var glob string
 	var dryRun bool
 	var codeOnly bool
-	cmd := &cobra.Command{Use: "rewind <step>", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
-		seq, err := strconv.ParseInt(args[0], 10, 64)
-		if err != nil {
-			return fmt.Errorf("invalid step: %w", err)
+	var undo bool
+	var expectedPlan string
+	cmd := &cobra.Command{Use: "rewind [step]", Short: "Restore a keyframe or undo a rewind", Args: func(c *cobra.Command, args []string) error {
+		if undo {
+			return cobra.MaximumNArgs(1)(c, args)
+		}
+		return cobra.ExactArgs(1)(c, args)
+	}, RunE: func(c *cobra.Command, args []string) error {
+		if c.Flags().Changed("expect-plan") {
+			_, err := hex.DecodeString(expectedPlan)
+			if dryRun || err != nil || len(expectedPlan) != 64 || strings.ToLower(expectedPlan) != expectedPlan {
+				return fmt.Errorf("--expect-plan needs a 64-character lowercase preview ID and applies only when writing")
+			}
+		}
+		if undo && glob != "" {
+			return fmt.Errorf("--undo already uses the original rewind paths and cannot be combined with --files")
+		}
+		var seq int64
+		if len(args) == 1 {
+			var err error
+			seq, err = strconv.ParseInt(args[0], 10, 64)
+			if err != nil {
+				return fmt.Errorf("invalid step: %w", err)
+			}
+			if undo && seq <= 0 {
+				return fmt.Errorf("--undo requires a positive safety step when specified")
+			}
 		}
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
@@ -276,13 +301,44 @@ func rewindCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return err
 		}
 		defer e.Close()
-		safety, changed, err := e.Rewind(seq, glob, dryRun)
-		result := map[string]any{"step": seq, "safety_step": safety, "changed": changed, "dry_run": dryRun, "code_only": codeOnly}
+		var safety int64
+		var changed []string
+		var original engine.RewindUndo
+		result := map[string]any{"dry_run": dryRun, "code_only": codeOnly}
+		var approval *engine.RewindApproval
+		if dryRun || expectedPlan != "" {
+			approval = &engine.RewindApproval{Expected: expectedPlan}
+		}
+		if undo {
+			original, safety, changed, err = e.UndoRewindApproved(seq, dryRun, approval)
+			seq = original.Step
+			result["undo"] = true
+			result["interrupted"] = original.Pending
+		} else {
+			safety, changed, err = e.RewindApproved(seq, glob, dryRun, approval)
+		}
+		result["step"], result["safety_step"], result["changed"] = seq, safety, changed
 		if err != nil {
 			return rewindFailure(c, *jsonOutput, result, safety, err)
 		}
 		if *jsonOutput {
+			if approval != nil {
+				result["plan_id"], result["repo"] = approval.ID, root
+			}
 			return json.NewEncoder(c.OutOrStdout()).Encode(result)
+		}
+		if undo {
+			verb := "Undid"
+			if dryRun {
+				verb = "Preview undo of"
+			}
+			operation := "rewind"
+			if original.Pending {
+				operation = "interrupted rewind"
+			}
+			if _, err := fmt.Fprintf(c.OutOrStdout(), "%s %s at safety step %d\n", verb, operation, seq); err != nil {
+				return err
+			}
 		}
 		for _, p := range changed {
 			if _, err := fmt.Fprintln(c.OutOrStdout(), p); err != nil {
@@ -295,13 +351,15 @@ func rewindCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			}
 		}
 		if safety > 0 {
-			_, err = fmt.Fprintf(c.OutOrStdout(), "Undo with: trace rewind %d\n", safety)
+			_, err = fmt.Fprintf(c.OutOrStdout(), "Undo with: trace rewind --undo %d\n", safety)
 		}
 		return err
 	}}
 	cmd.Flags().StringVar(&glob, "files", "", "restore only paths matching glob")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show changes without writing")
 	cmd.Flags().BoolVar(&codeOnly, "code-only", false, "restore working tree files only and explicitly preserve conversation context")
+	cmd.Flags().BoolVar(&undo, "undo", false, "undo the last rewind or the given safety step, preserving unrelated edits")
+	cmd.Flags().StringVar(&expectedPlan, "expect-plan", "", "apply only if this ID still matches the JSON preview")
 	return cmd
 }
 
@@ -312,7 +370,7 @@ func rewindFailure(c *cobra.Command, jsonOutput bool, result map[string]any, saf
 	if safety == 0 {
 		return err
 	}
-	err = fmt.Errorf("%w (the tree may be partly restored; undo with: trace rewind %d)", err, safety)
+	err = fmt.Errorf("%w (the tree may be partly restored; undo with trace rewind --undo %d, or preview the full safety keyframe with trace rewind %d --dry-run)", err, safety, safety)
 	if jsonOutput {
 		result["error"] = err.Error()
 		if encodeErr := json.NewEncoder(c.OutOrStdout()).Encode(result); encodeErr != nil {

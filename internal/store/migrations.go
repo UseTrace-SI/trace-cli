@@ -345,5 +345,13 @@ CREATE INDEX IF NOT EXISTS comments_file ON comments(file, line);`
 INSERT OR IGNORE INTO schema_version(version) VALUES(16);`); err != nil {
 		return fmt.Errorf("creating imported attributions: %w", err)
 	}
+	// Rewind plans refer to a specific local working tree and its Git ref.
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS rewind_plans (
+  safety_id TEXT PRIMARY KEY REFERENCES keyframes(id) ON DELETE CASCADE,
+  target_hash TEXT NOT NULL, git_ref TEXT NOT NULL,
+  pending INTEGER NOT NULL CHECK(pending IN (0,1)));
+INSERT OR IGNORE INTO schema_version(version) VALUES(17);`); err != nil {
+		return fmt.Errorf("creating local rewind plans: %w", err)
+	}
 	return nil
 }
