@@ -605,7 +605,7 @@ func waitForDaemons(t *testing.T, root string, stop bool) {
 // uses only shell builtins, since PATH holds nothing else.
 func (s *sandbox) stubAgent(name string) {
 	s.t.Helper()
-	script := "#!/bin/sh\n{\n\tprintf '%s\\n' '" + name + "' \"$@\"\n" +
+	script := "#!/bin/sh\numask 002\n{\n\tprintf '%s\\n' '" + name + "' \"$@\"\n" +
 		"\twhile IFS= read -r line; do printf '%s\\n' \"$line\"; done\n" +
 		"\t[ -z \"$line\" ] || printf '%s\\n' \"$line\"\n" +
 		"} >> \"$TRACE_STUB_DIR/" + name + ".log\"\n" +
