@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"time"
@@ -14,6 +13,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/UseTrace-SI/trace-cli/internal/event"
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 )
 
 // pollCursor retains fingerprints in an overlap window to tolerate updates
@@ -74,11 +74,7 @@ func Run(ctx context.Context, root, dbPath string, process func(event.Event) err
 		case <-timer.C:
 		}
 	}
-	uri := url.URL{Scheme: "file", Path: dbPath}
-	query := uri.Query()
-	query.Set("mode", "ro")
-	uri.RawQuery = query.Encode()
-	db, err := sql.Open("sqlite", uri.String())
+	db, err := sql.Open("sqlite", platform.FileURI(dbPath, "mode=ro"))
 	if err != nil {
 		return fmt.Errorf("opening OpenCode db: %w", err)
 	}

@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 )
 
 const maxBundleBytes int64 = 4 << 30
@@ -198,7 +198,7 @@ func stripBundleHistory(ctx context.Context, snapshot string, bs, staged *blob.S
 	if err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: abs}).String())
+	db, err := sql.Open("sqlite", platform.FileURI(abs, ""))
 	if err != nil {
 		return nil, err
 	}
