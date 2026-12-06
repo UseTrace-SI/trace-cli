@@ -1,6 +1,9 @@
 package hookcmd
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -85,5 +88,160 @@ func TestIsTraceHook(t *testing.T) {
 				t.Fatalf("IsTraceHook(%q, %q) = %t, want %t", tc.command, tc.agent, got, tc.want)
 			}
 		})
+	}
+}
+
+func writeExecutable(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func noLookPath(string) (string, error) { return "", exec.ErrNotFound }
+
+// A Homebrew install runs from a versioned Cellar keg that `brew upgrade`
+// deletes. Hooks must name the opt link instead.
+func TestStablePathAvoidsHomebrewCellar(t *testing.T) {
+	prefix := t.TempDir()
+	keg := filepath.Join(prefix, "Cellar", "trace", "0.0.1", "bin", "trace")
+	writeExecutable(t, keg)
+	for _, dir := range []string{filepath.Join(prefix, "opt"), filepath.Join(prefix, "bin")} {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join("..", "Cellar", "trace", "0.0.1"), filepath.Join(prefix, "opt", "trace")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("..", "Cellar", "trace", "0.0.1", "bin", "trace"), filepath.Join(prefix, "bin", "trace")); err != nil {
+		t.Fatal(err)
+	}
+	// Linux reports the resolved keg path; the user typed `trace`.
+	got := stable(keg, "trace", noLookPath)
+	if want := filepath.Join(prefix, "opt", "trace", "bin", "trace"); got != want {
+		t.Fatalf("stable = %q, want %q", got, want)
+	}
+	// The PATH entry (prefix/bin/trace) wins when it is found first.
+	look := func(string) (string, error) { return filepath.Join(prefix, "bin", "trace"), nil }
+	if got := stable(keg, "trace", look); got != filepath.Join(prefix, "bin", "trace") {
+		t.Fatalf("stable with PATH = %q", got)
+	}
+}
+
+// Simulated upgrade: bin/trace links to v1, hooks are written, the link moves
+// to v2 and v1 is deleted. The hook path must still run.
+func TestStablePathSurvivesSymlinkSwap(t *testing.T) {
+	dir := t.TempDir()
+	v1, v2 := filepath.Join(dir, "v1", "trace"), filepath.Join(dir, "v2", "trace")
+	writeExecutable(t, v1)
+	writeExecutable(t, v2)
+	link := filepath.Join(dir, "bin", "trace")
+	if err := os.MkdirAll(filepath.Dir(link), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(v1, link); err != nil {
+		t.Fatal(err)
+	}
+	look := func(string) (string, error) { return link, nil }
+	for _, invoked := range []string{link, "trace"} {
+		got := stable(v1, invoked, look)
+		if got != link {
+			t.Fatalf("invoked as %q: stable = %q, want %q", invoked, got, link)
+		}
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(v2, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Dir(v1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckExecutable(link); err != nil {
+		t.Fatalf("hook executable after upgrade: %v", err)
+	}
+}
+
+func TestStablePathIgnoresOtherExecutablesAndRelativePath(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "real", "trace")
+	other := filepath.Join(dir, "other", "trace")
+	writeExecutable(t, exe)
+	writeExecutable(t, other)
+	look := func(string) (string, error) { return other, nil }
+	if got := stable(exe, "trace", look); got != exe {
+		t.Fatalf("a different trace on PATH was chosen: %q", got)
+	}
+	dot := func(string) (string, error) { return "trace", exec.ErrDot }
+	if got := stable(exe, "trace", dot); got != exe {
+		t.Fatalf("relative PATH match chosen: %q", got)
+	}
+}
+
+func TestStablePathFallsBackToVersionedExecutable(t *testing.T) {
+	keg := filepath.Join(t.TempDir(), "Cellar", "trace", "1.0.0", "bin", "trace")
+	writeExecutable(t, keg)
+	if got := stable(keg, "trace", noLookPath); got != keg {
+		t.Fatalf("stable = %q, want the only existing path %q", got, keg)
+	}
+}
+
+func TestIsVersioned(t *testing.T) {
+	for path, want := range map[string]bool{
+		"/opt/homebrew/Cellar/trace/0.0.1/bin/trace":              true,
+		"/home/linuxbrew/.linuxbrew/Cellar/trace/1.0.0/bin/trace": true,
+		"/nix/store/abc123-trace-0.0.1/bin/trace":                 true,
+		"/opt/homebrew/opt/trace/bin/trace":                       false,
+		"/opt/homebrew/bin/trace":                                 false,
+		"/home/me/.nix-profile/bin/trace":                         false,
+		"/usr/local/bin/trace":                                    false,
+	} {
+		if got := IsVersioned(path); got != want {
+			t.Errorf("IsVersioned(%q) = %t, want %t", path, got, want)
+		}
+	}
+}
+
+func TestReferences(t *testing.T) {
+	content := strings.Join([]string{
+		`{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/opt/homebrew/Cellar/trace/1.0.0/bin/trace hook claude-code Stop"}]}]}}`,
+		`'/Users/a b/trace' --repo '/Users/a b/repo' hook cline TaskComplete >/dev/null 2>&1`,
+		`printf '%s\n' '{"cancel":false}'`,
+		`	'/tmp/it'\''s/trace' trailer-hook "$1" "$2" >/dev/null 2>&1 || true`,
+		`const traceBin = "/usr/local/bin/trace";`,
+		`const repoRoot = "/repo";`,
+		`/usr/bin/other hook agy Stop`,
+		`echo /opt/homebrew/Cellar/trace/1.0.0/bin/trace hook claude-code Stop`,
+	}, "\n")
+	got := References([]byte(content))
+	want := []string{"/Users/a b/trace", "/tmp/it's/trace", "/opt/homebrew/Cellar/trace/1.0.0/bin/trace", "/usr/local/bin/trace"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("References = %q, want %q", got, want)
+	}
+	if got := References([]byte("trace hook claude-code Stop")); len(got) != 0 {
+		t.Fatalf("bare command has no path: %q", got)
+	}
+}
+
+func TestCheckExecutable(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "trace")
+	writeExecutable(t, exe)
+	if err := CheckExecutable(exe); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckExecutable(filepath.Join(dir, "missing")); !os.IsNotExist(err) {
+		t.Fatalf("missing: %v", err)
+	}
+	if err := os.Chmod(exe, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckExecutable(exe); err != ErrNotExecutable {
+		t.Fatalf("not executable: %v", err)
 	}
 }
