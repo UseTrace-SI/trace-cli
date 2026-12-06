@@ -10,7 +10,7 @@ implements. Adding an agent therefore takes:
 - **the agent's own package**, `internal/adapters/<agent>/`, for its payload
   parser, its configuration installer and any plugin or bridge source;
 - **test data**: unit tests in that package, hook payloads and list entries
-  in the golden tests, and a README row.
+  in the golden tests, and documentation (see step 5).
 
 No file in `internal/cli`, `internal/engine` or `internal/daemon` changes. Outside
 `internal/adapters`, only the golden test data and the documentation do.
@@ -112,9 +112,16 @@ it prints and writes with `cmd/trace/testdata/golden`.
 
 ## 5. Document it
 
-- Add a row to the README integration table only after live verification,
-  and set `Verified` in `Capabilities` at the same time.
-- Describe the setup and its limits in `docs/cli.md` or `docs/quickstart.md`.
+- Add the agent to the table in [agent integrations](agents.md#all-integrations)
+  and describe its setup and limits in a section of that page.
+- A new adapter starts as `Preview`: add its name to the Preview list in the
+  README's "Supported agents" section.
+- Only after live verification, set `Verified` in `Capabilities` and, in the
+  same change, add a row that starts with `| <Display name> | Real ` to the
+  README's verified table and to [status](status.md#agent-integrations).
+  `TestVerifiedAgentsMatchReadme` requires that row for every `Verified`
+  adapter and rejects it for a `Preview` one.
+- Add a line to the unreleased section at the top of `CHANGELOG.md`.
 
 Run `make lint test` before review.
 
