@@ -29,12 +29,35 @@ func stopRequested(dir string, pid int) bool {
 	return err == nil && requested == pid
 }
 
+// stopMarkerSlack is how much older than the process a stop request may
+// look and still be meant for it. A file's modification time can lag the
+// clock: some file systems round it down, FAT to two seconds.
+const stopMarkerSlack = 2 * time.Second
+
+// staleStopRequest reports whether the stop marker in dir names pid but was
+// written before the process pid, which began at started, existed. Such a
+// marker was meant for an earlier process that had the same PID.
+func staleStopRequest(dir string, pid int, started time.Time) bool {
+	if !stopRequested(dir, pid) {
+		return false
+	}
+	info, err := os.Lstat(filepath.Join(dir, daemonStopName))
+	return err == nil && info.ModTime().Before(started.Add(-stopMarkerSlack))
+}
+
 // watchStopMarker calls stop once the stop marker in dir names pid, checking
-// every interval until ctx is done. A marker found before the first check
-// was written for an earlier daemon and is removed.
-func watchStopMarker(ctx context.Context, dir string, pid int, interval time.Duration, stop func()) {
+// every interval until ctx is done. The process pid began at started.
+//
+// A request can arrive before the watch begins, while the daemon is still
+// opening its database, so a marker that is already there and names pid is
+// honoured at the first check. Only one written before started is removed:
+// it was left for an earlier process with the same PID. A marker that names
+// another PID never stops this daemon and is left alone.
+func watchStopMarker(ctx context.Context, dir string, pid int, started time.Time, interval time.Duration, stop func()) {
 	marker := filepath.Join(dir, daemonStopName)
-	_ = os.Remove(marker)
+	if staleStopRequest(dir, pid, started) {
+		_ = os.Remove(marker)
+	}
 	go func() {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
