@@ -12,12 +12,12 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
 	"github.com/UseTrace-SI/trace-cli/internal/companions"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -25,8 +25,8 @@ const maxCompanionToolBytes = 512 << 10
 
 func companionBinary(name string) (string, error) {
 	if self, err := os.Executable(); err == nil {
-		candidate := filepath.Join(filepath.Dir(self), name)
-		if info, stErr := os.Stat(candidate); stErr == nil && !info.IsDir() && info.Mode()&0111 != 0 {
+		candidate := filepath.Join(filepath.Dir(self), platform.ProgramFile(name))
+		if info, stErr := os.Stat(candidate); stErr == nil && !info.IsDir() && platform.IsProgram(info) {
 			return candidate, nil
 		}
 	}
@@ -84,10 +84,10 @@ func runCompanionReadOnly(ctx context.Context, root, binary string, args ...stri
 	defer cancel()
 	cmd := exec.CommandContext(tctx, bin, args...)
 	cmd.Dir = root
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	group := platform.NewProcessGroup(cmd)
 	cmd.Cancel = func() error {
 		if cmd.Process != nil {
-			return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			return group.Kill()
 		}
 		return nil
 	}
@@ -95,7 +95,7 @@ func runCompanionReadOnly(ctx context.Context, root, binary string, args ...stri
 	outLimited := &limitedWriter{w: &stdout, remaining: maxCompanionToolBytes}
 	cmd.Stdout = outLimited
 	cmd.Stderr = &limitedWriter{w: &stderr, remaining: 4096}
-	if err := cmd.Run(); err != nil {
+	if err := group.Run(); err != nil {
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
 			msg = err.Error()
