@@ -6,7 +6,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
+
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 )
 
 const CheckpointBranch = "trace/checkpoints/v1"
@@ -46,12 +47,12 @@ func checkpointLock(root string) (func(), error) {
 	if err != nil {
 		return nil, fmt.Errorf("opening checkpoint lock: %w", err)
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+	if err := platform.LockExclusive(f); err != nil {
 		f.Close()
 		return nil, fmt.Errorf("locking checkpoints: %w", err)
 	}
 	return func() {
-		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		_ = platform.Unlock(f)
 		_ = f.Close()
 	}, nil
 }

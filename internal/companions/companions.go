@@ -14,6 +14,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 )
 
 const protocol = 1
@@ -133,9 +135,9 @@ func run(ctx context.Context, root, program string, timeout time.Duration, reply
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe, args...)
 	cmd.Dir = root
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	group := platform.NewProcessGroup(cmd)
 	cmd.Cancel = func() error {
-		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		err := group.Kill()
 		if err == syscall.ESRCH {
 			return os.ErrProcessDone
 		}
@@ -145,7 +147,7 @@ func run(ctx context.Context, root, program string, timeout time.Duration, reply
 	stdout := &cappedBuffer{limit: maxOutput, cancel: cancel}
 	stderr := &cappedBuffer{limit: 4096, cancel: cancel}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
-	if err := cmd.Run(); err != nil {
+	if err := group.Run(); err != nil {
 		if stdout.exceeded || stderr.exceeded {
 			return State{Status: "output_limit"}
 		}

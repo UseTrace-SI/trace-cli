@@ -11,6 +11,7 @@ import (
 
 	"github.com/UseTrace-SI/trace-cli/internal/adapters"
 	"github.com/UseTrace-SI/trace-cli/internal/daemon"
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 	"github.com/UseTrace-SI/trace-cli/internal/repo"
 	"github.com/UseTrace-SI/trace-cli/internal/syncclient"
@@ -133,6 +134,8 @@ func doctorCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		// own ephemeral key, so markers stop matching across processes.
 		if path, err := redact.CheckMarkerKey(); err != nil {
 			add("redaction key", false, err.Error())
+		} else if !platform.ChecksFileAccess {
+			add("redaction key", true, path+" (access control not verified on Windows)")
 		} else {
 			add("redaction key", true, path)
 		}

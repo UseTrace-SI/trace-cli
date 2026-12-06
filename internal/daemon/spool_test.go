@@ -11,11 +11,11 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/event"
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 )
 
 func TestSpoolRetainsFailedFrames(t *testing.T) {
@@ -195,13 +195,13 @@ func TestContendedSpoolUsesNonblockingOverflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+	if err := platform.LockExclusive(f); err != nil {
 		t.Fatal(err)
 	}
 	locked := true
 	defer func() {
 		if locked {
-			_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+			_ = platform.Unlock(f)
 		}
 	}()
 	var durations []time.Duration
@@ -217,7 +217,7 @@ func TestContendedSpoolUsesNonblockingOverflow(t *testing.T) {
 	if durations[60] >= 20*time.Millisecond {
 		t.Fatalf("contended spool p95=%s", durations[60])
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_UN); err != nil {
+	if err := platform.Unlock(f); err != nil {
 		t.Fatal(err)
 	}
 	locked = false
@@ -917,33 +917,3 @@ const (
 	limitedWriteSucceeded = 3
 	limitedWriteSkipped   = 4
 )
-
-// TestLimitedSpoolWriteHelper runs in a child process for
-// TestShortSpoolWriteKeepsNextFrame: it lowers RLIMIT_FSIZE and sends one
-// frame that cannot fit, exiting 0 when the send fails as expected.
-func TestLimitedSpoolWriteHelper(t *testing.T) {
-	spec := os.Getenv("TRACE_TEST_LIMITED_SPOOL")
-	if spec == "" {
-		t.Skip("helper process only")
-	}
-	i := strings.LastIndexByte(spec, ':')
-	dir := spec[:i]
-	limit, err := strconv.ParseUint(spec[i+1:], 10, 64)
-	if err != nil {
-		os.Exit(2)
-	}
-	var rlimit syscall.Rlimit
-	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &rlimit); err != nil {
-		os.Exit(2)
-	}
-	rlimit.Cur = limit
-	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &rlimit); err != nil {
-		fmt.Println(err)
-		os.Exit(limitedWriteSkipped)
-	}
-	if err := Send(dir, event.Event{Kind: event.TurnContext, Agent: "test", At: 2, Text: strings.Repeat("context ", 50)}); err == nil {
-		os.Exit(limitedWriteSucceeded)
-	}
-	fmt.Println("limited write failed as expected")
-	os.Exit(0)
-}

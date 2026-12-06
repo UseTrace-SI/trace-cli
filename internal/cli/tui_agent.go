@@ -4,17 +4,16 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/companions"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	mcpserver "github.com/UseTrace-SI/trace-cli/internal/mcp"
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -196,21 +195,21 @@ func tuiAgentShellExec(root, cmdLine string) tea.Cmd {
 		start := time.Now()
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		c := exec.CommandContext(ctx, "sh", "-c", cmdLine)
+		c := platform.ShellCommand(ctx, cmdLine)
 		if root != "" {
 			c.Dir = root
 		}
-		c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		group := platform.NewProcessGroup(c)
 		c.Cancel = func() error {
 			if c.Process != nil {
-				return syscall.Kill(-c.Process.Pid, syscall.SIGKILL)
+				return group.Kill()
 			}
 			return nil
 		}
 		buf := &cappedShellBuffer{limit: 65536}
 		c.Stdout = buf
 		c.Stderr = buf
-		err := c.Run()
+		err := group.Run()
 		raw := buf.buf.String()
 		if buf.truncated {
 			raw += "\n… (output truncated at 64 KiB)"

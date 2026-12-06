@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	_ "modernc.org/sqlite"
 )
 
@@ -29,8 +30,7 @@ func Open(path string) (*DB, error) {
 		if err != nil {
 			return nil, fmt.Errorf("resolving database path: %w", err)
 		}
-		u := url.URL{Scheme: "file", Path: filepath.ToSlash(absolute), RawQuery: parameters.Encode()}
-		dsn = u.String()
+		dsn = platform.FileURI(absolute, parameters.Encode())
 	}
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {

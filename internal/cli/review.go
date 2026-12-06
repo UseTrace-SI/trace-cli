@@ -17,6 +17,7 @@ import (
 
 	"github.com/UseTrace-SI/trace-cli/internal/adapters"
 	"github.com/UseTrace-SI/trace-cli/internal/attribution"
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 	"github.com/UseTrace-SI/trace-cli/internal/review"
 	"github.com/spf13/cobra"
@@ -498,9 +499,9 @@ func runReviewAgent(parent context.Context, name, root, prompt string, timeout t
 	defer cancel()
 	binary, args, _ := reviewAgentCommand(name)
 	process := exec.CommandContext(ctx, binary, args...)
-	process.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	group := platform.NewProcessGroup(process)
 	process.Cancel = func() error {
-		err := syscall.Kill(-process.Process.Pid, syscall.SIGKILL)
+		err := group.Kill()
 		if err == syscall.ESRCH {
 			return os.ErrProcessDone
 		}
@@ -512,7 +513,7 @@ func runReviewAgent(parent context.Context, name, root, prompt string, timeout t
 	process.Stdout = &stdout
 	process.Stderr = &stderr
 	process.WaitDelay = time.Second
-	err := process.Run()
+	err := group.Run()
 	r := reviewResult{Agent: name, Status: "completed", Output: (redact.Redactor{}).Text(stdout.text()), Truncated: stdout.truncated}
 	if err != nil {
 		r.Status = "failed"

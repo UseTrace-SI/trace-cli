@@ -21,6 +21,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 )
 
 const maxBinary = 32 * 1024 * 1024
@@ -116,10 +118,6 @@ func parseManifest(data []byte) (Manifest, error) {
 	}
 	return result, ValidateManifest(result)
 }
-func owned(info os.FileInfo) bool {
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	return ok && stat.Uid == uint32(os.Getuid())
-}
 func privateDirectory(path string, create bool) error {
 	if create {
 		if err := os.MkdirAll(path, 0700); err != nil {
@@ -143,7 +141,7 @@ func regular(root *os.Root, name string, limit int) ([]byte, error) {
 	if !before.Mode().IsRegular() || before.Size() > int64(limit) {
 		return nil, fmt.Errorf("plugin input must be a bounded regular file")
 	}
-	file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	file, err := platform.OpenInRootNoFollow(root, name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -162,6 +160,9 @@ func regular(root *os.Root, name string, limit int) ([]byte, error) {
 	return data, nil
 }
 func (manager Manager) check(create bool) error {
+	if err := supported(); err != nil {
+		return err
+	}
 	if !filepath.IsAbs(manager.Root) || filepath.Clean(manager.Root) != manager.Root {
 		return fmt.Errorf("plugin root must be canonical and absolute")
 	}
@@ -208,7 +209,7 @@ func (manager Manager) lock() (func(), error) {
 	} else if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
-	file, err := root.OpenFile("manager.lock", os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
+	file, err := platform.OpenInRootNoFollow(root, "manager.lock", os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return nil, err
 	}
@@ -217,11 +218,11 @@ func (manager Manager) lock() (func(), error) {
 		file.Close()
 		return nil, fmt.Errorf("plugin lock is not safely owned")
 	}
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := platform.TryLockExclusive(file); err != nil {
 		file.Close()
 		return nil, fmt.Errorf("another plugin operation is active")
 	}
-	return func() { _ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN); file.Close() }, nil
+	return func() { _ = platform.Unlock(file); file.Close() }, nil
 }
 func atomicFile(path string, data []byte, mode os.FileMode) error {
 	file, err := os.CreateTemp(filepath.Dir(path), ".plugin-stage-")
@@ -515,11 +516,11 @@ func (manager Manager) Install(bundle string, allowDowngrade bool) (Receipt, err
 	} else if err != nil {
 		return receipt, err
 	}
-	var space syscall.Statfs_t
-	if err := syscall.Statfs(manager.Root, &space); err != nil {
+	free, err := platform.FreeDiskSpace(manager.Root)
+	if err != nil {
 		return receipt, err
 	}
-	if uint64(space.Bavail)*uint64(space.Bsize) < uint64(manifest.Bytes)*2+64*1024*1024 {
+	if free < uint64(manifest.Bytes)*2+64*1024*1024 {
 		return receipt, fmt.Errorf("insufficient free space for a safe plugin install")
 	}
 	if err := privateDirectory(parent, true); err != nil {

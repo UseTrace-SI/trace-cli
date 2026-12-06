@@ -76,20 +76,6 @@ Trace is initialized are recorded as agent "acp:<name>".`,
 	return cmd
 }
 
-// reraise ends Trace with the signal that terminated the agent, so the
-// editor sees the same termination. Signals that would dump core, and any
-// that do not end the process, fall back to exit status 128 + N.
-func reraise(sig syscall.Signal) {
-	switch sig {
-	case syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGKILL, syscall.SIGPIPE:
-	default:
-		return
-	}
-	signal.Reset(sig)
-	_ = syscall.Kill(os.Getpid(), sig)
-	time.Sleep(100 * time.Millisecond)
-}
-
 // acpAgentName derives a stable agent name from the command, for example
 // "/usr/bin/claude-agent-acp" -> "claude-agent-acp".
 func acpAgentName(command string) string {

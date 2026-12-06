@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"modernc.org/sqlite"
@@ -85,7 +86,12 @@ func TestOpenConfiguresReplacementConnections(t *testing.T) {
 }
 
 func TestOpenPreservesSpecialCharactersInDatabasePaths(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "project #?% &", "trace.db")
+	name := "project #?% &"
+	if runtime.GOOS == "windows" {
+		// A Windows file name cannot contain "?".
+		name = "project #% &"
+	}
+	path := filepath.Join(t.TempDir(), name, "trace.db")
 	db, err := Open(path)
 	if err != nil {
 		t.Fatal(err)

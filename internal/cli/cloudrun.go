@@ -22,6 +22,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 	"github.com/UseTrace-SI/trace-cli/internal/syncclient"
 	"github.com/spf13/cobra"
@@ -66,7 +67,7 @@ func openCloudFile(anchor *os.Root, rel string) (*os.File, error) {
 	if err != nil || !expected.Mode().IsRegular() {
 		return nil, fmt.Errorf("upload must be a regular file without symlinks")
 	}
-	file, err := current.OpenFile(leaf, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	file, err := platform.OpenInRootNoFollow(current, leaf, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}

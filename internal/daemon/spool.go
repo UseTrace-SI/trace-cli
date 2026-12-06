@@ -12,10 +12,10 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/event"
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 )
 
 const (
@@ -117,13 +117,13 @@ func appendSpoolFrame(dir string, b []byte) error {
 		return fmt.Errorf("opening spool: %w", err)
 	}
 	defer f.Close()
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+	if err := platform.TryLockExclusive(f); err != nil {
+		if platform.LockHeld(err) {
 			return appendOverflow(dir, b)
 		}
 		return fmt.Errorf("locking spool: %w", err)
 	}
-	defer syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	defer platform.Unlock(f)
 	// Once overflow is active, later fallback writes use the same queue so
 	// they cannot overtake already completed overflow writes.
 	if _, err := os.Stat(filepath.Join(dir, spoolOverflowMarker)); err == nil {
@@ -166,7 +166,7 @@ func overflowLock(dir string) (*os.File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("opening spool overflow lock: %w", err)
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+	if err := platform.LockExclusive(f); err != nil {
 		f.Close()
 		return nil, fmt.Errorf("locking spool overflow: %w", err)
 	}
@@ -181,7 +181,7 @@ func appendOverflow(dir string, b []byte) error {
 		return err
 	}
 	defer func() {
-		_ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+		_ = platform.Unlock(lock)
 		_ = lock.Close()
 	}()
 	marker, err := openStateFile(filepath.Join(dir, spoolOverflowMarker), os.O_CREATE|os.O_WRONLY)
@@ -293,13 +293,13 @@ func drainSpool(dir string, consume func(event.Event) error, giveUp func(frame [
 		return fmt.Errorf("opening spool: %w", err)
 	}
 	defer f.Close()
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+	if err := platform.LockExclusive(f); err != nil {
 		return fmt.Errorf("locking spool: %w", err)
 	}
 	locked := true
 	defer func() {
 		if locked {
-			_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+			_ = platform.Unlock(f)
 		}
 	}()
 	var head []byte
@@ -339,7 +339,7 @@ func drainSpool(dir string, consume func(event.Event) error, giveUp func(frame [
 	if err := clearOverflowMarker(dir); err != nil {
 		return err
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_UN); err != nil {
+	if err := platform.Unlock(f); err != nil {
 		return fmt.Errorf("unlocking spool: %w", err)
 	}
 	locked = false
@@ -458,7 +458,7 @@ func clearOverflowMarker(dir string) error {
 		return err
 	}
 	defer func() {
-		_ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+		_ = platform.Unlock(lock)
 		_ = lock.Close()
 	}()
 	// Recheck under the lock; another writer may have cleared it already.
