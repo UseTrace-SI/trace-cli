@@ -8,7 +8,9 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: cli-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  # A manual run has its own group, as in ci.yml: it must neither cancel nor
+  # be cancelled by the push and pull request runs of the same branch.
+  group: cli-${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && 'manual-' || '' }}${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 jobs:
   install-ps1:
@@ -58,13 +60,12 @@ jobs:
         if: ${{ !cancelled() }}
         shell: cmd
         run: powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\install_ps1_test.ps1 -Live
+  # Windows only. On Linux and macOS the generator is vetted and tested by
+  # `make lint test` in ci.yml, whose Windows jobs also vet it for Windows;
+  # running its tests on Windows is the part no other job does.
   scoop:
-    name: Scoop manifest generator (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    name: Scoop manifest generator (windows-latest)
+    runs-on: windows-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -73,7 +74,6 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: '1.27.4'
-      - run: go vet ./scripts/scoop
       - run: go test -count=1 ./scripts/scoop
   nix:
     name: Nix flake
