@@ -617,3 +617,42 @@ func TestProgramHelpers(t *testing.T) {
 		t.Fatalf("ProgramFile added a second extension: %q", got)
 	}
 }
+
+// A path that starts with a drive letter must not put the drive where a URI
+// has its authority: SQLite refuses "file://D:/...".
+func TestFileURI(t *testing.T) {
+	for _, tc := range []struct{ path, query, want string }{
+		{"/home/u/repo/.trace/trace.db", "", "file:///home/u/repo/.trace/trace.db"},
+		{"/home/u/repo/.trace/trace.db", "mode=ro", "file:///home/u/repo/.trace/trace.db?mode=ro"},
+		{"D:/a/_temp/repo/.trace/trace.db", "_txlock=immediate", "file:///D:/a/_temp/repo/.trace/trace.db?_txlock=immediate"},
+		{"c:/Users/A B/x#y?z.db", "", "file:///c:/Users/A%20B/x%23y%3Fz.db"},
+		{"/tmp/a b/x#y?z%.db", "", "file:///tmp/a%20b/x%23y%3Fz%25.db"},
+	} {
+		if got := FileURI(tc.path, tc.query); got != tc.want {
+			t.Errorf("FileURI(%q, %q) = %q, want %q", tc.path, tc.query, got, tc.want)
+		}
+	}
+}
+
+func TestReplaceFile(t *testing.T) {
+	dir := t.TempDir()
+	from, to := filepath.Join(dir, "new"), filepath.Join(dir, "state")
+	if err := os.WriteFile(to, []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(from, []byte("new"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReplaceFile(from, to); err != nil {
+		t.Fatalf("ReplaceFile over an existing file: %v", err)
+	}
+	if b, err := os.ReadFile(to); err != nil || string(b) != "new" {
+		t.Fatalf("the replaced file holds %q, %v", b, err)
+	}
+	if _, err := os.Lstat(from); !os.IsNotExist(err) {
+		t.Fatalf("the renamed file is still at its old path: %v", err)
+	}
+	if err := ReplaceFile(filepath.Join(dir, "missing"), to); !os.IsNotExist(err) {
+		t.Fatalf("ReplaceFile of a missing file = %v, want a not-exist error", err)
+	}
+}
