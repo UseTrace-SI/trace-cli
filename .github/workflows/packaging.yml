@@ -1,0 +1,87 @@
+name: Packaging
+on:
+  push:
+  pull_request:
+  # Also starts the install-ps1-live job, which is not run for a push or a
+  # pull request because it depends on the production site.
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cli-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  install-ps1:
+    name: install.ps1 (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: PSScriptAnalyzer
+        shell: bash
+        run: pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/install_ps1_test.ps1 -Lint -InstallAnalyzer
+      - name: Fixture release tests (PowerShell 7)
+        shell: bash
+        env:
+          # Lets the Windows run exercise -AddToPath against the runner's user PATH.
+          TRACE_INSTALLER_TEST_USER_PATH: '1'
+        run: pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/install_ps1_test.ps1
+      - name: Fixture release tests (Windows PowerShell 5.1)
+        if: runner.os == 'Windows'
+        shell: cmd
+        env:
+          TRACE_INSTALLER_TEST_USER_PATH: '1'
+        run: powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\install_ps1_test.ps1
+  # No shim: the installer's own downloads from the production site. It passes
+  # when the latest release installs and runs, or when that release has no
+  # Windows archive yet and the installer says so. Started by hand only, so
+  # that the state of usetrace.si never decides whether a change can merge.
+  install-ps1-live:
+    name: install.ps1 against usetrace.si
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Real downloads from usetrace.si (PowerShell 7)
+        shell: bash
+        run: pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/install_ps1_test.ps1 -Live
+      - name: Real downloads from usetrace.si (Windows PowerShell 5.1)
+        if: ${{ !cancelled() }}
+        shell: cmd
+        run: powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\install_ps1_test.ps1 -Live
+  scoop:
+    name: Scoop manifest generator (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.4'
+      - run: go vet ./scripts/scoop
+      - run: go test -count=1 ./scripts/scoop
+  nix:
+    name: Nix flake
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Evaluates all four systems, builds x86_64-linux and runs the binary.
+      - run: ./scripts/nix_flake_test.sh

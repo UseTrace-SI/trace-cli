@@ -25,3 +25,14 @@ e2e:
 	./scripts/e2e.sh
 perf:
 	./scripts/perf.sh
+
+# Packaging checks (see .github/workflows/packaging.yml). The installer tests
+# use pwsh when it is installed and the PowerShell container image otherwise;
+# the flake check runs in the Nix container image.
+.PHONY: test-install-ps1 lint-install-ps1 test-nix
+test-install-ps1:
+	./scripts/install_ps1_test.sh
+lint-install-ps1:
+	./scripts/install_ps1_test.sh -Lint -InstallAnalyzer
+test-nix:
+	./scripts/nix_flake_test.sh
