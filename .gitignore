@@ -12,3 +12,6 @@ bin/
 *.prof
 __pycache__/
 *.py[cod]
+# `nix build` output links
+/result
+/result-*

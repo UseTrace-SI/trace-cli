@@ -73,8 +73,9 @@ jobs:
     env:
       CGO_ENABLED: '0'
     steps:
-      # The repository has no .gitattributes; keep the line endings of the
-      # embedded files and test data as they are on Linux and macOS.
+      # .gitattributes already checks text files out with LF. This also keeps
+      # the embedded files and test data as they are on Linux and macOS if
+      # that file is ever narrowed.
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
