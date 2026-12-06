@@ -7,11 +7,11 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 While the version is below 1.0.0, minor and patch releases may change behavior,
 flags and file formats.
 
-## [Unreleased]
+## Unreleased
 
 Until 0.0.1 is published, changes are recorded in the 0.0.1 section below.
 
-## [0.0.1] - Not yet released
+## 0.0.1 - Not yet released
 
 0.0.1 is the first version of the public version line. It has **not been
 released yet**; this section describes what the release is being prepared to
