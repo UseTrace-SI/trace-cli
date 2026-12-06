@@ -51,7 +51,7 @@ func uninstallCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			}
 			if identity == daemon.DaemonConfirmed {
 				if p, err := os.FindProcess(pid); err == nil {
-					_ = p.Signal(syscall.SIGTERM)
+					_ = daemon.RequestStop(root, p)
 					// Wait for the daemon to release the SQLite database and
 					// remove its PID file before deleting .trace.
 					deadline := time.Now().Add(5 * time.Second)

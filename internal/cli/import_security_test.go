@@ -14,7 +14,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -22,6 +21,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/event"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/klauspost/compress/zstd"
 )
 
@@ -202,10 +202,10 @@ func TestImportRefusesRunningDaemon(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := platform.TryLockExclusive(f); err != nil {
 		t.Fatal(err)
 	}
-	defer syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	defer platform.Unlock(f)
 	if _, err := importDatabase(context.Background(), root, "missing"); err == nil || !strings.Contains(err.Error(), "stop the Trace daemon") {
 		t.Fatalf("active history not protected: %v", err)
 	}

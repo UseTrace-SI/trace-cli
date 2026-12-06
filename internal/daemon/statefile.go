@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"syscall"
+
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 )
 
 // maxStateFileBytes bounds marker reads; markers hold a PID or start time.
@@ -70,7 +72,7 @@ func ensureStateDir(dir string) error {
 // openStateFile opens a state file without following a symlink in its place
 // and requires a regular file.
 func openStateFile(path string, flag int) (*os.File, error) {
-	f, err := os.OpenFile(path, flag|syscall.O_NOFOLLOW, 0600)
+	f, err := platform.OpenFileNoFollow(path, flag, 0600)
 	if errors.Is(err, syscall.ELOOP) {
 		return nil, fmt.Errorf("refusing to follow symlink %s", path)
 	}
