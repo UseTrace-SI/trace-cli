@@ -40,9 +40,15 @@ func ProgramFile(name string) string {
 	return name + ".exe"
 }
 
+// ChecksFileAccess is false on Windows: PrivateFile cannot tell who may
+// read a file there.
+const ChecksFileAccess = false
+
 // PrivateFile reports whether the file info describes is accessible to its
 // owner alone. The mode Windows reports says nothing about that: access is
 // decided by the access control list the file inherits from its directory,
-// which Trace does not read. Every file therefore counts as private, and a
-// caller that must be certain refuses to work on Windows instead.
+// which Trace does not read. Every file therefore counts as private on
+// Windows. This check is not made there; it does not fail closed. A caller
+// that reports the result to a user consults ChecksFileAccess and says that
+// access was not verified.
 func PrivateFile(fs.FileInfo) bool { return true }

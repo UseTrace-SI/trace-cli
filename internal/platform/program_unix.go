@@ -16,6 +16,10 @@ func ProgramName(file string) string { return file }
 // name. On Unix that is the name itself.
 func ProgramFile(name string) string { return name }
 
+// ChecksFileAccess is true on Unix: PrivateFile reads the permission bits
+// that decide who may read a file.
+const ChecksFileAccess = true
+
 // PrivateFile reports whether the file info describes is accessible to its
 // owner alone: on Unix, whether no permission is set for group or others.
 func PrivateFile(info fs.FileInfo) bool { return info.Mode().Perm()&0077 == 0 }
