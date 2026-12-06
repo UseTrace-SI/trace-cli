@@ -86,7 +86,7 @@ func TestAdvisoryRanges(t *testing.T) {
 	 {"id":"TRACE-8","severity":"high","summary":"x","affected":["~0.0.1"]},
 	 {"id":"TRACE-9","severity":"high","summary":"x","affected":[">=0.0.1 <0.0.2 >0.0.0 <=0.0.9 =0.0.1"]},
 	 {"id":"TRACE-10","severity":"high","summary":"","affected":["0.0.1"]},
-	 {"id":"TRACE-11","severity":"high","summary":"bidi‮spoof","affected":["0.0.1"]},
+	 {"id":"TRACE-11","severity":"high","summary":"bidi\u202espoof","affected":["0.0.1"]},
 	 "not an object"
 	]}`
 	m, err := ParseManifest([]byte(body))

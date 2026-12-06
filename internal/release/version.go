@@ -24,8 +24,9 @@ const MaxEpoch = 999
 //
 //	-ldflags "-X github.com/UseTrace-SI/trace-cli/internal/release.Epoch=1"
 //
-// An empty or malformed value falls back to DefaultEpoch.
-var Epoch = strconv.Itoa(DefaultEpoch)
+// An empty or malformed value falls back to DefaultEpoch. It must stay a
+// string constant: -X cannot override a computed initializer.
+var Epoch = "1"
 
 // BinaryEpoch returns the release epoch this binary was built with.
 func BinaryEpoch() int {

@@ -67,7 +67,7 @@ func TestBinaryEpochDefaultsAndLdflags(t *testing.T) {
 		}
 	}
 	Epoch = saved
-	if BinaryEpoch() != 1 {
+	if BinaryEpoch() != 1 || DefaultEpoch != 1 {
 		t.Fatalf("the 0.0.1 line must default to epoch 1, got %d", BinaryEpoch())
 	}
 }
