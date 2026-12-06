@@ -201,7 +201,7 @@ func doctorCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return json.NewEncoder(c.OutOrStdout()).Encode(result)
 		}
 		for _, name := range repaired {
-			if _, err := fmt.Fprintf(c.OutOrStdout(), "Rewrote %s hooks to %s\n", name, hookcmd.Path()); err != nil {
+			if _, err := fmt.Fprintf(c.OutOrStdout(), "Rewrote %s to %s\n", name, hookcmd.Path()); err != nil {
 				return err
 			}
 		}
