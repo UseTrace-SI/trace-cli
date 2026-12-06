@@ -11,6 +11,7 @@ import (
 	"slices"
 	"syscall"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -119,7 +120,17 @@ func TestJobKillOnCloseEndsItsProcesses(t *testing.T) {
 	if err := job.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	if err := cmd.Wait(); err == nil {
+	// Windows does not document the exit status of a process that ends
+	// with its job, so only its end is checked.
+	waited := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(waited)
+	}()
+	select {
+	case <-waited:
+	case <-time.After(30 * time.Second):
+		_ = cmd.Process.Kill()
 		t.Fatal("the process survived the close of its kill-on-close job")
 	}
 	waitGone(t, pid)
@@ -202,5 +213,67 @@ func TestProgramHelpersWindows(t *testing.T) {
 	}
 	if info, err := os.Stat(script); err != nil || IsProgram(info) {
 		t.Fatalf("a batch file is recognized as a program: %v", err)
+	}
+}
+
+func TestFileURIWindows(t *testing.T) {
+	if got, want := FileURI(`C:\Users\A B\repo\.trace\trace.db`, "mode=ro"), "file:///C:/Users/A%20B/repo/.trace/trace.db?mode=ro"; got != want {
+		t.Fatalf("FileURI = %q, want %q", got, want)
+	}
+}
+
+// A state file is replaced while hooks and the daemon read it. Windows
+// refuses the rename for as long as a reader has the file open.
+func TestReplaceFileWaitsForAReader(t *testing.T) {
+	dir := t.TempDir()
+	to := filepath.Join(dir, "state")
+	if err := os.WriteFile(to, []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := os.Open(to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := make(chan struct{})
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		reader.Close()
+		close(closed)
+	}()
+	from := filepath.Join(dir, "new")
+	if err := os.WriteFile(from, []byte("new"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReplaceFile(from, to); err != nil {
+		t.Fatalf("ReplaceFile while a reader held the file: %v", err)
+	}
+	<-closed
+	if b, err := os.ReadFile(to); err != nil || string(b) != "new" {
+		t.Fatalf("the replaced file holds %q, %v", b, err)
+	}
+}
+
+// A refusal that does not end is returned, after the bounded wait.
+func TestReplaceFileGivesUp(t *testing.T) {
+	dir := t.TempDir()
+	to := filepath.Join(dir, "state")
+	if err := os.WriteFile(to, []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := os.Open(to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	from := filepath.Join(dir, "new")
+	if err := os.WriteFile(from, []byte("new"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	begun := time.Now()
+	if err := ReplaceFile(from, to); !replaceBlocked(err) {
+		t.Fatalf("ReplaceFile over a file held open = %v, want a sharing refusal", err)
+	}
+	if waited := time.Since(begun); waited < replaceRetryFor || waited > 10*replaceRetryFor {
+		t.Fatalf("ReplaceFile gave up after %v, want about %v", waited, replaceRetryFor)
 	}
 }
