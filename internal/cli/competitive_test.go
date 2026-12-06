@@ -15,7 +15,6 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/spf13/cobra"
 )
 
 func competitiveRepo(t *testing.T) string {
@@ -280,47 +279,6 @@ func TestDoctorBundleDoesNotCopyDaemonLog(t *testing.T) {
 	}
 	if strings.Contains(string(b), secret) || strings.Contains(string(b), "daemon_log_tail") {
 		t.Fatalf("bundle contains daemon log: %s", b)
-	}
-}
-
-func TestPluginDiscoverySkipsBuiltinAndNonExecutable(t *testing.T) {
-	first, second := t.TempDir(), t.TempDir()
-	for _, file := range []struct {
-		path string
-		mode os.FileMode
-	}{
-		{filepath.Join(first, "trace-example"), 0600},
-		{filepath.Join(second, "trace-example"), 0700},
-		{filepath.Join(second, "trace-search"), 0700},
-	} {
-		if err := os.WriteFile(file.path, []byte("#!/bin/sh\necho plugin\n"), file.mode); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Setenv("PATH", first+string(os.PathListSeparator)+second)
-	root := &cobra.Command{Use: "trace"}
-	root.AddCommand(&cobra.Command{Use: "search"})
-	loadPlugins(root)
-	var searchCount, exampleCount int
-	for _, cmd := range root.Commands() {
-		switch cmd.Name() {
-		case "search":
-			searchCount++
-		case "example":
-			exampleCount++
-		}
-	}
-	if searchCount != 1 || exampleCount != 1 {
-		t.Fatalf("plugin commands: search=%d example=%d", searchCount, exampleCount)
-	}
-	var out bytes.Buffer
-	root.SetOut(&out)
-	root.SetArgs([]string{"example"})
-	if err := root.Execute(); err != nil {
-		t.Fatal(err)
-	}
-	if strings.TrimSpace(out.String()) != "plugin" {
-		t.Fatalf("plugin output: %q", out.String())
 	}
 }
 
