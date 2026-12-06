@@ -19,7 +19,7 @@ from automated offline checks, so you can judge how much to rely on each part.
 | --- | --- |
 | macOS, Intel and Apple silicon | Supported. CI runs on `macos-latest`; live agent verification was done on macOS |
 | Linux, x86-64 and ARM64 | Supported. CI runs on `ubuntu-latest`; live agent runs on Linux are not yet verified |
-| Windows | Not supported: there is no Windows build and the installer handles macOS and Linux only |
+| Windows, x64 and ARM64 | Preview. The CLI and daemon compile for both architectures; nothing has been run on a Windows machine yet, and no release contains Windows archives. The `windows` CI job has not run yet. See [Windows](windows.md) |
 
 ## Agent integrations
 
@@ -106,6 +106,18 @@ CI runs on Linux and macOS for every push and pull request
   hosted macOS runner. It covers global Cursor read and Gemini completion
   callbacks as well as the Antigravity path.
 
+The same workflow cross-compiles (`go build ./...` and `go vet ./...`) for
+`windows/amd64`, `windows/arm64`, `darwin/amd64`, `darwin/arm64` and
+`linux/arm64`, and has a `windows` job on `windows-latest` that runs the
+platform, database and daemon stop tests and a command-line smoke test. That
+job has not run yet, which is why Windows is a Preview. The full test suite on
+Windows runs only when started by hand.
+
+A second workflow (`.github/workflows/packaging.yml`) checks the PowerShell
+installer with PSScriptAnalyzer and a fixture release on Linux and Windows,
+runs the Scoop manifest generator's tests on Windows, and evaluates and builds
+the Nix flake.
+
 These checks also cover concurrent worktrees, race safety, optional parsing,
 sync, repeated companion integration, packaging and performance. They are
 offline checks: they do not substitute for the live coverage listed as not yet
@@ -114,4 +126,5 @@ verified above.
 Storage checks worth knowing about: concurrent CLI inspection cannot
 invalidate an active capture transaction, replacement database connections
 retain their integrity and lock settings, and database paths preserve special
-characters such as `?`, `#` and `%`.
+characters such as `?`, `#` and `%` (on Windows, without `?`, which is not
+allowed in file names there).

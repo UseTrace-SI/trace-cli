@@ -3,7 +3,8 @@
 Trace is distributed as one bundle of three programs: the `trace` CLI and its
 two optional companions, `trace-brain` and `trace-graph` (see
 [companions](companions.md)). The installer and the Homebrew formula install
-all three plus `trc`, a short alias for `trace`.
+all three plus `trc`, a short alias for `trace`. A source build and the Nix
+package contain the CLI only.
 
 Examples on this page use version `0.0.1` (tag `v0.0.1`). Which version is
 currently published is reported by `trace update-check` and by
@@ -13,7 +14,9 @@ currently published is reported by `trace update-check` and by
 - [Installer script](#installer-script)
 - [Homebrew](#homebrew)
 - [Build from source](#build-from-source)
+- [Nix](#nix)
 - [Windows](#windows)
+- [Shell completion](#shell-completion)
 - [Verify a download](#verify-a-download)
 - [Upgrade](#upgrade)
 - [Uninstall](#uninstall)
@@ -22,7 +25,7 @@ currently published is reported by `trace update-check` and by
 
 | | |
 | --- | --- |
-| Operating system | macOS or Linux |
+| Operating system | macOS or Linux. Windows is a [preview](windows.md) that can only be built from source today |
 | Architecture | x86-64 (`amd64`) or ARM64 (`arm64`) |
 | Runtime | Git. The binaries are statically linked pure Go and need nothing else |
 | Installer script | A POSIX shell with `curl`, `tar`, `awk`, `install`, `mktemp` and either `shasum` or `sha256sum` |
@@ -118,11 +121,68 @@ Do not use `go install github.com/UseTrace-SI/trace-cli/cmd/trace@latest`.
 standalone `v1.0.0` build and not the current release. Use the installer, or
 build from a clone as shown above.
 
+## Nix
+
+The repository contains a flake (`flake.nix`). In a clone, with flakes enabled
+(for example with `--extra-experimental-features "nix-command flakes"`):
+
+```sh
+nix build
+./result/bin/trace version
+```
+
+```sh
+nix run . -- version   # build and run without keeping a result link
+nix develop            # a shell with the development tools
+```
+
+- The package builds the CLI from source with Go 1.27.4 and reports version
+  `0.0.1`.
+- It installs `trace`, the `trc` alias and bash, fish and zsh completions. It
+  does not include the companions `trace-brain` and `trace-graph`.
+- The development shell provides Go 1.27.4, gopls, Staticcheck, govulncheck,
+  make, Git, Python 3 and ShellCheck.
+- Outputs exist for `x86_64-linux`, `aarch64-linux`, `x86_64-darwin` and
+  `aarch64-darwin`. Only `x86_64-linux` has been built and run; the other
+  three are evaluated only.
+- `nix build` creates a `result` link in the checkout, which Git ignores.
+
+Use the flake from a clone. Referring to it remotely (`github:...`) has not
+been verified.
+
 ## Windows
 
-There is no Windows build of Trace. The release archives, the installer script
-and the Homebrew formula cover macOS and Linux only, and the daemon relies on
-Unix sockets. Running the Linux build under WSL has not been verified.
+Windows support is a preview: the CLI and daemon compile for Windows on x64
+and ARM64, but have not yet been verified on a Windows machine. The release
+archives, the installer script above and the Homebrew formula cover macOS and
+Linux only, so today a Windows build has to be made from a clone:
+
+```powershell
+git clone https://github.com/UseTrace-SI/trace-cli
+cd trace-cli
+go build -o trace.exe ./cmd/trace
+```
+
+A PowerShell installer ([`scripts/install.ps1`](../scripts/install.ps1)) is in
+the repository, but it cannot install anything until a release publishes
+Windows archives, and it is not hosted: `https://usetrace.si/install.ps1` does
+not exist yet. There is no Scoop bucket yet either. [Windows](windows.md) has
+the requirements, the installer's options and the known limitations.
+
+Running the Linux build under WSL has not been verified.
+
+## Shell completion
+
+`trace completion bash`, `zsh`, `fish` or `powershell` prints a completion
+script for that shell; `trace completion SHELL --help` explains how to load
+it. For example, for the current bash session:
+
+```sh
+source <(trace completion bash)
+```
+
+The Nix package installs the bash, fish and zsh completions itself. There are
+no man pages.
 
 ## Verify a download
 
