@@ -1,9 +1,19 @@
 name: CI
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      windows_full_tests:
+        description: Run the full Go test suite on Windows
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
-  group: cli-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  # A manual run has its own group: it must neither cancel nor be cancelled
+  # by the push and pull request runs of the same branch.
+  group: cli-${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && 'manual-' || '' }}${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 jobs:
   test:
@@ -27,6 +37,105 @@ jobs:
       - run: make test-structure
       - run: make test-sync
       - run: make build e2e
+  cross-compile:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: windows
+            goarch: amd64
+          - goos: windows
+            goarch: arm64
+          - goos: darwin
+            goarch: amd64
+          - goos: darwin
+            goarch: arm64
+          - goos: linux
+            goarch: arm64
+    runs-on: ubuntu-latest
+    env:
+      GOOS: ${{ matrix.goos }}
+      GOARCH: ${{ matrix.goarch }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.4'
+      - run: go build ./...
+      # Also type-checks the tests of every package for the target.
+      - run: go vet ./...
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      # The repository has no .gitattributes; keep the line endings of the
+      # embedded files and test data as they are on Linux and macOS.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.4'
+      - run: go build ./...
+      - run: go vet ./...
+      - name: Platform abstraction and database tests
+        run: go test -count=1 -timeout 5m ./internal/platform/... ./internal/store
+      - name: Daemon stop request and identity tests
+        run: go test -count=1 -timeout 5m -run 'TestStopRequest|TestWatchStopMarker|TestDaemonCommandLine' ./internal/daemon
+      - name: CLI smoke test
+        run: |
+          set -euo pipefail
+          tmp="$(cygpath -u "$RUNNER_TEMP")"
+          go build -o "$tmp/trace-smoke-bin/trace.exe" ./cmd/trace
+          trace="$tmp/trace-smoke-bin/trace.exe"
+          "$trace" version
+          "$trace" --help
+          mkdir "$tmp/trace-smoke-repo"
+          cd "$tmp/trace-smoke-repo"
+          git init -q .
+          git config user.name "Trace CI"
+          git config user.email "trace-ci@example.invalid"
+          echo smoke > README.md
+          git add README.md
+          git commit -q -m "initial commit"
+          "$trace" init
+          "$trace" status
+          "$trace" status --json | grep -F '"daemon_up":true'
+          # "daemon stopping" is printed only when the running daemon was
+          # recognized and asked to stop.
+          "$trace" daemon stop | tee "$tmp/trace-smoke-stop.txt"
+          grep -F 'daemon stopping' "$tmp/trace-smoke-stop.txt"
+          # The daemon then stops serving and removes its pid file.
+          stopped=0
+          for _ in $(seq 1 150); do
+            if [ ! -e .trace/daemon.pid ] && "$trace" status --json | grep -qF '"daemon_up":false'; then
+              stopped=1
+              break
+            fi
+            sleep 0.2
+          done
+          test "$stopped" = 1
+  windows-full:
+    # Started by hand: Actions > CI > Run workflow > windows_full_tests.
+    if: github.event_name == 'workflow_dispatch' && inputs.windows_full_tests
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.4'
+      - run: go test ./...
   release-snapshot:
     env:
       GORELEASER_VERSION: v2.20.0

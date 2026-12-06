@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/UseTrace-SI/trace-cli/internal/userstate"
 )
 
@@ -206,7 +207,7 @@ func CheckMarkerKey() (string, error) {
 	if !info.Mode().IsRegular() {
 		return path, fmt.Errorf("%s is not a regular file", path)
 	}
-	if info.Mode().Perm()&0077 != 0 {
+	if !platform.PrivateFile(info) {
 		return path, fmt.Errorf("%s has mode %04o; want 0600", path, info.Mode().Perm())
 	}
 	f, err := os.Open(path)

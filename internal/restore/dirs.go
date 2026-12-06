@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 )
 
 const createdDirsFile = "created-dirs.json"
@@ -162,7 +163,7 @@ func pruneCreatedDirs(root string, dirs map[string]bool) (bool, error) {
 			continue
 		}
 		if err := os.Remove(path); err != nil {
-			if errors.Is(err, syscall.ENOTEMPTY) || errors.Is(err, syscall.EEXIST) {
+			if platform.IsDirNotEmpty(err) {
 				continue
 			}
 			return dirty, fmt.Errorf("removing empty Trace directory %q: %w", rel, err)

@@ -15,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/event"
@@ -52,7 +51,7 @@ func ServeCheckedWithLogger(ctx context.Context, dir string, logger *slog.Logger
 	}
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
-		if errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EACCES) || errors.Is(err, syscall.EINVAL) || errors.Is(err, syscall.ENAMETOOLONG) {
+		if socketUnavailable(err) {
 			cleanup := markBatchReady(dir)
 			defer cleanup()
 			return serveSpoolChecked(ctx, dir, logger, consume)
@@ -63,7 +62,7 @@ func ServeCheckedWithLogger(ctx context.Context, dir string, logger *slog.Logger
 	defer os.Remove(sock)
 	cleanup := markBatchReady(dir)
 	defer cleanup()
-	if err := os.Chmod(sock, 0600); err != nil {
+	if err := restrictSocket(sock); err != nil {
 		return fmt.Errorf("setting socket mode: %w", err)
 	}
 	queue := make(chan queuedEvent, 1024)

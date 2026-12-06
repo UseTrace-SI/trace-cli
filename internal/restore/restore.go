@@ -1,7 +1,6 @@
 package restore
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -9,10 +8,10 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
 
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 )
 
 func safePath(root, rel string) (string, error) {
@@ -232,7 +231,7 @@ func ApplyPlannedInStage(target manifest.Manifest, root string, changed []string
 			dir = parent
 		}
 		err = writeRestoredFile(bs, entry, rel, dir, p)
-		if dir != parent && errors.Is(err, syscall.EXDEV) {
+		if dir != parent && platform.IsCrossDevice(err) {
 			// A separately mounted directory requires a temporary sibling.
 			err = writeRestoredFile(bs, entry, rel, parent, p)
 		}
