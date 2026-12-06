@@ -116,7 +116,7 @@ func WriteStateFile(path string, data []byte) error {
 		err = closeErr
 	}
 	if err == nil {
-		err = os.Rename(tmp, path)
+		err = platform.ReplaceFile(tmp, path)
 	}
 	if err != nil {
 		_ = os.Remove(tmp)
