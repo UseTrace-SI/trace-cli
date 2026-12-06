@@ -164,10 +164,19 @@ func initCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if n, ok := adapter.(adapters.ProjectNoticer); ok {
 			label, notice = n.ProjectNotice()
 		}
+		// The Trace Claude Code plugin adds skills and commands only; say
+		// that these hooks, not the plugin, record turns.
+		var claudePlugins []string
+		if adapter.Name() == "claude-code" {
+			claudePlugins = claudePluginIDs()
+		}
 		if *jsonOutput {
 			result := map[string]any{"initialized": true, "repo": root}
 			if notice != "" {
 				result["additional_setup"] = notice
+			}
+			if len(claudePlugins) > 0 {
+				result["claude_plugins"] = claudePlugins
 			}
 			if manualHook != nil {
 				result["git_hook_setup"] = manualHook.Hooks
@@ -182,6 +191,11 @@ func initCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				if _, err := fmt.Fprintf(c.OutOrStdout(), "To link commits and rewrites to steps, add these lines to %s:\n%s", hook.Path, hook.Block); err != nil {
 					return err
 				}
+			}
+		}
+		if len(claudePlugins) > 0 {
+			if _, err := fmt.Fprintf(c.OutOrStdout(), "Claude Code plugin %s is installed: it adds Trace skills and commands, and the hooks installed here record turns.\n", strings.Join(claudePlugins, ", ")); err != nil {
+				return err
 			}
 		}
 		if notice != "" {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/adapters"
+	"github.com/UseTrace-SI/trace-cli/internal/adapters/hookcmd"
 	"github.com/UseTrace-SI/trace-cli/internal/daemon"
 	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
@@ -23,6 +24,7 @@ const spoolDropWarnWindow = 7 * 24 * time.Hour
 
 func doctorCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var bundle string
+	var fix bool
 	cmd := &cobra.Command{Use: "doctor", RunE: func(c *cobra.Command, _ []string) error {
 		root, err := rootFromFlag(*repoPath)
 		if err != nil {
@@ -114,6 +116,24 @@ func doctorCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			}
 			return "run: trace init --agent NAME"
 		}())
+		// Hooks name an absolute executable; a package upgrade that removes
+		// it stops capture without any error the agent shows.
+		hookSources := installedHookSources(root)
+		checked, hookProblems := checkHookExecutables(hookSources)
+		var repaired []string
+		var repairErr error
+		if fix && len(hookProblems) > 0 {
+			repaired, repairErr = repairHooks(hookProblems)
+			checked, hookProblems = checkHookExecutables(installedHookSources(root))
+		}
+		hookDetail := hookExecutableDetail(checked, hookProblems)
+		if repairErr != nil {
+			hookDetail += "; " + repairErr.Error()
+		}
+		add("hook executable", len(hookProblems) == 0 && repairErr == nil, hookDetail)
+		if present, ok, detail := claudePluginCheck(root); present {
+			add("claude code plugin", ok, detail)
+		}
 		// daemon log watcher errors
 		logBytes, _ := os.ReadFile(filepath.Join(td, "daemon.log"))
 		if strings.Contains(string(logBytes), "watcher stopped") {
@@ -174,7 +194,16 @@ func doctorCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			}
 		}
 		if *jsonOutput {
-			return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"ok": allOK, "checks": checks, "bundle": bundle})
+			result := map[string]any{"ok": allOK, "checks": checks, "bundle": bundle}
+			if fix {
+				result["repaired"] = nonNil(repaired)
+			}
+			return json.NewEncoder(c.OutOrStdout()).Encode(result)
+		}
+		for _, name := range repaired {
+			if _, err := fmt.Fprintf(c.OutOrStdout(), "Rewrote %s hooks to %s\n", name, hookcmd.Path()); err != nil {
+				return err
+			}
 		}
 		for _, ch := range checks {
 			mark := "✓"
@@ -200,5 +229,6 @@ func doctorCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		return nil
 	}}
 	cmd.Flags().StringVar(&bundle, "bundle", "", "write diagnostic checks without log contents")
+	cmd.Flags().BoolVar(&fix, "fix", false, "rewrite installed hooks whose Trace executable is missing or versioned to the current executable's stable path")
 	return cmd
 }
