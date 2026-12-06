@@ -11,13 +11,19 @@ Security fixes are made on `main` and shipped in the next 0.0.x release.
 
 ## Reporting a vulnerability
 
-Please do **not** open a public GitHub issue for security vulnerabilities.
+Please do **not** describe a security vulnerability in a public GitHub issue.
 
 Report privately through GitHub Security Advisories on this repository:
 <https://github.com/UseTrace-SI/trace-cli/security/advisories/new> (the
 "Report a vulnerability" button on the repository's Security tab). For a
 problem in another Trace component, use the advisories of the affected
 repository under [`UseTrace-SI`](https://github.com/UseTrace-SI).
+
+If that form or button is not available to you, open a
+[public issue](https://github.com/UseTrace-SI/trace-cli/issues/new) that says
+only that you have a security report and asks for a private contact channel.
+Put no description of the problem, no reproduction steps and no affected code
+in that issue.
 
 Include:
 
