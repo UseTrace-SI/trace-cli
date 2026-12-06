@@ -118,6 +118,10 @@ Successful Codex interruption, daemon crash/restart, same-thread resume and exac
 file restoration were verified on macOS. Other provider and platform
 lifecycle coverage is listed in [status](status.md).
 
+Personal connections created by `trace connect` need the hosted service's
+database migration 0010 and the matching server encryption key; a deployment
+without them cannot accept the connection.
+
 Review user changes before committing them. Build production archives from clean
 committed checkouts, pin companion revisions after committing them, and retain
 previous release archives. Private backup files, recovery vaults, credentials and

@@ -6,8 +6,8 @@ not been verified end to end, so treat the command as not yet usable for real
 work. The local checks described here, including `--dry-run`, work today
 without credentials or network access.
 
-The command's built-in help calls this an "isolated NUC job"; it refers to the
-same executor.
+The CLI's help text and one error message still call the executor an "isolated
+NUC job". That is an older internal name for the same remote executor.
 
 ## What a job needs
 

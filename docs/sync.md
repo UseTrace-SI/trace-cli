@@ -76,8 +76,9 @@ including when switching accounts. Recovery uses the same `trace sync pull` path
 
 `trace connect` requests the `/connect` approval URL and reports the dashboard
 at `/workspace`. Older servers remain supported; their approval links redirect
-to the current page. The server needs its database migration 0010 and the matching server
-encryption key; an older deployment cannot accept this connection.
+to the current page. Personal connections require a current hosted service; an
+older deployment cannot accept this connection (operators: see
+[release setup](release.md#validation)).
 
 The dashboard displays synced sessions, recorded turn context, file activity
 and derived memory and code snapshots. Personal uploads include bounded derived Brain/Graph snapshots. Manual notes and
