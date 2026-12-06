@@ -1,0 +1,117 @@
+# Verification status
+
+This page states what has been verified, and how, for the source tree that the
+0.0.1 release is prepared from. It separates checks run against real agents
+from automated offline checks, so you can judge how much to rely on each part.
+
+## Labels
+
+| Label | Meaning |
+| --- | --- |
+| Verified | Checked against the real agent or service named in the row |
+| Preview | Implemented and covered by offline automated tests only. Behavior against the live agent or service has not been verified |
+| Experimental | Present in the CLI, but not verified end to end, or opt-in with a design that may still change |
+| Not yet verified | A specific case inside an otherwise checked feature that no test or live run has covered |
+
+## Platforms
+
+| Platform | Status |
+| --- | --- |
+| macOS, Intel and Apple silicon | Supported. CI runs on `macos-latest`; live agent verification was done on macOS |
+| Linux, x86-64 and ARM64 | Supported. CI runs on `ubuntu-latest`; live agent runs on Linux are not yet verified |
+| Windows | Not supported: there is no Windows build and the installer handles macOS and Linux only |
+
+## Agent integrations
+
+| Integration | Verified coverage | Not yet verified |
+| --- | --- | --- |
+| Claude Code | Real macOS capture, file edit, completed turn and keyframe | Interruption and resume with the real agent; any live run on Linux |
+| Codex | Real macOS rollout capture, active-turn interruption, daemon crash and restart, same-thread resume and exact file restoration | Any live run on Linux; a separate acceptance run in trusted-hook mode |
+| All other adapters, SDK bridges, headless launchers and the ACP proxy | Preview | The same live lifecycle and delivery checks, required before an integration is labeled Verified |
+
+[Agent integrations](agents.md) lists every adapter with its setup and known
+limits. A failed provider turn does not certify an integration. Before a status
+in this table changes, successful, interrupted, resumed and parallel-worktree
+sessions are repeated on macOS and Linux.
+
+Codex regression coverage reopens the engine and the persisted rollout cursor
+between an interrupted and a resumed turn.
+
+### Live acceptance runner
+
+The isolated capture acceptance runner drives a real installed agent against a
+disposable repository:
+
+```sh
+python3 scripts/live_acceptance.py --agent claude-code \
+  --trace /absolute/path/to/trace --receipt /private/path/claude.json
+```
+
+Use `--agent codex` for Codex. The runner uses existing provider
+authentication without changing global hook configuration or bypassing hook
+trust, so it consumes provider usage. It checks that the agent exited
+successfully, that the expected file bytes were written, and that a completed
+turn and a keyframe were recorded. The receipt records versions and capture
+assertions, never prompts or responses. For Codex it uses normal rollout
+persistence and waits for Trace's initial adapter baseline before starting a
+turn; `--ephemeral` sessions omit the rollout file and are outside this capture
+mode.
+
+### Payload contract checks
+
+Payload contracts were compared with the vendors' public documentation on
+2026-11-25. This is not live verification, and the adapters stay Preview.
+
+| Agent | Source | Result |
+| --- | --- | --- |
+| Cursor | cursor.com/docs/agent/hooks | Event names, payload fields, `version: 1` configuration and read/prompt permission replies match |
+| Gemini CLI | geminicli.com/docs/hooks | Matches. `read_file` reads are recorded, and current versions need no enable flag unless `hooksConfig.enabled` is false |
+| Copilot CLI | docs.github.com hooks configuration reference | Event names, camelCase payloads and the `.github/hooks` and `$COPILOT_HOME/hooks` locations match. Copilot also runs hooks from a repository's `.claude/settings*.json` |
+| OpenCode, Cline | Current public documentation | It no longer describes the plugin hook names or file-based hook payloads these adapters use, so they could not be checked |
+
+## Features
+
+| Feature | Status | Basis |
+| --- | --- | --- |
+| Capture of agent turns | Verified live with Claude Code and Codex on macOS, within the coverage above; Preview for every other agent | Live acceptance runs, plus unit, golden and end-to-end tests on Linux and macOS CI |
+| Inspection (`log`, `show`, `diff`, `search`, `messages`, `status`, `doctor`) | Covered by offline tests | Unit, golden and end-to-end tests on Linux and macOS CI |
+| `why` and `blame` across Git rewrites and formatting | Covered by offline tests | Amend, rebase with squash, fixup and reordering, cherry-pick, `git merge --squash`, formatter runs, and recovery by bundle import into a fresh clone |
+| `why` and `blame` after a hosting service rewrites a merge | Not yet verified | Such merges, and commits made without Trace's Git hooks, are explained only from recorded edits, identical patches and distinctive content |
+| `rewind`, `rewind --undo`, `fork` | Covered by offline tests | Unit and end-to-end tests |
+| `resume` into another agent | Preview | Launch commands are tested with stub programs; a handoff into a live agent is not part of the live checks above |
+| `review` | Preview | Offline subprocess regression tests pass. Reviews run by live providers have not been verified |
+| `acp` | Preview | Offline protocol tests; see [ACP](acp.md) |
+| Brain and Graph companions, `context`, MCP tools | Covered by offline tests | `make test-companions` builds and runs the three real binaries when the sibling repositories are checked out; CI repeats the Go companion regressions 100 times |
+| Learned (embedding) memory retrieval | Not yet verified with an installed local model | Offline tests only |
+| Personal sync client (`login`, `connect`, `sync`) | Covered by client tests | `make test-sync`; the hosted service is a separate private project with its own release checks |
+| Signed plugin bundles (`plugin`) | Covered by offline tests | See [plugins](plugins.md) |
+| `cloud-run` | Experimental | Running a job on the remote executor has not been verified end to end; see [cloud-run](cloud-run.md) |
+| `git-native`, `shadow` | Experimental | Opt-in commands; see the [CLI reference](cli.md#experimental-commands) |
+| Tree-sitter structural edits | Optional build | Only in builds with the `treesitter` tag; the default binary is pure Go |
+
+## Automated checks
+
+CI runs on Linux and macOS for every push and pull request
+(`.github/workflows/ci.yml`):
+
+- `govulncheck`, `go vet`, Staticcheck and the race-enabled test suite
+  (`make lint test`);
+- the publication validation tests in `scripts/`;
+- the companion integration regressions, repeated 100 times;
+- the Tree-sitter build (`make test-structure`), the sync client
+  (`make test-sync`) and the end-to-end script (`make build e2e`);
+- a GoReleaser snapshot with archive checks, the installer snapshot test and,
+  on macOS, a fresh Homebrew installation;
+- the hook performance gate (`make perf`), strict on Linux and advisory on the
+  hosted macOS runner. It covers global Cursor read and Gemini completion
+  callbacks as well as the Antigravity path.
+
+These checks also cover concurrent worktrees, race safety, optional parsing,
+sync, repeated companion integration, packaging and performance. They are
+offline checks: they do not substitute for the live coverage listed as not yet
+verified above.
+
+Storage checks worth knowing about: concurrent CLI inspection cannot
+invalidate an active capture transaction, replacement database connections
+retain their integrity and lock settings, and database paths preserve special
+characters such as `?`, `#` and `%`.
