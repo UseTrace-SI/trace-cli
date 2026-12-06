@@ -1,0 +1,208 @@
+# Install, upgrade and uninstall
+
+Trace is distributed as one bundle of three programs: the `trace` CLI and its
+two optional companions, `trace-brain` and `trace-graph` (see
+[companions](companions.md)). The installer and the Homebrew formula install
+all three plus `trc`, a short alias for `trace`.
+
+Examples on this page use version `0.0.1` (tag `v0.0.1`). Which version is
+currently published is reported by `trace update-check` and by
+`https://usetrace.si/stack.json`.
+
+- [Requirements](#requirements)
+- [Installer script](#installer-script)
+- [Homebrew](#homebrew)
+- [Build from source](#build-from-source)
+- [Windows](#windows)
+- [Verify a download](#verify-a-download)
+- [Upgrade](#upgrade)
+- [Uninstall](#uninstall)
+
+## Requirements
+
+| | |
+| --- | --- |
+| Operating system | macOS or Linux |
+| Architecture | x86-64 (`amd64`) or ARM64 (`arm64`) |
+| Runtime | Git. The binaries are statically linked pure Go and need nothing else |
+| Installer script | A POSIX shell with `curl`, `tar`, `awk`, `install`, `mktemp` and either `shasum` or `sha256sum` |
+| Hosted sync on Linux only | `secret-tool` and an unlocked Secret Service; local recording does not need them |
+
+## Installer script
+
+```sh
+curl -fsSL https://usetrace.si/install.sh | sh
+```
+
+The script detects your operating system and architecture, downloads
+`trace_<version>_<os>_<arch>.tar.gz` and `checksums.txt` from
+`https://usetrace.si/downloads/v<version>/`, verifies the archive's SHA-256
+checksum, and installs `trace`, `trc`, `trace-brain` and `trace-graph` into
+`$HOME/.local/bin`. No `sudo` is needed for the default directory, and shell
+profiles are not modified. An existing installation is replaced atomically and
+restored if a step fails.
+
+If `$HOME/.local/bin` is not on your `PATH`, add it:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+trace version
+```
+
+Options are passed after `sh -s --`, or as environment variables:
+
+| Flag | Environment variable | Effect |
+| --- | --- | --- |
+| `--version VERSION` | `TRACE_VERSION` | Install a specific version, for example `v0.0.1`. Without it, the installer installs the version the hosted service currently publishes |
+| `--install-dir PATH` | `TRACE_INSTALL_DIR` | Install into another directory (default `$HOME/.local/bin`) |
+| `--help` | | Print usage |
+
+```sh
+curl -fsSL https://usetrace.si/install.sh | sh -s -- --version v0.0.1
+curl -fsSL https://usetrace.si/install.sh | sh -s -- --install-dir "$HOME/bin"
+```
+
+To read the script before running it, download it first:
+
+```sh
+curl -fsSL https://usetrace.si/install.sh -o install.sh
+less install.sh
+sh install.sh
+```
+
+Its source is [`scripts/install.sh`](../scripts/install.sh) in this
+repository. Two more variables exist for release testing:
+`TRACE_RELEASE_BASE_URL` (an HTTPS URL to download from) and
+`TRACE_REQUIRE_COMPANIONS` (any value other than `1` installs the CLI alone).
+
+## Homebrew
+
+The formula lives in this repository, so tap it with an explicit URL:
+
+```sh
+brew tap usetrace-si/trace https://github.com/UseTrace-SI/trace-cli
+brew install usetrace-si/trace/trace
+brew test usetrace-si/trace/trace
+```
+
+It downloads the same hosted archives as the installer script and installs all
+three executables plus `trc`. Use the fully qualified formula name. The former
+`usetrace-si/tap` repository is unavailable; its formula installed only the
+CLI.
+
+Use either Homebrew or the installer script, not both: do not overwrite
+Homebrew-managed binaries with the script.
+
+## Build from source
+
+Building needs Go 1.26.0 or newer; the module selects the Go 1.27.4 toolchain,
+which Go downloads automatically when necessary.
+
+```sh
+git clone https://github.com/UseTrace-SI/trace-cli.git
+cd trace-cli
+make build
+export PATH="$PWD/bin:$PATH"
+trace version
+```
+
+`make build` runs `CGO_ENABLED=0 go build -o bin/trace ./cmd/trace`; plain
+`go build ./cmd/trace` works as well. A source build reports its version as
+`dev` and contains the CLI only. To build the companions too, check out
+[trace-brain](https://github.com/UseTrace-SI/trace-brain) and
+[trace-graph](https://github.com/UseTrace-SI/trace-graph) next to `trace-cli`
+and run `make companions`.
+
+Do not use `go install github.com/UseTrace-SI/trace-cli/cmd/trace@latest`.
+`@latest` selects the highest release version tag in the repository, which is an old
+standalone `v1.0.0` build and not the current release. Use the installer, or
+build from a clone as shown above.
+
+## Windows
+
+There is no Windows build of Trace. The release archives, the installer script
+and the Homebrew formula cover macOS and Linux only, and the daemon relies on
+Unix sockets. Running the Linux build under WSL has not been verified.
+
+## Verify a download
+
+The installer script and the Homebrew formula verify SHA-256 checksums
+themselves. To verify independently, use the release's signed checksum file.
+Releases published on GitHub by this repository's release workflow contain the
+archives, `checksums.txt` and `checksums.sigstore.json`, a
+[cosign](https://docs.sigstore.dev/cosign/system_config/installation/) keyless
+signature of `checksums.txt`.
+
+```sh
+gh release download v0.0.1 --repo UseTrace-SI/trace-cli \
+  --pattern checksums.txt --pattern checksums.sigstore.json \
+  --pattern 'trace_0.0.1_linux_amd64.tar.gz'
+
+cosign verify-blob --bundle checksums.sigstore.json \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp '^https://github.com/UseTrace-SI/trace-cli/\.github/workflows/release\.yml@refs/(tags/v[0-9][^/]*|heads/main)$' \
+  checksums.txt
+
+grep 'trace_0.0.1_linux_amd64.tar.gz' checksums.txt | sha256sum --check -
+```
+
+On macOS use `shasum -a 256 --check -` for the last step, and replace
+`linux_amd64` with your platform (`darwin_arm64`, `darwin_amd64`,
+`linux_arm64`). The first command proves that `checksums.txt` was signed by
+this repository's release workflow; the second that your archive matches it.
+[Release setup](release.md) explains the two accepted signing identities.
+
+## Upgrade
+
+- **Installer script:** run it again. It replaces the installed programs in
+  place.
+- **Homebrew:** `brew update`, then `brew upgrade usetrace-si/trace/trace`.
+- **Source build:** `git pull`, then `make build`.
+
+`trace update-check`, run in an initialized repository, compares the installed
+version with the published one. It contacts `https://usetrace.si/stack.json`
+at most once a day and reports only newer versions; `TRACE_NO_UPDATE_CHECK=1`
+disables it. Trace never updates itself.
+
+A daemon that is already running keeps using the old program. After an
+upgrade, restart it in each active repository:
+
+```sh
+trace daemon stop
+trace daemon start
+```
+
+Re-run `trace setup` (or `trace setup --agent NAME`) after an upgrade when the
+[agent's section](agents.md) says newer hooks were added.
+
+## Uninstall
+
+1. In each repository, remove the integration, the MCP entry and the Git
+   hooks:
+
+   ```sh
+   trace uninstall           # keeps the history in .trace/
+   trace uninstall --purge   # also deletes .trace/
+   ```
+
+2. Remove user-level agent hooks, if you installed any:
+
+   ```sh
+   trace setup --remove               # Claude Code and Codex
+   trace setup --agent NAME --remove  # any other agent you set up
+   ```
+
+3. If you signed in, run `trace logout` to revoke this computer's login.
+
+4. Remove the programs:
+
+   ```sh
+   rm "$HOME/.local/bin/trace" "$HOME/.local/bin/trc" \
+      "$HOME/.local/bin/trace-brain" "$HOME/.local/bin/trace-graph"
+   ```
+
+   or, with Homebrew, `brew uninstall usetrace-si/trace/trace`.
+
+5. Optionally delete `~/.trace` (or your `TRACE_HOME`), which holds the
+   per-install redaction key, login metadata, generated integrations and
+   installed plugins.

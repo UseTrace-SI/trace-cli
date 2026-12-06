@@ -1,47 +1,96 @@
-# Attribution limits
+# Attribution and its limits
 
-`trace why` and `trace blame` map a line back to the agent session and prompt that
-produced it. They are honest about what they can and cannot promise.
+`trace why FILE:LINE` and `trace blame FILE` map a line back to the recorded
+agent turn that wrote it: the step, the agent, the prompt and, when the agent
+supplied it, the reasoning. This page says what those answers are based on,
+what the reported confidence means and where they stop being reliable.
 
-## What they promise
+## How a line is explained
 
-- The commit that introduced the line, as Git currently records it.
-- Whether that commit carried agent-attributed checkpoint data.
-- The session, prompt and (when available) reasoning behind that commit.
-- Normalized matches: a line that differs only in formatting (whitespace,
-  indentation, quote style, semicolons, trailing commas, line wrapping) still
-  matches, with `normalized` confidence.
-- Across Git rewrites: amend, rebase (including interactive squash/fixup),
-  cherry-pick and `git merge --squash` (with Git's default message) are followed
-  via stored patch IDs and rewrite pairs, so a rewritten commit keeps its
-  attribution.
+Attribution is per line, not per commit. Trace records the edits of each agent
+turn as line ranges and keeps the file states between turns.
 
-## What they do NOT promise
+- An uncommitted line is explained from the recorded edits alone.
+- A committed line is followed with `git blame` to the commit that last
+  changed it, and then through the rewrites Trace recorded for that commit.
+- A line you typed yourself reads as `human` ("edited by you"), also when it
+  sits in a commit that otherwise consists of agent-written lines.
+- A line that existed before Trace was initialized reads as `baseline`.
+- When recorded history shows a file returning to an exact earlier state, as a
+  checkout, rebase or rewind does, the earlier state explains it.
 
-- A permanent owner for every line. The attribution describes the commit that
-  introduced the line, so a line hand-edited inside an AI-authored commit still
-  reads as AI, and a line touched by a later human commit reads as human.
-- Survival through arbitrary history rewriting. Both commands follow `git blame`,
-  so a rebase, squash or manual conflict resolution reattributes the line to
-  whichever commit Git now credits. Trace does its best to follow rewrites it
-  observed, but unobserved or manual rewrites are not tracked.
-- Line-level counts. `--long` adds agent, model, author and session columns, all
-  still commit-level.
-- Attribution for lines that match nothing. Such lines are reported as uncertain
-  and never inherit an agent.
-- A line that gained or lost any token does not match with `normalized`
-  confidence; only exact token sequences do.
+[How it works](how-it-works.md#attribution-across-git-rewrites) describes the
+stored data.
 
-## Privacy and egress
+## Confidence
 
-Trace is local-first by design.
+`trace why --json` and `trace blame` report a `confidence` for every line.
 
-- All history, daemon data and the Trace database stay under `.trace/`, which
-  `trace init` adds to `.git/info/exclude`.
-- The daemon listens only on a Unix socket with mode `0600`.
-- Network calls are limited to an explicit update check and user-initiated
-  GitHub login or sync (`trace login`, `trace sync`).
-- No telemetry, no remote code fetch, no grammar or parser downloads during
-  indexing, no hosted model calls. Everything runs on your machine.
-- Sync uploads only bounded derived context (redacted). Raw SQLite files and
-  manual/MCP-authored Brain notes remain local.
+| Value | Meaning |
+| --- | --- |
+| `exact` | The line matches a recorded edit or a tracked commit exactly |
+| `normalized` | The line matches only after ignoring formatting: whitespace, indentation, quote style, semicolons, trailing commas and line wrapping, as a formatter such as gofmt or prettier changes them. A line that gained or lost any token does not match |
+| `inferred` | The line was matched by content to a squashed commit that named no sources. Only exact matches that are part of a run of at least three lines, or long and unique, are used |
+| `uncertain` | Nothing matched. The line is reported without an agent and never inherits one |
+
+`trace why --json` also reports `commit` (the commit that now contains the
+line), `origin_commit` (where it was first committed, when different) and
+`rewrite_chain`: each rewrite's `from`, `to` and `kind`, oldest first. Kinds
+are `amend`, `rebase`, `squash`, `cherry-pick`, `merge-squash`, `patch-id` and
+`inferred`. In `trace blame` text output, `*` marks a rewritten commit.
+`trace why --all` also lists formatting-only edits passed on the way to the
+origin.
+
+## What is followed
+
+- Line shifts from inserts and deletes, and gaps between captures.
+- Git rewrites that the repository's Trace Git hooks observed: amend, rebase
+  (including interactive squash, fixup and reordering), cherry-pick and
+  `git merge --squash` with Git's default commit message.
+- Formatter runs, with `normalized` confidence.
+- Whole-file moves that Git recognizes, including Unicode names and paths Git
+  quotes. When a merge takes lines from two files in the same source commit,
+  each line keeps its own recorded origin.
+- Another checkout, after importing a history bundle or recovering synced
+  history: commit records travel with bundles, database imports and sync.
+  Rewrite pairs reported by `post-rewrite` travel with bundles and database
+  imports only.
+
+These cases are covered by offline tests, including recovery by bundle import
+into a fresh clone.
+
+## Limits
+
+- **The Git hooks are required for rewrite tracking.** `trace init` installs
+  `post-commit` and `post-rewrite`. Commits made without them, including in a
+  repository that is recorded only through user-level agent hooks, are
+  explained from recorded edits, identical patches and distinctive content
+  only.
+- **Merges rewritten by a hosting service are not yet verified.** A squash or
+  rebase merge performed on a hosting service creates commits the local hooks
+  never saw. Trace falls back to the same content-based matching; that path
+  has not been verified against a live hosting service.
+- **A squash commit with a custom message names no sources.** Its lines can be
+  matched by content, with `inferred` confidence, or stay `uncertain`.
+- **A very large edit can leave a line's origin ambiguous.** `trace why` then
+  reports `origin uncertain after a large edit` instead of guessing at a step.
+- **Edits outside recorded turns are not agent edits.** A change made by a
+  tool Trace does not record is never attributed to an agent.
+- **Attribution quality depends on the integration.** Preview integrations may
+  miss events; see [agent integrations](agents.md).
+- **Excluded paths are never explained.** Both commands refuse secret paths and
+  paths excluded by `.traceignore`. A moved file whose predecessor is excluded
+  in the current checkout, or in the commit that owns the historical line, has
+  an uncertain origin.
+- **History can expire.** `trace gc` removes history older than its retention
+  (30 days by default); steps linked to commits, comments or trails and the
+  baseline are kept.
+- **Model names are not recorded.** Attribution names the agent, not the model.
+
+## Where attribution is stored
+
+Attribution and rewrite sources are stored in `.trace/` and in the commit
+records that bundles and sync carry. Trace writes no Git notes, trailers or
+branches for attribution. The only exception is the opt-in
+[`Trace-Turn` commit trailer](cli.md#commit-trailers), which is off by default.
+[Privacy](privacy.md) describes what stays local and what an upload contains.

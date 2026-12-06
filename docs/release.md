@@ -1,8 +1,21 @@
 # Release setup
 
-Users install the coordinated CLI, Brain and Graph bundle from
-[the hosted installer](../README.md#install). The current production version is
-`1.1.0-solo.4`.
+This page is for maintainers. Users install Trace as one bundle of three
+programs (the CLI, Trace Brain and Trace Graph) with
+[the hosted installer or Homebrew](install.md). A release is "coordinated": the
+three programs are built together from pinned source commits and published
+under one version, for example `0.0.1` (tag `v0.0.1`).
+
+The version users receive is the one the hosted `stack.json` names. This page
+describes the process and does not state which version is currently
+published; check `https://usetrace.si/stack.json` and the repository's GitHub
+releases for that.
+
+Because Go's `@latest` selects the highest release version tag in the
+repository, and an earlier `v1.0.0` tag exists,
+`go install github.com/UseTrace-SI/trace-cli/cmd/trace@latest` resolves to that
+old standalone CLI. Do not recommend it; point users to the installer or to a
+build from a clone.
 
 ## Homebrew
 
@@ -21,14 +34,17 @@ installed only the standalone CLI. Existing users can keep using the hosted
 installer under `~/.local/bin`; do not overwrite Homebrew-managed binaries with it.
 Use the fully qualified formula name for a fresh Homebrew installation.
 
-## Publish qualified artifacts
+## Publish tested artifacts
 
-The private platform builds all four target bundles from committed source pins.
-Qualify and deploy that coordinated version first. Review the resulting public
+The private platform builds all four target bundles (macOS and Linux, each for
+x86-64 and ARM64, named `trace_<version>_<os>_<arch>.tar.gz`) from committed
+source pins and hosts them with `checksums.txt` under
+`https://usetrace.si/downloads/v<version>/`.
+Test and deploy that coordinated version first. Review the resulting public
 `stack.json` and checksum inventory, then generate the matching formula:
 
 ```sh
-go run ./scripts/homebrew --version 1.1.0-solo.4 --checksums /private/path/checksums.txt --out Formula/trace.rb
+go run ./scripts/homebrew --version 0.0.1 --checksums /private/path/checksums.txt --out Formula/trace.rb
 ```
 
 Commit the formula and release tooling before creating a `vX.Y.Z` publication tag.
@@ -99,8 +115,12 @@ real Claude/Codex capture, application-level staging recovery and delivered aler
 evidence. Preserve raw acceptance receipts and record any reviewed equivalence
 of unchanged execution inputs rather than rewriting their source metadata.
 Successful Codex interruption, daemon crash/restart, same-thread resume and exact
-file restoration were verified on macOS for solo.4. Other provider/platform
-lifecycle coverage remains explicit in the README.
+file restoration were verified on macOS. Other provider and platform
+lifecycle coverage is listed in [status](status.md).
+
+Personal connections created by `trace connect` need the hosted service's
+database migration 0010 and the matching server encryption key; a deployment
+without them cannot accept the connection.
 
 Review user changes before committing them. Build production archives from clean
 committed checkouts, pin companion revisions after committing them, and retain
@@ -109,6 +129,19 @@ owner receipts belong outside these repositories.
 
 Local object writes flush contents before atomic publication. Checkpoints do not
 force every parent-directory metadata update to stable storage and do not promise
-recovery from every sudden power loss. Maintain verified backups. The owner has
-verified local encrypted backups and recovery-key escrow; an off-device copy is
-still needed for loss of the Mac.
+recovery from every sudden power loss. Maintain verified, encrypted backups of
+release inputs and recovery keys, including a copy kept off the build machine.
+
+## Toolchain
+
+Production builds select the Go 1.27.4 toolchain to include the patched
+certificate verifier. CI pins this toolchain and runs Govulncheck. The language
+version remains Go 1.26.0; release builds reject a different toolchain.
+Runtime dependencies are pinned to their reviewed updates in `go.mod` and
+`go.sum`.
+
+Snapshot CI pins GoReleaser 2.20.0. If its binary download fails, CI builds the
+same version through the Go module proxy before running the required archive
+and installation checks. Terminal fixtures wait for the child exit after PTY
+closure while enforcing the original deadline and checking its exit status and
+output.
