@@ -21,6 +21,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/event"
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 	"github.com/UseTrace-SI/trace-cli/internal/userstate"
 	"github.com/UseTrace-SI/trace-cli/internal/watch"
@@ -45,7 +46,7 @@ func openRotatingLog(path string, limit int64) (*rotatingLog, error) {
 	if info, err := os.Stat(path); err == nil && info.Size() > limit {
 		_ = os.Rename(path, path+".1")
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY|syscall.O_NOFOLLOW, 0600)
+	f, err := platform.OpenFileNoFollow(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +67,7 @@ func (l *rotatingLog) Write(p []byte) (int, error) {
 	if l.size+int64(len(p)) > l.limit {
 		_ = l.file.Close()
 		_ = os.Rename(l.path, l.path+".1")
-		f, err := os.OpenFile(l.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY|syscall.O_NOFOLLOW, 0600)
+		f, err := platform.OpenFileNoFollow(l.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 		if err != nil {
 			return 0, err
 		}
@@ -149,6 +150,9 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		ctx, cancel := context.WithCancel(ctx)
 		defer stop()
 		defer cancel()
+		// Where a process cannot be sent SIGTERM, "trace daemon stop" leaves
+		// a request in the state directory instead.
+		daemon.WatchStopRequests(ctx, dir, cancel)
 		// A single worker serializes checkpoints and logs their errors; one
 		// pending request is enough, so a turn cannot spawn an unbounded number
 		// of goroutines each copying the trace directory.
@@ -312,7 +316,7 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		if err := p.Signal(syscall.SIGTERM); err != nil {
+		if err := daemon.RequestStop(root, p); err != nil {
 			return fmt.Errorf("stopping daemon: %w", err)
 		}
 		if *jsonOutput {

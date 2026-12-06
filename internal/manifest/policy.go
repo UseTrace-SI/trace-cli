@@ -8,7 +8,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
+
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 )
 
 type capturePolicy struct {
@@ -112,11 +113,10 @@ func (p capturePolicy) check(root, rel string, size, total int64) error {
 	if size > p.totalBytes-total {
 		return fmt.Errorf("capture exceeds TRACE_MAX_CAPTURE_BYTES (%d)", p.totalBytes)
 	}
-	var stat syscall.Statfs_t
-	if err := syscall.Statfs(root, &stat); err != nil {
+	free, err := platform.FreeDiskSpace(root)
+	if err != nil {
 		return fmt.Errorf("checking capture disk space: %w", err)
 	}
-	free := uint64(stat.Bavail) * uint64(stat.Bsize)
 	if uint64(p.minFree) > free || uint64(size) > free-uint64(p.minFree) {
 		return fmt.Errorf("capture paused: insufficient disk space above TRACE_MIN_FREE_BYTES (%d)", p.minFree)
 	}

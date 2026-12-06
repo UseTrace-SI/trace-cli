@@ -8,8 +8,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
+
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 )
 
 const (
@@ -46,12 +47,12 @@ func TryAcquireDaemonLock(dir string) (*os.File, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	err = platform.TryLockExclusive(f)
 	if err == nil {
 		return f, true, nil
 	}
 	f.Close()
-	if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+	if platform.LockHeld(err) {
 		return nil, false, nil
 	}
 	return nil, false, fmt.Errorf("locking daemon: %w", err)
@@ -61,7 +62,7 @@ func ReleaseDaemonLock(f *os.File) {
 	if f == nil {
 		return
 	}
-	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	_ = platform.Unlock(f)
 	_ = f.Close()
 }
 
@@ -73,12 +74,12 @@ func daemonLockHeld(dir string) bool {
 		return false
 	}
 	defer f.Close()
-	err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	err = platform.TryLockExclusive(f)
 	if err == nil {
-		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		_ = platform.Unlock(f)
 		return false
 	}
-	return errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN)
+	return platform.LockHeld(err)
 }
 
 func startProcess(root string) error {
@@ -90,7 +91,7 @@ func startProcess(root string) error {
 	cmd.Stdin = nil
 	cmd.Stdout = nil
 	cmd.Stderr = nil
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	detachDaemon(cmd, root)
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("starting daemon: %w", err)
 	}
@@ -171,7 +172,7 @@ func EnsureRunning(root string) error {
 			return err
 		}
 	}
-	for i := 0; i < 100; i++ {
+	for i := 0; i < daemonStartPolls; i++ {
 		if SpoolReady(dir) || socketReady(dir) {
 			return nil
 		}
@@ -225,13 +226,7 @@ func SpoolReady(dir string) bool {
 }
 
 // ProcessRunning reports whether pid still exists.
-func ProcessRunning(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	err := syscall.Kill(pid, 0)
-	return err == nil || err == syscall.EPERM
-}
+func ProcessRunning(pid int) bool { return platform.ProcessRunning(pid) }
 
 // DaemonIdentity is the result of checking whether a PID belongs to this
 // repository's Trace daemon.
@@ -274,7 +269,7 @@ func CheckTraceDaemon(pid int, root string) DaemonIdentity {
 		}
 		return DaemonUnknown
 	}
-	if strings.Contains(command, "--repo "+root) && strings.HasSuffix(command, " daemon") {
+	if daemonCommandLine(command, root) {
 		return DaemonConfirmed
 	}
 	return DaemonAbsent
