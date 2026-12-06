@@ -86,7 +86,7 @@ func Execute(version, commit, date string) int {
 	root.AddCommand(importCommand(&repoPath, &jsonOutput))
 	root.AddCommand(reviewCommand(&repoPath, &jsonOutput))
 	root.AddCommand(pluginManagerCommand(&repoPath, &jsonOutput))
-	loadPlugins(root)
+	addPathPlugin(root, os.Args[1:])
 	if err := root.Execute(); err != nil {
 		var agentErr agentExit
 		if errors.As(err, &agentErr) {

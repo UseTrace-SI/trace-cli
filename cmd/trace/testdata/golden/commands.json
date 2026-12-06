@@ -138,7 +138,7 @@
       "agent",
       "--help"
     ],
-    "stdout": "Usage:\n  trace agent [command]\n\nAvailable Commands:\n  add         \n  external    List discovered external agent binaries\n  remove      \n\nFlags:\n  -h, --help   help for agent\n\nGlobal Flags:\n      --json          machine-readable output\n      --repo string   repository root\n\nUse \"trace agent [command] --help\" for more information about a command.\n",
+    "stdout": "Usage:\n  trace agent [command]\n\nAvailable Commands:\n  add         \n  remove      \n\nFlags:\n  -h, --help   help for agent\n\nGlobal Flags:\n      --json          machine-readable output\n      --repo string   repository root\n\nUse \"trace agent [command] --help\" for more information about a command.\n",
     "exit": 0
   },
   "help/07 agent add --help": {
