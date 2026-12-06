@@ -18,6 +18,10 @@ import (
 // longer on Windows, where a new executable is often scanned first.
 const daemonStartPolls = 500
 
+// processStarted is, closely enough, when this process began: no stop
+// request meant for it can be older.
+var processStarted = time.Now()
+
 // stopPollInterval is how often the daemon looks for a stop request.
 const stopPollInterval = 200 * time.Millisecond
 
@@ -89,5 +93,5 @@ func RequestStop(root string, p *os.Process) error {
 // daemon serving the state directory dir, to shut down. It returns at once
 // and watches until ctx is done.
 func WatchStopRequests(ctx context.Context, dir string, stop func()) {
-	watchStopMarker(ctx, dir, os.Getpid(), stopPollInterval, stop)
+	watchStopMarker(ctx, dir, os.Getpid(), processStarted, stopPollInterval, stop)
 }
