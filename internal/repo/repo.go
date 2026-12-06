@@ -14,7 +14,10 @@ func FindRoot(cwd string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("not inside a git repository: %w", err)
 	}
-	return strings.TrimSpace(string(out)), nil
+	// Git prints the path with forward slashes on every system; the root is
+	// kept in the form of the system so that it compares equal to the paths
+	// FindWorktreeRoot and path/filepath produce.
+	return filepath.FromSlash(strings.TrimSpace(string(out))), nil
 }
 
 // FindWorktreeRoot locates a normal Git worktree without launching Git. It is
