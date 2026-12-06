@@ -1,4 +1,18 @@
-# Verified offline plugins
+# Plugins
+
+Trace can be extended with other programs in two ways:
+
+- [Signed plugin bundles](#signed-plugin-bundles), managed with
+  `trace plugin` and verified before every run;
+- [programs on `PATH`](#programs-on-path) named `trace-<name>`, which the CLI
+  offers as `trace <name>` without verification. The Brain and Graph
+  [companions](companions.md) work this way.
+
+## Signed plugin bundles
+
+`trace plugin` manages signed local bundles with separately pinned Ed25519
+public keys, immutable versions, revocation, bounded retention and
+verification before each explicit run. Installation stays offline.
 
 Managed bundles contain `manifest.json`, `manifest.sig` and one executable named
 `plugin`. Obtain the publisher's Ed25519 **public** key through a trusted channel,
@@ -67,3 +81,20 @@ it removes complete marked releases. Unexpected content is preserved and reporte
 Managed state is bounded to 50 active plugins, 64 publisher keys and 100 retained
 plugin names. An online catalog, network downloader and automatic update service
 are outside this offline implementation.
+
+## Programs on `PATH`
+
+Any executable named `trace-<name>` on `PATH` is registered as the command
+`trace <name>` and listed in `trace --help` as `plugin: <name>`. Arguments are
+passed through unchanged. `trace brain` and `trace graph` are the companions
+`trace-brain` and `trace-graph` found this way, and the CLI runs them in the
+repository selected by `--repo`.
+
+This discovery is by name only: nothing is verified, and the program runs with
+your environment and permissions. Unrelated programs that share the prefix
+also appear in the help output; for example, the Linux tracing tool
+`trace-cmd` is listed as `plugin: cmd`. They are not part of Trace. A built-in
+command always takes precedence over a discovered program of the same name.
+
+Programs named `trace-agent-<name>` are additionally offered as
+`trace agent <name>`, and `trace agent external list` lists them.
