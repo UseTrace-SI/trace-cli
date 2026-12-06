@@ -43,7 +43,7 @@ From source (Go 1.26.0 or newer; builds the CLI only):
 ```sh
 git clone https://github.com/UseTrace-SI/trace-cli.git
 cd trace-cli
-make build        # or: go build ./cmd/trace
+make build        # writes bin/trace
 export PATH="$PWD/bin:$PATH"
 ```
 
@@ -66,7 +66,7 @@ trace why main.go:12      # which turn wrote this line, and why
 ```
 
 ```text
-$ trace why main.go:6
+$ trace why main.go:12
 Step 1: claude-code — Add a greeting function
 ```
 
@@ -160,7 +160,7 @@ A terminal view of the timeline, diffs, line lookups, Brain, Graph, sync and sta
 
 **Preview** integrations are implemented and covered by offline tests, but not verified against the live agent; expect gaps.
 
-| Kind | Agents (`--agent` name) |
+| Kind | Agents (name) |
 | --- | --- |
 | Hooks, plugins or extensions, per repository or user-wide | Cursor Agent (`cursor`), Windsurf Cascade (`windsurf`), Copilot CLI (`copilot`), Gemini CLI (`gemini`), Qwen Code (`qwen`), Factory Droid (`factory`), Amp (`amp`), Pi (`pi`), Oh My Pi (`omp`), Kilo (`kilo`), OpenCode (`opencode`), OpenClaude (`openclaude`), Kiro (`kiro`), OpenHands CLI (`openhands`), Cline CLI (`cline`) |
 | User-wide only | Kimi Code CLI (`kimi`), Auggie (`auggie`), Poolside (`poolside`), Hermes (`hermes`), Zoo Code (`zoo`) |
@@ -169,7 +169,7 @@ A terminal view of the timeline, diffs, line lookups, Brain, Graph, sync and sta
 | Headless launchers (`trace run`) | Continue (`continue`), Mistral Vibe (`vibe`), Crush (`crush`), Aider (`aider`) |
 | Editors speaking the Agent Client Protocol | Any ACP agent through `trace acp -- <agent>`, for example in Zed or a JetBrains IDE |
 
-Enable one with `trace init --agent NAME` in a repository, or `trace setup --agent NAME` for every repository. `trace agents` lists what is detected on your machine. [Agent integrations](docs/agents.md) has the setup and known limits of each one.
+How to enable one depends on its row: `trace init --agent NAME` records one repository and `trace setup --agent NAME` records every repository. User-wide-only agents accept only `trace setup`; per-repository-only agents and the SDK and scripting bridges accept only `trace init`; headless launchers are started with `trace run NAME` and take no `--agent` setup, except Aider, which also has a bridge. `trace agents` lists the user-level integrations with their detected and configured state. [Agent integrations](docs/agents.md) has the setup and known limits of each one.
 
 ## Privacy and security
 
