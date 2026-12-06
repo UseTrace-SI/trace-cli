@@ -1,5 +1,24 @@
 # Privacy and redaction
 
+Trace is local-first. This page describes what is stored, what is masked or
+never read, and exactly when anything leaves your machine. To report a
+vulnerability, see the [security policy](../SECURITY.md).
+
+In short:
+
+- History, the daemon's data and the database stay in the repository's
+  `.trace/` directory, which `trace init` adds to `.git/info/exclude`.
+- The daemon listens only on a Unix socket with mode `0600`.
+- Without an account, the only network request Trace makes is the version
+  lookup of `trace update-check`, which you run yourself;
+  `TRACE_NO_UPDATE_CHECK=1` disables it.
+- There is no telemetry, no remote code fetch, no grammar or parser download
+  during indexing and no hosted model call. `trace review`, `trace fork` and
+  `trace resume` start agent programs you have installed, which talk to their
+  own providers, and `--github-pr-url` runs your GitHub CLI.
+- Uploads start only after you sign in and approve them, and can be previewed
+  first.
+
 ## Local history and network access
 
 Trace stores data locally in `.trace/` by default. It contacts the sync server for explicit login/connection or manual sync, and for background uploads after you approve computer login and enable Trace, opt into legacy `trace login --mode pro --auto-sync`, or approve `trace connect`. Automatic sync sends existing and new history from the local daemon in the background; stop it with `trace sync disable-auto`. Pro sync encrypts rows and blobs on the client, with its derived key held in the OS credential store for unattended sync. Team sync sends rows and blobs over HTTPS for server-side encryption. See [sync](sync.md) for the protocol and setup.
@@ -19,6 +38,10 @@ Revoking a device does not delete uploaded history.
 ## Text redaction
 
 Prompt text is redacted before it reaches the event spool or SQLite. Trace masks common API keys and tokens (including AWS, GitHub, GitLab, Google, OpenAI, Anthropic, Slack, Stripe, SendGrid, npm, PyPI, Hugging Face, DigitalOcean, Twilio, Shopify, Azure AD and Atlassian formats), HTTP `Authorization` header credentials, private-key blocks, credentialed URLs, high-entropy values near secret labels or directly after a masked provider credential (such as an AWS secret after its access key), and environment variable values with secret-like names, including JSON values under secret-like names when that JSON is itself escaped inside a string (`{\"password\": \"…\"}`). Provider tokens are also caught directly after a digit or underscore (`build7ghp_…`, `AUTH_AKIA…`), except Hugging Face `hf_` tokens after an underscore, which look like snake_case identifiers; a preceding letter still rules a match out. Optional PII masking covers email addresses and phone numbers.
+
+Hook events redact recognized secrets in text and metadata before spooling; sensitive session identifiers are hashed so events still correlate.
+
+Text wrapped in `<private>` and `</private>` in a prompt is replaced by a marker before it is stored, so you can keep a passage out of history deliberately.
 
 A redacted value becomes a marker such as `⟨redacted:api-key:1a2b3c4d⟩`. Its digits are an HMAC of the value under a random per-install key, `~/.trace/redaction.key` (mode 0600; under `$TRACE_HOME` when set), so equal secrets share a marker on one machine but a marker cannot be used to confirm a guessed secret. Markers from different machines differ. If the key cannot be created or read, each process uses its own temporary key and markers stop matching; `trace doctor` checks the key.
 
