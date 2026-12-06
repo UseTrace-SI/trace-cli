@@ -125,7 +125,7 @@ func Run(cfg Config) error {
 		return fmt.Errorf("creating agent stdout: %w", err)
 	}
 	cmd.Stdin, cmd.Stdout = inR, outW
-	startErr := cmd.Start()
+	startErr := startAgent(cmd)
 	_ = inR.Close()
 	_ = outW.Close()
 	if startErr != nil {
@@ -134,6 +134,7 @@ func Run(cfg Config) error {
 		return fmt.Errorf("starting %s: %w", cfg.Args[0], startErr)
 	}
 	defer agentOut.Close()
+	defer releaseAgent(cmd)
 
 	obs := newObserver(cfg.Name, cfg.Now, cfg.Logf)
 	queue := make(chan chunk, observeQueue)
@@ -170,7 +171,7 @@ func Run(cfg Config) error {
 	// signal reaches the agent's whole process group, including processes it
 	// started, unless the agent shares Trace's terminal group.
 	signal := func(sig syscall.Signal) {
-		if !cfg.Interactive && syscall.Kill(-cmd.Process.Pid, sig) == nil {
+		if !cfg.Interactive && signalAgentGroup(cmd, sig) == nil {
 			return
 		}
 		_ = cmd.Process.Signal(sig)
@@ -241,6 +242,7 @@ func Run(cfg Config) error {
 		<-exited
 	case <-exited:
 		out.drain()
+		stopAgentGroupAfter(cmd, drainGrace)
 		if err := <-forwarded; errors.Is(err, os.ErrDeadlineExceeded) {
 			cfg.Logf("agent exited but its stdout stayed open with no output for %v; stopped forwarding it", drainGrace)
 		}
