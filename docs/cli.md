@@ -44,8 +44,9 @@ Contents: [commands](#commands) · [search and line lookup](#search-and-line-loo
 | `trace config get\|set commit-trailer [on\|off]` | Opt in to (or out of) `Trace-Turn:` [commit trailers](#commit-trailers); off by default |
 | `trace configure` | View or interactively change the repository settings |
 | `trace uninstall [--purge]` | Remove the repository's integrations, MCP entry and Git hooks and stop the daemon; `--purge` also deletes `.trace/` |
-| `trace update-check` | Compare the installed version with the published one, at most once per day |
-| `trace version` | Print build version, commit and date |
+| `trace update-check` | Check the hosted stack manifest for a newer release, yanked versions and advisories; see [Updates and upgrades](#updates-and-upgrades) |
+| `trace upgrade [--version VERSION] [--dry-run] [--yes]` | Upgrade with the method Trace was installed with, or print the exact command; see [Updates and upgrades](#updates-and-upgrades) |
+| `trace version` / `trace --version` | Print build version, commit and date; `trace version --json` prints the [capability manifest](#capability-manifest) |
 | `trace completion bash\|zsh\|fish\|powershell` | Print a shell completion script |
 
 The agent names accepted by `init`, `setup` and `agent add` are listed in
@@ -196,6 +197,67 @@ To inspect or restore the reported checkpoint in another checkout, recover or im
 ## Commit trailers
 
 Trace never changes commit messages unless you opt in. `trace config set commit-trailer on` writes `.trace/commit-trailer` and merges a `prepare-commit-msg` block into the repository's Git hook, the same way `trace init` merges `post-commit` (an existing shell hook keeps its contents; another hook is renamed `prepare-commit-msg.pre-trace`, runs first and still aborts the commit if it fails; hooks under a `core.hooksPath` inside the worktree are left alone and the block to add is printed). When a commit's staged paths were edited by recorded agent turns since `HEAD` was committed, the block adds one `Trace-Turn: <turn-id>` trailer per turn (at most 20) with `git interpret-trailers`, keeping existing trailers and comments. Commits with only your edits, merges, squash merges, amends, `-c`/`-C` reuse of a message, and commits made by cherry-pick, revert or rebase are left unchanged, and the block never fails a commit. `trace config set commit-trailer off` (or `trace uninstall`) removes the block and restores the original hook; without the marker file the block does nothing. `trace uninstall` keeps `.trace/` and therefore the `.trace/commit-trailer` marker, so a later `trace init` reinstalls the block; turn trailers off first (or use `trace uninstall --purge`) to stop that. When Git runs hooks from inside the worktree (`core.hooksPath`, husky), `config set commit-trailer on` exits 0 but prints `Manual step pending` with the block to add (`manual_hooks` in `--json`); trailers are not added until you add it. The turn ID is the same one `trace export --format agent-trace` uses in its `trace://turn/<turn-id>` conversation URLs. Agent Trace 0.1.0 defines no commit trailer or Git notes binding, so Trace adds no `Agent-Trace` trailer.
+
+## Updates and upgrades
+
+`trace update-check` reads `https://usetrace.si/stack.json` and prints the current and latest versions, whether an update is available, and warnings when the running version is yanked or affected by an advisory. It works in any directory: the result is cached for 24 hours in `$TRACE_HOME/update-check.json` (default `~/.trace/update-check.json`, mode 0600). With `--json` it prints `current`, `current_epoch`, `latest`, `latest_epoch`, `update_available`, `yanked` and `advisories`. `TRACE_NO_UPDATE_CHECK=1` disables it.
+
+Interactive commands may also print one line on standard error, at most once a day, when a newer release is available or the running version is yanked or affected by an advisory. When the cache is older than 24 hours, such a command refreshes it with a 2-second timeout after it finishes; a failed attempt is not retried for 24 hours. The line is printed only by top-level commands whose standard input, output and error are all terminals, never with `--json`, never by `hook`, `mcp`, `acp`, `run`, `tui`, `dashboard`, `daemon`, plugin or nested commands, never when the `CI` variable is set (other than `0` or `false`), and never when `TRACE_NO_UPDATE_CHECK=1`. The request is a plain `GET` of the manifest; it sends no identifiers or history. Development builds (`dev`) never print it.
+
+`trace upgrade` fetches the manifest and finds how Trace was installed from the executable's resolved path:
+
+| Install | Detected by | `trace upgrade` |
+| --- | --- | --- |
+| Hosted installer | `$HOME/.local/bin`, `$TRACE_INSTALL_DIR`, or a directory with the installer's `trc -> trace` link | Downloads `https://usetrace.si/install.sh` over HTTPS and runs it with `--version vVERSION --install-dir DIR` after confirmation; the installer verifies the archive checksum and restores the previous files on failure |
+| Homebrew | a path under `Cellar/trace/` | Prints `brew upgrade usetrace-si/trace/trace` |
+| `go install` | a module checksum in the build information, `$GOBIN`, or `$GOPATH/bin` (default `~/go/bin`) | Prints `go install github.com/UseTrace-SI/trace-cli/cmd/trace@vVERSION`; pin the version, because `@latest` can select an older release line |
+| Nix | a path under `/nix/store/` | Explains that the Nix profile, flake or configuration providing Trace must be updated |
+| Anything else | | Prints the hosted installer command |
+
+`--dry-run` shows the plan without downloading or changing anything. `--yes` skips the confirmation; without a terminal, or with `--json`, the installer runs only with `--yes`. `--version VERSION` selects a release (such as `0.0.2`) instead of the one in the manifest; with `TRACE_NO_UPDATE_CHECK=1` it is required, and the manifest is not read. A yanked target is refused. The installer supports macOS and Linux; elsewhere the command is printed. After an upgrade, restart running daemons: run `trace daemon stop` and then `trace daemon start` in each traced repository. With `--json`, `trace upgrade` prints the plan (`current`, `target`, `update_available`, `install_method`, `command`, `note`, `action`, `yanked`, `advisories`); `action` is `none`, `print`, `dry-run` or `upgraded`.
+
+### Release epochs
+
+Version numbers restarted at 0.0.1 after v1.0.0 and 1.1.0-solo.N. Trace orders versions by release epoch first and then by [semantic version](https://semver.org/spec/v2.0.0.html) precedence (a prerelease sorts below its release; build metadata is ignored). Releases before 0.0.1 are epoch 0; the 0.0.1 line is epoch 1. A binary's epoch defaults to 1 and is set at build time with `-ldflags "-X github.com/UseTrace-SI/trace-cli/internal/release.Epoch=N"`; `trace version --json` reports it as `release_epoch`. Binaries released before epochs existed compare plain semantic versions, so they do not report 0.0.1 as an update.
+
+### Stack manifest fields
+
+`trace update-check` and `trace upgrade` read these fields of `stack.json` and ignore all others. The manifest must be at most 64 KiB.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `version` | string, required | The current release, a semantic version with an optional leading `v` |
+| `release_epoch` | integer 0–999, optional | Epoch of `version`; missing means 0 |
+| `yanked` | array of at most 256 strings, optional | Versions that must not be installed. `"0.0.2"` names a version in `release_epoch`; `"0:1.0.0"` names one in another epoch |
+| `advisories` | array of at most 64 objects, optional | Security or correctness notices |
+
+Each advisory has `id` (at most 64 letters, digits, `.`, `_`, `:` or `-`, starting with a letter or digit), `severity` (`low`, `medium`, `high` or `critical`), `summary` (1–280 characters, no control characters), an optional `url` (`https://`, without credentials) and `affected`, 1–16 ranges. A range is up to four space-separated comparators that must all hold, each an optional `>=`, `>`, `<=`, `<` or `=` followed by a version with an optional `EPOCH:` prefix, for example `">=0.0.1 <0.0.3"` or `"0:1.1.0-solo.4"`. A version without a prefix is in `release_epoch`. Invalid `version` or `release_epoch` values, or more entries than these limits, make the check fail; invalid `yanked` or `advisories` entries are skipped and counted in `ignored_entries`. The hosted release is never reported as an update when it is itself listed in `yanked`.
+
+```json
+{
+  "version": "0.0.3",
+  "release_epoch": 1,
+  "yanked": ["0.0.1"],
+  "advisories": [
+    {"id": "TRACE-EXAMPLE-1", "severity": "high", "summary": "Example summary", "url": "https://usetrace.si/", "affected": [">=0.0.1 <0.0.3"]}
+  ]
+}
+```
+
+## Capability manifest
+
+`trace version --json` prints a manifest for editors, scripts and companions to check what this binary supports:
+
+| Key | Meaning |
+| --- | --- |
+| `version`, `commit`, `date` | Build information, as in `trace version` |
+| `schema` | Manifest format, currently `1`; keys may be added without a change |
+| `release_epoch` | See [Release epochs](#release-epochs) |
+| `go_version`, `os`, `arch` | Go toolchain and platform of the build |
+| `capabilities` | Sorted list generated from the registered commands: each command path (`why`, `daemon start`), each command's own visible flag (`why --rev`; root flags as `--json`), each supported agent (`agent:codex`), and `feature:release_epoch` and `feature:stack_advisories` |
+| `plugins` | `trace-*` programs on `PATH` that run as `trace NAME` (such as `brain` and `graph`) |
+
+Check for a capability instead of comparing versions, for example `trace version --json | jq -e '.capabilities | index("why --rev")'`.
 
 ## Safe restore workflow
 
