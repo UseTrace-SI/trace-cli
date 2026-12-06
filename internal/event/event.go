@@ -58,6 +58,11 @@ type Event struct {
 	GitSources  []string        `json:"git_sources,omitempty"`
 	GitRewrites []Rewrite       `json:"git_rewrites,omitempty"`
 	Raw         json.RawMessage `json:"raw,omitempty"`
+
+	// ToolUseID is the agent's identifier of one tool call. The daemon uses
+	// it only to drop a repeated delivery of the same call, for example when
+	// both project and user-level hooks report it; it is not stored.
+	ToolUseID string `json:"tool_use_id,omitempty"`
 }
 
 // gitActions are the reflog actions and rewrite types Trace understands.
@@ -113,6 +118,9 @@ func (e Event) Sanitized() Event {
 	e.GitRewrites = rewrites
 	e.Prompt = r.Text(e.Prompt)
 	e.ToolName = r.Text(e.ToolName)
+	if r.Text(e.ToolUseID) != e.ToolUseID {
+		e.ToolUseID = ""
+	}
 	e.Text = r.Text(e.Text)
 	e.Raw = nil
 	paths := make([]string, 0, len(e.Paths))

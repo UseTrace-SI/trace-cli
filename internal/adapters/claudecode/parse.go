@@ -18,6 +18,7 @@ type payload struct {
 	Prompt               string `json:"prompt"`
 	ToolName             string `json:"tool_name"`
 	LastAssistantMessage string `json:"last_assistant_message"`
+	ToolUseID            string `json:"tool_use_id"`
 	ToolInput            struct {
 		FilePath     string `json:"file_path"`
 		NotebookPath string `json:"notebook_path"`
@@ -50,6 +51,7 @@ func Parse(name string, body []byte, root string) ([]event.Event, error) {
 		}
 		ev.Kind = event.ToolEdit
 		ev.ToolName = p.ToolName
+		ev.ToolUseID = p.ToolUseID
 		if p.ToolInput.FilePath != "" {
 			ev.Paths = []string{p.ToolInput.FilePath}
 		}

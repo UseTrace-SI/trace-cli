@@ -6,9 +6,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/UseTrace-SI/trace-cli/internal/adapters/claudecode"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/event"
 )
@@ -224,5 +226,93 @@ func TestSessionSourcesSupersedeOnlyHookPreferredAgents(t *testing.T) {
 	}
 	if len(got) != 2 || len(s.hooked) != 0 {
 		t.Fatalf("events %+v, state %v", got, s.hooked)
+	}
+}
+
+// With Trace hooks in both the project's and the user's Claude settings (or a
+// plugin that also records), Claude Code runs every callback twice. One prompt
+// must still produce one turn and each tool call one operation.
+func TestClaudeHookDedupeRecordsOneTurn(t *testing.T) {
+	root := competitiveRepo(t)
+	e, err := engine.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	s := newSessionSources(e.Process)
+	file := filepath.Join(root, "a.go")
+	deliverTwice := func(name, payload string) {
+		t.Helper()
+		events, err := claudecode.ParseEvents(name, []byte(payload), root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			for _, ev := range events {
+				if err := s.hook(ev); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	deliverTwice("SessionStart", `{"session_id":"dup","hook_event_name":"SessionStart"}`)
+	deliverTwice("UserPromptSubmit", `{"session_id":"dup","hook_event_name":"UserPromptSubmit","prompt":"write a.go"}`)
+	if err := os.WriteFile(file, []byte("package a\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	deliverTwice("PostToolUse", `{"session_id":"dup","hook_event_name":"PostToolUse","tool_name":"Write","tool_use_id":"toolu_1","tool_input":{"file_path":"`+file+`"}}`)
+	if err := os.WriteFile(file, []byte("package a\n\nfunc A() {}\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	deliverTwice("PostToolUse", `{"session_id":"dup","hook_event_name":"PostToolUse","tool_name":"Edit","tool_use_id":"toolu_2","tool_input":{"file_path":"`+file+`"}}`)
+	deliverTwice("Stop", `{"session_id":"dup","hook_event_name":"Stop","last_assistant_message":"done"}`)
+	var turns, ops int
+	var toolCalls string
+	if err := e.DB.QueryRow("SELECT COUNT(*), COALESCE(MAX(tool_calls),'') FROM turns").Scan(&turns, &toolCalls); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.DB.QueryRow("SELECT COUNT(*) FROM ops WHERE source='tool' AND path='a.go'").Scan(&ops); err != nil {
+		t.Fatal(err)
+	}
+	if turns != 1 || ops != 2 || strings.Count(toolCalls, `"name"`) != 2 {
+		t.Fatalf("turns=%d ops=%d tool_calls=%s", turns, ops, toolCalls)
+	}
+}
+
+func TestToolCallDedupeIgnoresFailedDeliveryAndExpires(t *testing.T) {
+	fail := true
+	var processed int
+	s := newSessionSources(func(event.Event) error {
+		if fail {
+			return errors.New("busy")
+		}
+		processed++
+		return nil
+	})
+	ev := event.Event{Agent: "claude-code", AgentSessionID: "s", Kind: event.ToolEdit, ToolUseID: "toolu_1"}
+	if err := s.hook(ev); err == nil {
+		t.Fatal("failure not returned")
+	}
+	fail = false
+	for range 3 {
+		if err := s.hook(ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if processed != 1 {
+		t.Fatalf("processed %d times, want a retried call once", processed)
+	}
+	if !s.repeatedToolCall(ev, time.Now()) || s.repeatedToolCall(ev, time.Now().Add(toolCallTTL+time.Second)) {
+		t.Fatal("tool call memory does not expire")
+	}
+	other := ev
+	other.ToolUseID = ""
+	for range 2 {
+		if err := s.hook(other); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if processed != 3 {
+		t.Fatalf("events without a tool call ID were dropped: %d", processed)
 	}
 }
