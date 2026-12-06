@@ -9,7 +9,7 @@ Install the Trace CLI for macOS or Linux (Intel and ARM).
 
 Usage: sh install.sh [--version VERSION] [--install-dir DIRECTORY]
 
-  --version VERSION      Install a specific release, e.g. v1.0.0 (default: latest)
+  --version VERSION      Install a specific release, e.g. v0.0.1 (default: latest)
   --install-dir PATH     Binary directory (default: ~/.local/bin)
   -h, --help             Show this help
 
@@ -53,7 +53,7 @@ if [ -z "$tag" ]; then
   [ -n "$tag" ] || fail 'coordinated release manifest has no version'
 fi
 case "$tag" in v*) ;; *) tag="v$tag" ;; esac
-printf '%s\n' "$tag" | awk '/^v[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$/ { valid=1 } END { exit !valid }' || fail 'invalid release version (expected v1.0.0 or a semantic prerelease)'
+printf '%s\n' "$tag" | awk '/^v[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$/ { valid=1 } END { exit !valid }' || fail 'invalid release version (expected v0.0.1 or a semantic prerelease)'
 version=${tag#v}
 archive="trace_${version}_${os}_${arch}.tar.gz"
 base=${TRACE_RELEASE_BASE_URL:-"https://usetrace.si/downloads/$tag"}
