@@ -55,7 +55,7 @@ func installedHookSources(root string) []hookSource {
 			if err != nil || !strings.Contains(string(b), evidence.Contains) {
 				continue
 			}
-			sources = append(sources, hookSource{path: path, label: evidence.Path, repair: "project:" + agent.Name(), fix: func() error {
+			sources = append(sources, hookSource{path: path, label: evidence.Path, repair: agent.Name() + " project hooks", fix: func() error {
 				if checker, ok := agent.(adapters.ProjectChecker); ok {
 					if err := checker.CheckProject(root); err != nil {
 						return err
@@ -74,7 +74,7 @@ func installedHookSources(root string) []hookSource {
 		if err != nil || !strings.Contains(string(b), "# trace "+name+" begin") {
 			continue
 		}
-		sources = append(sources, hookSource{path: path, label: "git " + name + " hook", repair: "git", fix: func() error {
+		sources = append(sources, hookSource{path: path, label: "git " + name + " hook", repair: "Git hooks", fix: func() error {
 			err := gitx.InstallHook(root)
 			var manual *gitx.ManualHookError
 			if errors.As(err, &manual) {
@@ -86,7 +86,7 @@ func installedHookSources(root string) []hookSource {
 	if home, err := os.UserHomeDir(); err == nil {
 		path := claudecode.UserSettingsPath(home)
 		if claudecode.HasSettingsHooks(path) {
-			sources = append(sources, hookSource{path: path, label: path, repair: "user:claude-code", fix: func() error {
+			sources = append(sources, hookSource{path: path, label: path, repair: "claude-code user hooks", fix: func() error {
 				global, ok := adapters.ForGlobal("claude-code")
 				if !ok {
 					return fmt.Errorf("claude-code has no user-level installer")

@@ -24,8 +24,13 @@ var pathPluginDenylist = map[string]bool{"cmd": true}
 // addPathPlugin runs.
 var cobraBuiltins = map[string]bool{"help": true, "completion": true, cobra.ShellCompRequestCmd: true, cobra.ShellCompNoDescRequestCmd: true}
 
-// errUnsafePlugin reports a plugin that PATH resolves to a relative location.
-var errUnsafePlugin = errors.New("unsafe plugin location")
+// unsafePluginError reports a plugin that PATH resolves to a relative
+// location.
+type unsafePluginError struct{ program, path string }
+
+func (e unsafePluginError) Error() string {
+	return fmt.Sprintf("refusing to run %s from a relative PATH entry (%s); put its directory in PATH as an absolute path", e.program, e.path)
+}
 
 // addPathPlugin lets `trace NAME` run a trace-NAME executable from PATH,
 // such as the trace-brain and trace-graph companions. It looks up only the
@@ -38,7 +43,8 @@ func addPathPlugin(root *cobra.Command, args []string) {
 		return
 	}
 	bin, err := resolvePathPlugin(name)
-	if err != nil && !errors.Is(err, errUnsafePlugin) {
+	var unsafe unsafePluginError
+	if err != nil && !errors.As(err, &unsafe) {
 		// Cobra reports the unknown command.
 		return
 	}
@@ -73,19 +79,19 @@ func pathPluginCandidate(root *cobra.Command, args []string) (string, bool) {
 }
 
 // resolvePathPlugin finds trace-NAME on PATH. A match from "." or another
-// relative PATH entry is refused with errUnsafePlugin, because it depends on
+// relative PATH entry is refused with unsafePluginError, because it depends on
 // the current directory, which may be an untrusted checkout.
 func resolvePathPlugin(name string) (string, error) {
 	program := "trace-" + name
 	bin, err := exec.LookPath(program)
 	if errors.Is(err, exec.ErrDot) {
-		return "", fmt.Errorf("refusing to run %s from a relative PATH entry (%s); put its directory in PATH as an absolute path: %w", program, bin, errUnsafePlugin)
+		return "", unsafePluginError{program, bin}
 	}
 	if err != nil {
 		return "", err
 	}
 	if !filepath.IsAbs(bin) {
-		return "", fmt.Errorf("refusing to run %s from a relative PATH entry (%s); put its directory in PATH as an absolute path: %w", program, bin, errUnsafePlugin)
+		return "", unsafePluginError{program, bin}
 	}
 	return bin, nil
 }
