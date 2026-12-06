@@ -222,3 +222,16 @@ func TestInstallRetainsLargeNumbers(t *testing.T) {
 		t.Fatalf("number changed: %s %v", got, err)
 	}
 }
+
+// The tool call ID lets the daemon drop a call that two hook sources (project
+// and user settings) both report.
+func TestParseKeepsToolUseIDForDedupe(t *testing.T) {
+	events, err := Parse("PostToolUse", []byte(`{"session_id":"s","hook_event_name":"PostToolUse","tool_name":"Edit","tool_use_id":"toolu_01ABC","tool_input":{"file_path":"/repo/a.go"}}`), "/repo")
+	if err != nil || len(events) != 1 || events[0].ToolUseID != "toolu_01ABC" {
+		t.Fatalf("events=%+v err=%v", events, err)
+	}
+	events, err = Parse("Stop", []byte(`{"session_id":"s","hook_event_name":"Stop","tool_use_id":"ignored"}`), "/repo")
+	if err != nil || len(events) != 1 || events[0].ToolUseID != "" {
+		t.Fatalf("Stop carries a tool call ID: %+v %v", events, err)
+	}
+}
