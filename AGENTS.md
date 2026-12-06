@@ -5,13 +5,13 @@ inspect history, rewind, fork, resume, and ask why a line exists. This public re
 contains only the CLI; the companion Cloudflare app lives in a separate private `trace-platform`
 repository. Website: usetrace.si. Module: `github.com/UseTrace-SI/trace-cli`.
 
-Work in reviewable phases within the requested scope. Keep README and release documentation aligned with verified behavior; preserve unrelated user changes unless the user asks to include them.
+Work in reviewable phases within the requested scope. Keep the README, `docs/` (in particular `docs/status.md` and `docs/agents.md`) and `CHANGELOG.md` aligned with verified behavior; preserve unrelated user changes unless the user asks to include them. See `CONTRIBUTING.md` for the full list of checks CI runs.
 
 ## Commands
 
 ```sh
 make build      # pure-Go binary at bin/trace
-make test       # go test -race ./...
+make test       # go test -race -p 1 ./...
 make lint       # go vet ./... && staticcheck ./...
 make e2e        # ./scripts/e2e.sh
 make test-sync  # sync client tests
@@ -23,7 +23,7 @@ Every phase must end with `make lint test` passing.
 
 - Go 1.26.0+ language version, using the pinned go1.27.4 toolchain. One binary: `trace` (CLI) and `trace daemon` (background process).
 - SQLite via `modernc.org/sqlite` (pure Go). **No cgo** in the default build.
-  cgo is allowed only behind the `treesitter` build tag (Phase 13).
+  cgo is allowed only behind the `treesitter` build tag.
 - Direct dependencies are pinned in `go.mod`, including Cobra, fsnotify, modernc SQLite,
   zstd, the MCP Go SDK, `x/crypto`, and optional Tree-sitter grammars. Ask before adding
   another direct dependency.
@@ -37,7 +37,7 @@ Every phase must end with `make lint test` passing.
 2. **The Trace runtime never modifies git history by default.** No commits, branches, notes,
    or trailers on the user's branches. Its only Git writes are installing/chaining the
    `post-commit` and `post-rewrite` hooks and `git worktree add` in `fork`. An opt-in git-native mode
-   (`git_native = true` in `.trace/config.toml`) may create and update a dedicated hidden
+   (`trace git-native enable`, which writes the marker `.trace/git-native`) may create and update a dedicated hidden
    branch `trace/checkpoints/v1` and short-lived `trace/shadow/*` branches for rewind; these
    never touch the user's working branch or its history. The opt-in commit trailer
    (`trace config set commit-trailer on`) merges a `prepare-commit-msg` hook that adds
@@ -66,5 +66,6 @@ Every phase must end with `make lint test` passing.
 
 - Acceptance criteria in the phase are met and covered by tests.
 - `make lint test` passes on macOS and Linux CI.
-- README "Status" section updated with what now works.
+- `docs/status.md` and the unreleased section at the top of `CHANGELOG.md` updated with what now works.
+  Do not state a feature or agent as verified before it has been verified live.
 - No TODOs left without an issue reference.

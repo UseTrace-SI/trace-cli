@@ -1,18 +1,65 @@
-Computer-wide personal sync: run `trace login` outside or inside a repository,
-enter its code on the website, approve the computer, then run `trace enable`.
-Supported agents route events to the active Git project and the daemon uploads
-history automatically. `trace sync` is optional for immediate upload.
-`trace disable` pauses recording and automatic uploads across projects; login
-and history remain saved. Explicit project connections and project pauses take
-precedence. `trace connect` still approves one project only.
+# Optional sync
 
-# Optional sync client
+Trace works fully offline; nothing is uploaded until you sign in. Signing in
+connects this computer, or a single repository, to the hosted Trace service at
+`https://usetrace.si` so history can be browsed in your private dashboard and
+recovered into another checkout. Run `trace connect --preview` or
+`trace sync --dry-run` before approving uploads to see what would be sent; see
+[privacy](privacy.md#preview-and-project-exclusions).
+
+- [Computer-wide sign-in](#computer-wide-sign-in)
+- [Personal hosted dashboard](#personal-hosted-dashboard)
+- [Connect a repository](#connect-a-repository) (legacy GitHub-backed Pro and Team modes)
+- [Encryption modes](#encryption-modes)
+- [Recover history](#recover-history)
+- [Protocol 2 upgrade](#protocol-2-upgrade)
+- [Server protocol](#server-protocol)
+- [Upload health and hosted removal](#upload-health-and-hosted-removal)
+- [History schema 1](#history-schema-1)
+
+## Computer-wide sign-in
+
+Run `trace login` outside or inside a repository, enter its code on the
+website, approve the computer, then run `trace enable`. No GitHub repository
+authorization is required.
+Supported agents route events to the active Git project and the daemon uploads
+history, plus bounded derived Brain and Graph context, automatically.
+`trace sync` is optional for immediate upload and `trace sync status` reports
+progress.
+`trace disable` pauses recording and automatic uploads across projects,
+including existing daemons; `trace enable` resumes them. Login
+and history remain saved, and new snapshots after resuming reflect the current
+checkout. Explicit project connections and project pauses take
+precedence. Use `trace sync disable-auto` to keep a particular project local
+and `trace sync enable-auto` to resume its uploads. `trace connect` still
+approves one project only. Agent trust, extension activation and restart steps
+still apply, and Preview integrations keep the limits listed in
+[agent integrations](agents.md).
+
+Computer login uses an account-scoped, revocable credential in the OS
+credential store. `~/.trace/device.json` contains connection metadata only. An
+absolute `TRACE_HOME` selects a separate Trace state profile. New computers and
+OS users sign in separately. First login starts paused until `trace enable`.
+Local recording without a hosted account remains available through
+`trace enable`.
+
+`trace login --status --json` inspects saved login metadata without starting
+browser approval. `trace login --no-browser --json` emits the pending
+device-code event as JSON on stderr and the final result on stdout.
+
+On macOS, credential writes use private command input rather than terminal
+password prompts, and connections are accepted only after the stored credential
+is read back unchanged. On Linux, hosted sync requires `secret-tool`, an
+unlocked Secret Service and its D-Bus session; local recording remains
+available without them.
 
 ## Personal hosted dashboard
 
-Use the coordinated Trace bundle and sign in to the hosted dashboard. From an
+Install Trace together with its Brain and Graph companions (the
+[installer](install.md) does this) and sign in to the hosted dashboard. From an
 initialized repository, run `trace connect --remote you/project`, then approve
-the device in your browser. `--no-browser` prints an approval URL for a remote
+the device in your browser. An account alone does not authorize a CLI until
+that approval. `--no-browser` prints an approval URL for a remote
 terminal. Personal connections work with your Trace account without GitHub
 repository authorization. The server encrypts content for authenticated browsing;
 this is separate from opaque Pro client encryption.
@@ -27,7 +74,14 @@ upload automatically after approval; `trace sync disable-auto` stops background
 uploads. A fresh connection identity resets the upload cursor when reconnecting,
 including when switching accounts. Recovery uses the same `trace sync pull` path.
 
-Personal uploads include bounded derived Brain/Graph snapshots. Manual notes and
+`trace connect` requests the `/connect` approval URL and reports the dashboard
+at `/workspace`. Older servers remain supported; their approval links redirect
+to the current page. Personal connections require a current hosted service; an
+older deployment cannot accept this connection (operators: see
+[release setup](release.md#validation)).
+
+The dashboard displays synced sessions, recorded turn context, file activity
+and derived memory and code snapshots. Personal uploads include bounded derived Brain/Graph snapshots. Manual notes and
 raw companion databases remain local. The project view displays the latest
 snapshot with source step and index timestamp. The source checkout still determines
 the code graph; it is not a historical code graph for every turn.
@@ -36,7 +90,7 @@ The following sections describe the legacy GitHub-backed Pro/Team modes.
 
 ## Connect a repository
 
-Sync is off by default. `trace login` connects one repository but does not upload history unless you choose automatic sync or run `trace sync`. The companion Cloudflare service is maintained in the separate `trace-platform` repository.
+Sync is off by default. In these modes (`trace login --mode pro` or `--mode team`), `trace login` connects one repository but does not upload history unless you choose automatic sync or run `trace sync`. The hosted service runs on Cloudflare and is maintained in a separate private repository.
 
 From an initialized repository with a GitHub `origin`, run:
 
@@ -110,15 +164,15 @@ Only blobs referenced by retained keyframes or operations are offered to the ser
 
 ## Upload health and hosted removal
 
-Use `trace sync status --json` to inspect local upload attempts, success, backlog, errors and connection expiry without a network request. The background daemon records credential failures as well as upload failures. Run `trace sync` to retry immediately; reconnect when a device is expired or revoked. Linux unattended sync requires an unlocked Secret Service on the daemon's D-Bus session.
+Use `trace sync status --json` to inspect pending rows, the last upload attempt and success, the last redacted error, connection expiry and credential-store availability without a network request. `trace doctor` flags recorded sync failures. The background daemon records credential failures as well as upload failures. Run `trace sync` to retry immediately; reconnect when a device is expired or revoked. Linux unattended sync requires an unlocked Secret Service on the daemon's D-Bus session.
 
-Personal credentials are isolated per connection identity. Legacy entries migrate only after their saved identity matches the checkout. Hosted accounts have cumulative storage/record limits and a write-rate budget; quota errors explain how to remove a hosted project. Deleting a synced project in the dashboard disconnects its devices and schedules removal of hosted history and objects. Local history is preserved. Reconnect only after cleanup finishes if you want to upload that project again.
+Personal credentials are isolated per connection identity, so two accounts using the same project label cannot replace each other's local credentials. Legacy entries migrate only after their saved identity matches the checkout; otherwise reconnect explicitly. Hosted accounts have cumulative storage/record limits and a write-rate budget; quota errors explain how to remove a hosted project. Deleting a synced project in the dashboard disconnects its devices and schedules removal of hosted history and objects. Local history is preserved. Reconnect only after cleanup finishes if you want to upload that project again.
 
 ## History schema 1
 
-The `1.1.0-solo.3` coordinated server advertises `history-schema-v1` in health
-capabilities. Deploy it before upgrading clients that upload comments and trails;
-older servers reject those table names. Transport protocol remains 2. Portable
+A server that accepts comments and trails advertises `history-schema-v1` in
+its health capabilities. Upgrade the server before clients that upload comments
+and trails; older servers reject those table names. Transport protocol remains 2. Portable
 history now shares one explicit column contract covering usage/cost, actors,
 operation parent IDs, comments and trails. A schema coverage regression fails
 when a persisted history column is omitted from recovery. Runtime transcript
@@ -128,3 +182,10 @@ Trail step references are uploaded with immutable keyframe IDs so recovery can
 resolve their steps after merging histories with overlapping sequence numbers.
 Recovery inserts all rows in a transaction with deferred reference checks, then
 checks manifests and file hashes before publishing the new local history.
+
+Imports validate and stage portable bundles, merge database rows
+transactionally, and preserve usage, attribution, operation ancestry, comments
+and trails during recovery. Sync transfers message rows as well as turn
+summaries. Local chunk reads close synchronously, including partial reads and
+errors; large files are transferred as bounded chunks in Team and Pro modes
+(see [protocol 2](#protocol-2-upgrade)).

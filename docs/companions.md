@@ -1,4 +1,29 @@
-# Brain and Graph integration
+# Brain and Graph companions
+
+Trace Brain and Trace Graph are two optional local programs that extend the
+CLI. Brain (`trace-brain`) keeps searchable memories derived from recorded
+sessions, plus notes you add yourself. Graph (`trace-graph`) indexes the
+symbols and call relationships of the current checkout. Both run on your
+machine, expose their own MCP servers and work without an account.
+
+The [installer and the Homebrew formula](install.md) install both next to
+`trace`. When `trace-brain` and `trace-graph` are on `PATH`, the CLI offers
+them as `trace brain ...` and `trace graph ...`, refreshes them after
+completed turns and combines their results in `trace context` and the MCP
+tool `get_context`. Without them, every history command still works.
+
+```sh
+trace companions status                       # are both installed and current?
+trace context --path main.go "authentication" # history + memories + code relationships
+trace brain remember "Use bounded authentication requests"
+trace graph def greet                          # where a symbol is defined
+```
+
+Their own repositories document the full command sets:
+[trace-brain](https://github.com/UseTrace-SI/trace-brain) and
+[trace-graph](https://github.com/UseTrace-SI/trace-graph).
+
+## Division of work
 
 CLI owns captured history. Brain derives searchable memories from sessions and
 turns. Graph indexes the current checkout. Platform synchronizes CLI history
@@ -13,7 +38,8 @@ Pro/Team sync does not transfer these new snapshot rows.
 
 ## Build and use
 
-With the three source repositories next to one another:
+To build the companions from source, check out the three repositories next to
+one another:
 
 ```sh
 cd trace-cli
@@ -126,6 +152,33 @@ and vector ranks and returns the contributing ranks and any cosine score.
 matches make `brain.status` ready. `--learned-min-score` filters vector
 matches. Add `--learned-include-documents` to include explicitly ingested
 local documents. Ordinary context and MCP `get_context` use offline retrieval.
+Learned retrieval has not yet been verified with an installed model.
+
+`trace context --format json` and `--json` both return machine-readable
+context; `--json` takes precedence over the text and prompt formats.
+
+## More companion commands
+
+`trace graph compare --base main --head HEAD` compares symbols in two local
+commits without changing dirty working files, Git history or the persistent
+graph index. It applies the current and both committed exclusion policies and
+returns hashes instead of raw signatures. Missing Git objects fail without
+fetching. `--detect-renames` pairs uniquely matching exact-content file
+relocations with the same extension, and `--detect-edited-renames` also pairs
+moved files with sufficient shared content; `trace graph compare --help`
+describes the current matching rules. This is a comparison of source
+structure, not type-aware behavioral analysis. `trace review --with-impact`
+uses the same command; see [independent review](review.md#impact-evidence-from-trace-graph).
+
+`trace brain documents sync --root /path/to/docs` ingests local text files and
+bounded DOCX main-body text into Brain. It uses the existing source
+exclusions, redaction and local-only publication policy. Paragraph and table
+text is searchable; comments, other document stories, drawings and fields are
+omitted. Invalid selected parts stop the scan before the previous memory index
+changes. `--dry-run` scans without reading or writing the memory database.
+
+`trace brain mcp` and `trace graph mcp` start the companions' own MCP servers;
+see [MCP server](mcp.md#companion-servers).
 
 ## Verification
 

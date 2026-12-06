@@ -1,0 +1,110 @@
+# Changelog
+
+All notable changes to the Trace CLI are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+While the version is below 1.0.0, minor and patch releases may change behavior,
+flags and file formats.
+
+## Unreleased
+
+Until 0.0.1 is published, changes are recorded in the 0.0.1 section below.
+
+## 0.0.1 - Not yet released
+
+0.0.1 is the first version of the public version line. It has **not been
+released yet**; this section describes what the release is being prepared to
+contain and is updated until it is published. [Status](docs/status.md) states
+what has been verified and how.
+
+### Added
+
+- **Capture.** A per-repository local daemon records each completed agent turn
+  as a keyframe: the prompt, the available reasoning and response, tool names,
+  read and edited paths, and a compressed snapshot of the changed files, in
+  `.trace/` (SQLite and zstd objects). Hooks return immediately and fall back
+  to a bounded local spool when the daemon is unavailable.
+- **Agent integrations.** 32 adapters: Claude Code and Codex are verified
+  against the real agents on macOS; 30 more are Preview, among them Cursor
+  Agent, Windsurf Cascade, Copilot CLI, Gemini CLI, Qwen Code, Factory Droid,
+  Amp, Pi, Oh My Pi, Kilo, OpenCode, OpenClaude, Kiro, Kimi Code CLI, Auggie,
+  OpenHands CLI, Cline CLI, Poolside, Hermes, Zoo Code, Antigravity CLI, Grok
+  Build and Goose, SDK bridges for LangGraph, CrewAI, Aider and Codebuff, and
+  headless launchers for Continue, Mistral Vibe, Crush and Aider
+  (`trace run`). `trace init`, `trace agent`, `trace setup`, `trace enable`,
+  `trace disable` and `trace agents` manage them per repository or per user.
+- **Agent Client Protocol (Preview).** `trace acp -- <agent>` records ACP
+  agents launched by Zed, JetBrains IDEs and other ACP editors.
+- **Inspection.** `trace log`, `show`, `diff`, `search`, `messages`,
+  `sessions`, `turns`, `activity`, `dispatch`, `stats`, `tokens`, `timeline`,
+  `dag`, `experts`, `trail` and `comments`, each with `--json` where it prints
+  a report.
+- **Line attribution.** `trace why FILE:LINE` and `trace blame FILE` map lines
+  to the recorded turn that wrote them, with a confidence (`exact`,
+  `normalized`, `inferred`, `uncertain`) and the chain of Git rewrites.
+  Attribution follows amend, rebase (including interactive squash, fixup and
+  reordering), cherry-pick, `git merge --squash`, formatter runs and whole-file
+  moves, using `post-commit` and `post-rewrite` hooks that `trace init` merges
+  into the repository.
+- **Rewind, fork and resume.** `trace rewind` restores any step after saving a
+  safety step, with `--dry-run`, `--files`, `--code-only` and a scoped
+  `--undo`. `trace fork` creates a Git worktree at a step. `trace resume`
+  continues a session in the same or another agent with a redacted,
+  size-capped handoff.
+- **Independent review (Preview).** `trace review` runs sandboxed headless
+  reviewers (Claude Code, Codex) on unstaged, staged or committed changes,
+  with an optional judge, recorded intent, team rules, Trace Graph impact
+  evidence, Trace Brain decisions, GitHub pull request input, follow-up
+  reviews, file and section selection, and text, Markdown, SARIF 2.1.0 and
+  JSON output.
+- **Export and import.** Agent Trace records, per-session Markdown, pull
+  request provenance Markdown and portable history bundles
+  (`trace export`, `trace handoff`, `trace import --bundle`); read-only import
+  of git-ai authorship notes (`trace import --from git-ai`); opt-in
+  `Trace-Turn:` commit trailers (`trace config set commit-trailer on`).
+- **MCP server.** `trace mcp` serves 14 read-only tools over standard input
+  and output and is registered in `.mcp.json` by `trace init`.
+- **Companions.** Integration with the optional Trace Brain (memory) and Trace
+  Graph (code map) programs: automatic refresh after completed turns,
+  `trace context`, `trace companions`, and dispatch of `trace brain` and
+  `trace graph`.
+- **Terminal UI and local dashboard.** `trace tui` (also opened by bare
+  `trace` in an interactive terminal) and the read-only `trace dashboard` on
+  127.0.0.1.
+- **Optional sync.** `trace login`, `connect`, `whoami`, `logout`, `sync` and
+  `api` connect a computer or a repository to the hosted dashboard, with
+  upload previews, background upload and recovery into a fresh checkout.
+  Client-encrypted and server-encrypted GitHub-backed modes remain available.
+- **Signed plugins.** `trace plugin` verifies and runs offline plugin bundles
+  signed with pinned Ed25519 keys; executables named `trace-<name>` on `PATH`
+  are offered as subcommands.
+- **Privacy.** Redaction of provider tokens, keys, credentialed URLs and
+  `<private>` blocks before storage, with per-install keyed markers; built-in
+  exclusion of credential files; `.traceignore`; capture and store budgets;
+  automatic retention.
+- **Diagnostics and maintenance.** `trace status`, `doctor`, `gc`, `clean`,
+  `configure`, `update-check`, `uninstall` and shell completion.
+- **Distribution.** A checksum-verifying installer script, a Homebrew formula
+  and cosign-signed release checksums for macOS and Linux on x86-64 and ARM64.
+- **Experimental.** `trace cloud-run` (remote jobs), `trace git-native` and
+  `trace shadow`; see [status](docs/status.md).
+
+### Known limitations
+
+- Only Claude Code and Codex are verified against the real agents, and only on
+  macOS. Live runs on Linux and all Preview integrations are not yet verified.
+- `trace review` and `trace resume` into a live agent are Preview.
+- Attribution of merges rewritten by a hosting service, and of commits made
+  without Trace's Git hooks, relies on content matching and is not yet
+  verified against a live hosting service.
+- There is no Windows build.
+- `trace cloud-run` has not been verified end to end.
+
+## Earlier builds
+
+A standalone CLI build was tagged `v1.0.0` on 2026-10-28, before the project
+adopted the version numbering above. It is unrelated to the 0.0.x line, is not
+a newer version than 0.0.1, and is no longer supported. Because Go's `@latest`
+selects the highest release version tag, `go install ...@latest` still resolves to that
+build; use the [installer or a build from a clone](docs/install.md) instead.
