@@ -87,6 +87,19 @@ what has been verified and how.
   `configure`, `update-check`, `uninstall` and shell completion.
 - **Distribution.** A checksum-verifying installer script, a Homebrew formula
   and cosign-signed release checksums for macOS and Linux on x86-64 and ARM64.
+  A Nix flake (`flake.nix`) builds the CLI from a clone, with a development
+  shell; it does not include the companions.
+- **Windows (Preview).** The CLI and daemon compile for Windows on x64 and
+  ARM64: file locks, safe file opening, process groups, the daemon's stop
+  request and SQLite paths with drive letters have Windows implementations,
+  and ACP agents run in a job object. Managed plugins (`trace plugin`) are
+  disabled on Windows. Nothing has been verified on a Windows machine yet; see
+  [Windows](docs/windows.md).
+- **Windows packaging, for later releases.** A PowerShell installer
+  (`scripts/install.ps1`) and a Scoop manifest generator (`scripts/scoop`) are
+  in the repository. Neither can install anything yet: no release contains
+  Windows archives, the installer is not hosted at `usetrace.si`, and no Scoop
+  bucket exists.
 - **Experimental.** `trace cloud-run` (remote jobs), `trace git-native` and
   `trace shadow`; see [status](docs/status.md).
 
@@ -98,7 +111,11 @@ what has been verified and how.
 - Attribution of merges rewritten by a hosting service, and of commits made
   without Trace's Git hooks, relies on content matching and is not yet
   verified against a live hosting service.
-- There is no Windows build.
+- Windows is a Preview that has only been compiled, not run on Windows.
+  There are no Windows release archives, so a Windows build must be made from
+  a clone. Trace does not check Windows access control lists, and agent hook
+  commands are written for a POSIX shell. See [Windows](docs/windows.md).
+- The Nix flake has been built and run on `x86_64-linux` only.
 - `trace cloud-run` has not been verified end to end.
 
 ## Earlier builds

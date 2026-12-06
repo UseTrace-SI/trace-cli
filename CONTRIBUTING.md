@@ -18,6 +18,7 @@ daemon. Bug reports, documentation fixes and pull requests are welcome.
 | Python 3 | Any recent version | `make lint` (syntax check of a script) and the script tests |
 | Staticcheck | v0.8.2 | `make lint` |
 | A C compiler | | Only `make test-structure` (the optional `treesitter` build tag uses cgo) |
+| Docker, or PowerShell 7 (`pwsh`) | | Only the packaging checks: `make test-install-ps1` and `make lint-install-ps1` use `pwsh` when it is installed and a container otherwise; `make test-nix` always uses a container |
 
 Install the lint tools exactly as CI does:
 
@@ -26,8 +27,10 @@ GOTOOLCHAIN=local go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
 go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
 ```
 
-The default build is pure Go (`CGO_ENABLED=0`). macOS and Linux are supported;
-there is no Windows build.
+The default build is pure Go (`CGO_ENABLED=0`). macOS and Linux are supported.
+Windows is a preview that is compiled in CI but not yet verified on Windows;
+see [Windows](docs/windows.md). With Nix, `nix develop` opens a shell with Go,
+Staticcheck, govulncheck, make, Git, Python 3 and ShellCheck.
 
 ## Build and test
 
@@ -49,12 +52,45 @@ make test      # go test -race -p 1 ./...
 | `make test-sync` | Sync client tests | When you touch `internal/syncclient` |
 | `make build e2e` | `scripts/e2e.sh` against the built binary | When behavior visible on the command line changes |
 | `make perf` | Hook latency gate | When you touch hooks or the daemon's intake |
+| `GOOS=windows GOARCH=amd64 go build ./... && GOOS=windows GOARCH=amd64 go vet ./...` | Cross-compiles for Windows and type-checks the tests for it | When you touch `internal/platform` or any file with an operating-system suffix or build constraint |
+| `make test-install-ps1`, `make lint-install-ps1` | Fixture release tests and PSScriptAnalyzer for `scripts/install.ps1` | When you touch `scripts/install.ps1` or its tests |
+| `go test ./scripts/scoop` | Tests of the Scoop manifest generator (also part of `make test`) | When you touch `scripts/scoop` |
+| `make test-nix` | Evaluates `flake.nix` for all four systems, builds the package and runs it | When you touch `flake.nix`, `go.mod` or `go.sum` |
 | `make companions`, `make test-companions` | Build and test with Trace Brain and Trace Graph | Needs `trace-brain` and `trace-graph` checked out next to this repository |
 | `make test-sync-integration` | Both sides of the sync protocol | Maintainers only; needs the private platform repository |
 
 CI (`.github/workflows/ci.yml`) runs these on Linux and macOS, repeats the
 companion regressions 100 times, builds a GoReleaser snapshot and tests the
-installer against it. A pull request must be green there.
+installer against it. It also cross-compiles for Windows, macOS and Linux on
+ARM64, and runs a small set of tests and a command-line smoke test on
+`windows-latest`. The Packaging workflow (`.github/workflows/packaging.yml`)
+runs the PowerShell installer, Scoop generator and Nix flake checks. A pull
+request must be green in both.
+
+Two jobs start only by hand (Actions, Run workflow): the full test suite on
+Windows (CI, with `windows_full_tests` enabled) and the PowerShell installer
+against the production site (Packaging, job `install-ps1-live`).
+
+### Operating-system specific code
+
+Code that differs between operating systems lives behind the helpers in
+`internal/platform` (file locks, opening without following symbolic links,
+process groups, replacing a file, SQLite file URIs), each with a Unix and a
+Windows file. Use them instead of calling `syscall` directly, and do not
+weaken a check on one system to make it pass on another: where Windows cannot
+give the same guarantee, the Windows implementation returns an error. The
+documented exception is file access checks, which are not made on Windows
+(see the package comment in `internal/platform/doc.go`).
+
+`.gitattributes` checks every text file out with LF line endings on all
+systems, so embedded files and test data are identical everywhere.
+
+### The Nix flake
+
+`flake.nix` pins the hash of the vendored Go modules (`vendorHash`). When
+`go.mod` or `go.sum` change, `make test-nix` fails with a hash mismatch that
+prints the new value; put it into `flake.nix`. Update `version` there when the
+product version changes.
 
 The test suite is large. While iterating, run one package, for example
 `go test -race ./internal/adapters/...`, and run the whole suite before you
@@ -89,10 +125,12 @@ marked `Verified`, and no such row for a `Preview` adapter. Keep the README's
 | `internal/daemon`, `internal/engine` | The local daemon, event intake and history |
 | `internal/adapters` | Agent integrations: one adapter file per agent implementing `adapters.Adapter` and its optional capabilities, listed in `registry.go`; parsers, installers and plugin sources live in `internal/adapters/<agent>` |
 | `internal/redact` | Secret redaction; every stored text passes through it |
+| `internal/platform` | Per-operating-system primitives, each with a Unix and a Windows implementation |
 | `internal/syncclient` | The optional sync client |
 | `docs/` | User and maintainer documentation |
-| `scripts/` | Installer, end-to-end, performance, release and Homebrew tooling |
+| `scripts/` | Installers (`install.sh`, `install.ps1`), end-to-end, performance, release, Homebrew and Scoop tooling |
 | `Formula/` | The Homebrew formula, generated by `scripts/homebrew` |
+| `flake.nix`, `flake.lock` | The Nix package and development shell |
 
 [AGENTS.md](AGENTS.md) holds the project's hard rules, which apply to human
 contributors and coding agents alike. The most important ones: hooks must

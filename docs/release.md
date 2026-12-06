@@ -97,6 +97,31 @@ including its release-snapshot job (see Validation). A `v<version>` CLI publicat
 identifies the release tooling commit; the archived `stack.json` remains the
 source of truth for the exact binary revisions.
 
+## Windows, Scoop and Nix
+
+The coordinated build produces macOS and Linux archives only. The repository
+already holds the Windows packaging for a later release, none of which is
+published:
+
+- `scripts/install.ps1` expects `trace_<version>_windows_amd64.zip` and
+  `trace_<version>_windows_arm64.zip`, each with `trace.exe`,
+  `trace-brain.exe` and `trace-graph.exe` at its root, and their lines in
+  `checksums.txt`. It is not hosted at `https://usetrace.si/install.ps1`.
+- After a release that has those archives, start the Packaging workflow by
+  hand (`gh workflow run packaging.yml`); its `install-ps1-live` job runs the
+  installer against the production site.
+- The Scoop manifest is generated from the same checksum file with
+  `go run ./scripts/scoop --version <version> --checksums <checksums.txt>
+  --out <bucket>/trace.json`. No bucket repository exists yet.
+
+Do not announce Windows support beyond "preview" before the `windows` job in
+`ci.yml` and the `windows-latest` jobs in `packaging.yml` have passed; see
+[Windows](windows.md).
+
+`flake.nix` carries its own `version` and `vendorHash`. Update the version
+with the product version, and the hash whenever `go.mod` or `go.sum` change
+(`make test-nix` reports a stale hash).
+
 ## Validation
 
 Run `make lint test test-structure test-sync build e2e perf` before runtime changes
