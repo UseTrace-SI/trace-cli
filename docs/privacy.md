@@ -8,7 +8,9 @@ In short:
 
 - History, the daemon's data and the database stay in the repository's
   `.trace/` directory, which `trace init` adds to `.git/info/exclude`.
-- The daemon listens only on a Unix socket with mode `0600`.
+- The daemon listens only on a Unix socket with mode `0600`. In the Windows
+  preview, Trace neither restricts nor checks file access; files rely on the
+  permissions of their directory (see [Windows](windows.md#known-limitations)).
 - Without an account, the only network request Trace makes is the version
   lookup of `trace update-check`, which you run yourself;
   `TRACE_NO_UPDATE_CHECK=1` disables it.

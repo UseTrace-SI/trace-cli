@@ -2,7 +2,7 @@
 
 Trace records every turn of your coding agents in the repository they work in, so you can see why any line exists, rewind to any turn, and hand a session from one agent to another.
 
-It is a single local program for macOS and Linux. History stays in a `.trace/` directory that Git ignores; no account is needed.
+It is a single local program for macOS and Linux, with a [Windows preview](docs/windows.md). History stays in a `.trace/` directory that Git ignores; no account is needed.
 
 > **Project status:** 0.0.1 is the first public version line and is early software. Claude Code and Codex are verified against the real agents on macOS; every other integration is a Preview. [Status](docs/status.md) lists what has and has not been verified.
 
@@ -49,7 +49,9 @@ export PATH="$PWD/bin:$PATH"
 
 Do not use `go install ...@latest`: it resolves to an old standalone tag, not the current release.
 
-**Windows:** there is no Windows build. The release archives, installer and Homebrew formula cover macOS and Linux only.
+With Nix, from the clone (flakes enabled; builds the CLI only): `nix build`, then `./result/bin/trace version`.
+
+**Windows (preview):** the CLI and daemon compile for Windows on x64 and ARM64, but have not yet been verified on a Windows machine. No release contains Windows archives yet, so the only way to install today is `go build -o trace.exe ./cmd/trace` in a clone. The PowerShell installer in `scripts/install.ps1` and a Scoop manifest generator are in the repository for when Windows archives are published; the installer is not hosted at usetrace.si yet. [Windows](docs/windows.md) has the requirements and known limitations.
 
 **Upgrade** by running the installer again, or `brew upgrade usetrace-si/trace/trace`. **Uninstall** with `trace uninstall` in each repository (add `--purge` to delete its history), `trace setup --remove` for user-level hooks, then delete the installed programs. [Install](docs/install.md) covers every option, signature verification with cosign, upgrade and uninstall in detail.
 
@@ -173,7 +175,7 @@ How to enable one depends on its row: `trace init --agent NAME` records one repo
 
 ## Privacy and security
 
-- History lives in `.trace/` inside the repository and is excluded from Git. The daemon listens only on a Unix socket with mode `0600`.
+- History lives in `.trace/` inside the repository and is excluded from Git. The daemon listens only on a Unix socket with mode `0600` (on Windows, file access is not restricted or checked by Trace; see [Windows](docs/windows.md#known-limitations)).
 - Prompts and responses are redacted before they are stored: API keys and tokens, private keys, credentialed URLs and text you wrap in `<private>` tags.
 - Credential files such as `.env*`, key files and cloud credentials are never read. A `.traceignore` file excludes more paths.
 - No telemetry. Trace itself uses the network only for `trace update-check` and for the sign-in, sync and hosted commands you run.
@@ -195,7 +197,8 @@ Common causes of missing history are an agent whose hooks still need to be trust
 | Guide | Covers |
 | --- | --- |
 | [Quickstart](docs/quickstart.md) | Record, inspect, rewind, fork and resume |
-| [Install](docs/install.md) | Every install method, signature verification, upgrade, uninstall |
+| [Install](docs/install.md) | Every install method, signature verification, shell completion, upgrade, uninstall |
+| [Windows](docs/windows.md) | The Windows preview: what is verified, how to build, known limitations |
 | [CLI reference](docs/cli.md) | All commands, exports, commit trailers, environment variables |
 | [Agent integrations](docs/agents.md) | Setup and limits of every agent |
 | [Status](docs/status.md) | What is verified, Preview or Experimental |

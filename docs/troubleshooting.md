@@ -45,7 +45,7 @@ for more detail.
 | Message | Cause and fix |
 | --- | --- |
 | `trace: command not found` | The install directory is not on `PATH`. Add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile |
-| `Trace installer: unsupported operating system` or `unsupported architecture` | The installer supports macOS and Linux on x86-64 and ARM64 only; see [install](install.md#windows) |
+| `Trace installer: unsupported operating system` or `unsupported architecture` | `install.sh` supports macOS and Linux on x86-64 and ARM64 only. For Windows see [Windows](windows.md) |
 | `Trace installer: required command not found: NAME` | Install the named tool (`curl`, `tar`, `awk`, ...) |
 | `Trace installer: install shasum or sha256sum to verify the download` | One of the two is needed for checksum verification |
 | `Trace installer: checksum mismatch; your existing installation was not changed` | The download was corrupted or altered. Retry; if it repeats, do not install and report it |
