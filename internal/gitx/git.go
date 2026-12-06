@@ -31,7 +31,7 @@ func WorktreeList(root string) ([]string, error) {
 	var paths []string
 	for _, line := range strings.Split(string(out), "\n") {
 		if strings.HasPrefix(line, "worktree ") {
-			paths = append(paths, strings.TrimPrefix(line, "worktree "))
+			paths = append(paths, filepath.FromSlash(strings.TrimPrefix(line, "worktree ")))
 		}
 	}
 	return paths, nil

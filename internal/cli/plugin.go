@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/spf13/cobra"
 )
 
@@ -31,7 +32,7 @@ func loadPlugins(root *cobra.Command) {
 			if !strings.HasPrefix(name, "trace-") || name == "trace" {
 				continue
 			}
-			pluginName := strings.TrimPrefix(name, "trace-")
+			pluginName := platform.ProgramName(strings.TrimPrefix(name, "trace-"))
 			if pluginName == "" || seen[pluginName] {
 				continue
 			}
@@ -42,7 +43,7 @@ func loadPlugins(root *cobra.Command) {
 			}
 			// ensure executable
 			info, err := e.Info()
-			if err != nil || info.Mode()&0111 == 0 {
+			if err != nil || !platform.IsProgram(info) {
 				continue
 			}
 			seen[pluginName] = true

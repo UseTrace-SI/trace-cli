@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/spf13/cobra"
 )
 
@@ -28,10 +29,10 @@ func discoverExternalAgents() map[string]string {
 				continue
 			}
 			info, err := e.Info()
-			if err != nil || info.Mode()&0111 == 0 {
+			if err != nil || !platform.IsProgram(info) {
 				continue
 			}
-			agentName := strings.TrimPrefix(name, "trace-agent-")
+			agentName := platform.ProgramName(strings.TrimPrefix(name, "trace-agent-"))
 			if agentName == "" {
 				continue
 			}
