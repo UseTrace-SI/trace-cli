@@ -144,6 +144,8 @@ $script:RealTemp = [System.IO.Path]::GetTempPath()
 $script:Edition = 'Desktop'
 if ($PSVersionTable.PSVersion.Major -ge 6) { $script:Edition = 'Core' }
 $script:Text = [System.IO.File]::ReadAllText($script:Installer)
+# The last line of install.ps1: the only statement outside Install-Trace.
+$script:Call = '$(try { Install-Trace @args } catch { throw })'
 
 function Assert-That {
     param([bool]$Condition, [string]$Message)
@@ -504,6 +506,50 @@ function Invoke-Installer {
     return $result
 }
 
+# Runs the installer in a new PowerShell process of the running edition and
+# returns its exit code and output. The shims do not exist there, so this is
+# only for runs that end before the first download; the mirror address refuses
+# connections in case one does not.
+function Invoke-InstallerProcess {
+    param([string]$Tail)
+    $start = New-Object System.Diagnostics.ProcessStartInfo
+    $start.FileName = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+    $start.Arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text $Tail"
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $settings = @{
+        OS                       = 'Windows_NT'
+        PROCESSOR_ARCHITECTURE   = 'AMD64'
+        TMP                      = $script:Sandbox.Temp
+        TEMP                     = $script:Sandbox.Temp
+        TMPDIR                   = $script:Sandbox.Temp
+        TRACE_INSTALL_DIR        = $script:Sandbox.Bin
+        TRACE_RELEASE_BASE_URL   = 'https://127.0.0.1:1/trace-installer-test'
+    }
+    foreach ($name in $settings.Keys) { $start.EnvironmentVariables[$name] = $settings[$name] }
+    foreach ($name in @('PROCESSOR_ARCHITEW6432', 'TRACE_VERSION', 'TRACE_REQUIRE_COMPANIONS')) {
+        if ($start.EnvironmentVariables.ContainsKey($name)) { $start.EnvironmentVariables.Remove($name) }
+    }
+    $process = New-Object System.Diagnostics.Process
+    $process.StartInfo = $start
+    try {
+        [void]$process.Start()
+        # Read one stream in the background so that neither pipe can fill up.
+        $errors = $process.StandardError.ReadToEndAsync()
+        $output = $process.StandardOutput.ReadToEnd()
+        if (-not $process.WaitForExit(120000)) {
+            $process.Kill()
+            throw 'assertion failed: the installer process did not end within two minutes'
+        }
+        return @{ ExitCode = $process.ExitCode; Output = ($output + $errors.Result) }
+    }
+    finally {
+        $process.Dispose()
+    }
+}
+
 function Assert-Failure {
     param($Result, [string]$Pattern)
     Assert-That ($null -ne $Result.Error) "the installer succeeded but was expected to fail with: $Pattern"
@@ -527,7 +573,7 @@ Invoke-Test 'the script parses, is ASCII and ends with the call to its main func
         if ($byte -gt 127) { throw 'assertion failed: install.ps1 contains a byte outside ASCII' }
     }
     $last = @($script:Text -split "`r?`n" | Where-Object { $_.Trim() -ne '' })[-1]
-    Assert-That ($last -ceq 'Install-Trace @args') "the last line is '$last'"
+    Assert-That ($last -ceq $script:Call) "the last line is '$last'"
 }
 
 Invoke-Test 'latest release: installs the full bundle and the trc alias' {
@@ -942,9 +988,38 @@ Invoke-Test 'unknown and positional arguments are rejected' {
     Add-Release
     $result = Invoke-Installer -Arguments @{ Versoin = '0.0.1' }
     Assert-That ($null -ne $result.Error) 'an unknown parameter was accepted'
-    $result = Invoke-Installer -Mode 'block' -Text ($script:Text -replace 'Install-Trace @args\s*\z', 'Install-Trace 0.0.1')
+    $positional = $script:Text.TrimEnd().Replace($script:Call, '$(try { Install-Trace 0.0.1 } catch { throw })')
+    Assert-That ($positional -cne $script:Text.TrimEnd()) 'the call was not rewritten for the positional case'
+    $result = Invoke-Installer -Mode 'block' -Text $positional
     Assert-That ($null -ne $result.Error) 'a positional argument was accepted'
     Assert-That ($script:Shim.Requests.Count -eq 0) 'a request was made for rejected arguments'
+}
+
+# The tests above run under this file's $ErrorActionPreference = 'Stop', which
+# makes every error terminating. A caller's shell does not, so these start the
+# installer the way a CI step or a Dockerfile does and read the exit code.
+Invoke-Test 'run as a script file: argument mistakes and failures end with a non-zero exit code' {
+    $file = '"' + $script:Installer + '"'
+    $quoted = "'" + $script:Installer.Replace("'", "''") + "'"
+    $cases = @(
+        @{ Name = 'misspelled parameter'; Tail = "-File $file -Versoin 0.0.1"; Fails = $true; Says = 'Versoin' },
+        @{ Name = 'parameter without its value'; Tail = "-File $file -Version"; Fails = $true; Says = 'Version' },
+        @{ Name = 'stray positional value'; Tail = "-File $file stray"; Fails = $true; Says = 'stray' },
+        @{ Name = 'misspelled parameter through -Command'; Tail = "-Command `"& $quoted -Versoin 0.0.1`""; Fails = $true; Says = 'Versoin' },
+        @{ Name = 'invalid version'; Tail = "-File $file -Version bogus"; Fails = $true; Says = 'Trace installer: invalid release version' },
+        @{ Name = '-Help'; Tail = "-File $file -Help"; Fails = $false; Says = 'Usage: install.ps1' }
+    )
+    foreach ($case in $cases) {
+        $run = Invoke-InstallerProcess -Tail $case.Tail
+        if ($case.Fails) {
+            Assert-That ($run.ExitCode -ne 0) "$($case.Name): the exit code was 0. Output: $($run.Output)"
+        }
+        else {
+            Assert-That ($run.ExitCode -eq 0) "$($case.Name): the exit code was $($run.ExitCode). Output: $($run.Output)"
+        }
+        Assert-That ($run.Output.Contains($case.Says)) "$($case.Name): the output does not mention '$($case.Says)': $($run.Output)"
+        Assert-That (-not (Test-Path -LiteralPath $script:Sandbox.Bin)) "$($case.Name): the install directory was created"
+    }
 }
 
 Invoke-Test 'piped to Invoke-Expression: installs from the environment and sets no variables' {
@@ -967,7 +1042,7 @@ Invoke-Test 'a truncated download does nothing' {
     Add-Release
     $lines = @($script:Text -split "`n")
     while ($lines[-1].Trim() -eq '') { $lines = $lines[0..($lines.Count - 2)] }
-    Assert-That ($lines[-1].Trim() -ceq 'Install-Trace @args') 'the last line is not the call'
+    Assert-That ($lines[-1].Trim() -ceq $script:Call) 'the last line is not the call'
     # Every cut at a line boundary before the last line.
     for ($count = 0; $count -lt $lines.Count; $count++) {
         $text = ($lines[0..([Math]::Max($count - 1, 0))] -join "`n") + "`n"
@@ -977,21 +1052,27 @@ Invoke-Test 'a truncated download does nothing' {
             throw "assertion failed: the first $count lines alone made a request or created the install directory"
         }
     }
-    # Every cut inside the last line either does nothing or is a complete install.
+    # Every cut inside the last line is rejected before anything runs; only
+    # the whole line installs.
     $head = ($lines[0..($lines.Count - 2)] -join "`n") + "`n"
     $call = $lines[-1].Trim()
-    for ($length = 1; $length -le $call.Length; $length++) {
+    for ($length = 1; $length -lt $call.Length; $length++) {
         $script:Shim.Requests.Clear()
-        $result = Invoke-Installer -Mode 'pipe' -Text ($head + $call.Substring(0, $length))
-        if ($null -eq $result.Error) {
-            Assert-Installed
-            Assert-Clean
-            Remove-Item -LiteralPath $script:Sandbox.Bin -Recurse -Force
+        $cut = $call.Substring(0, $length)
+        $result = Invoke-Installer -Mode 'pipe' -Text ($head + $cut)
+        Assert-That ($null -ne $result.Error) "the call cut to '$cut' ran without an error"
+        if (($script:Shim.Requests.Count -ne 0) -or (Test-Path -LiteralPath $script:Sandbox.Bin)) {
+            throw "assertion failed: the call cut to '$cut' started to install"
         }
-        elseif (($script:Shim.Requests.Count -ne 0) -or (Test-Path -LiteralPath $script:Sandbox.Bin)) {
-            throw "assertion failed: the call cut to '$($call.Substring(0, $length))' failed after starting to install"
+        if ($length -gt 1) {
+            $parse = $null
+            [void][System.Management.Automation.Language.Parser]::ParseInput($cut, [ref]$null, [ref]$parse)
+            Assert-That (@($parse).Count -gt 0) "the call cut to '$cut' parses, so it could run a command"
         }
     }
+    Assert-Success (Invoke-Installer -Mode 'pipe' -Text ($head + $call))
+    Assert-Installed
+    Assert-Clean
 }
 
 if ($script:OnWindows) {

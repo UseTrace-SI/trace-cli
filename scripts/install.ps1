@@ -47,6 +47,10 @@ has no parameter block of its own: when it is piped to Invoke-Expression it
 sets no variables in the calling session. Parameters given to the script file
 are passed on to Install-Trace.
 
+Exit code. Run as a file (powershell -File install.ps1 ...), the installer
+ends with a non-zero exit code for every failure, including a misspelled
+parameter, a parameter without its value and a stray positional value.
+
 .EXAMPLE
 .\install.ps1 -Version v0.0.1
 
@@ -582,4 +586,9 @@ No administrator rights are needed. PATH is not modified without -AddToPath.
     Write-Status 'In a Git repository, start recording with: trace init --agent codex'
 }
 
-Install-Trace @args
+# The try block turns a mistake in the arguments (unknown parameter, missing
+# value, stray positional value) into a terminating error. Without it
+# PowerShell reports the mistake, installs nothing and still exits with 0.
+# The surrounding $( ) keeps the line unparsable until its last character: cut
+# anywhere, it runs nothing, not even a program named by its first letters.
+$(try { Install-Trace @args } catch { throw })
