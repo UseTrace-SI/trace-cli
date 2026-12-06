@@ -59,8 +59,8 @@ for more detail.
 | --- | --- |
 | `not inside a git repository` | Run the command inside a Git repository, or pass `--repo PATH` |
 | `trace is not initialized` | Run `trace init` in the repository first |
-| `unsupported agent "NAME"` | The name is not an adapter. [Agent integrations](agents.md#all-integrations) lists the valid names |
-| `global setup is not available for agent "NAME"` | That agent has no user-level integration; use `trace init --agent NAME` in the repository |
+| `unsupported agent "NAME"` | Either the name is not an adapter, or `trace init --agent NAME` was used for an agent that has no per-repository integration. For user-wide-only agents (`kimi`, `auggie`, `poolside`, `hermes`, `zoo`) use `trace setup --agent NAME`; for headless launchers (`continue`, `vibe`, `crush`) use `trace run NAME`. [Agent integrations](agents.md#all-integrations) lists the valid names and what each one supports |
+| `global setup is not available for agent "NAME"` | That agent has no user-level integration. Use `trace init --agent NAME` in the repository, or `trace run NAME` for the headless launchers `continue`, `vibe` and `crush` |
 | `no supported installed agents detected; run trace agents --json or select one with --agent NAME` | `trace enable` found no agent program; name one explicitly |
 | `refusing to use .trace: Git tracks files under it; Trace state must stay local` | `.trace/` was committed. Remove it from the index with `git rm -r --cached .trace` and commit |
 | `.trace is not a real directory` | `.trace` is a symlink or a file. Trace does not follow it; replace it with a directory |
