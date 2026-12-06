@@ -4,11 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/spf13/cobra"
 )
 
 func Execute(version, commit, date string) int {
+	version = effectiveVersion(version)
 	var jsonOutput bool
 	var repoPath string
 	root := &cobra.Command{
@@ -23,6 +25,9 @@ func Execute(version, commit, date string) int {
 			return c.Help()
 		},
 	}
+	root.Version = versionLine(version, commit, date)
+	root.SetVersionTemplate("{{.Version}}\n")
+	root.InitDefaultVersionFlag()
 	root.PersistentFlags().BoolVar(&jsonOutput, "json", false, "machine-readable output")
 	root.PersistentFlags().StringVar(&repoPath, "repo", "", "repository root")
 	root.AddCommand(versionCommand(version, commit, date, &jsonOutput))
@@ -57,7 +62,8 @@ func Execute(version, commit, date string) int {
 	root.AddCommand(resumeCommand(&repoPath, &jsonOutput))
 	root.AddCommand(mcpCommand(&repoPath))
 	root.AddCommand(gcCommand(&repoPath, &jsonOutput))
-	root.AddCommand(updateCommand(&repoPath, &jsonOutput, version))
+	root.AddCommand(updateCommand(&jsonOutput, version))
+	root.AddCommand(upgradeCommand(&jsonOutput, version))
 	root.AddCommand(exportCommand(&repoPath, &jsonOutput))
 	root.AddCommand(loginCommand(&repoPath, &jsonOutput))
 	root.AddCommand(logoutCommand(&repoPath, &jsonOutput))
@@ -87,7 +93,11 @@ func Execute(version, commit, date string) int {
 	root.AddCommand(reviewCommand(&repoPath, &jsonOutput))
 	root.AddCommand(pluginManagerCommand(&repoPath, &jsonOutput))
 	addPathPlugin(root, os.Args[1:])
-	if err := root.Execute(); err != nil {
+	executed, err := root.ExecuteC()
+	if err == nil {
+		printUpdateNotice(executed, jsonOutput, version, os.Stderr, time.Now())
+	}
+	if err != nil {
 		var agentErr agentExit
 		if errors.As(err, &agentErr) {
 			return agentErr.code
