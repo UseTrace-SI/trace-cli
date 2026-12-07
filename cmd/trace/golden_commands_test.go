@@ -103,7 +103,7 @@ func TestGoldenCommands(t *testing.T) {
 		[]string{"review", "--agent", "agy"},
 	)
 	// Judge, provenance and output formats. The stubs answer in prose, so
-	// structured output falls back to their raw text.
+	// structured output is reported as a failed reviewer.
 	s.changedSteps(g, "review-structured", roots, root, env,
 		[]string{"review", "--agents", "claude-code,codex", "--judge", "codex"},
 		[]string{"--json", "review", "--agents", "claude-code,codex", "--judge", "claude-code"},

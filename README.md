@@ -125,7 +125,7 @@ Trace rewinds to the step (or forks with `--fork`), writes the handoff to `.trac
 trace review --agents claude-code,codex --judge claude-code
 ```
 
-Sandboxed headless reviewers read a redacted diff, optionally with the recorded intent behind each hunk, and a judge merges their findings. Output as text, Markdown or SARIF. This is a Preview: live provider reviews are not yet verified. See [independent review](docs/review.md).
+Sandboxed headless reviewers (any adapter with a headless launch path, or an explicitly configured OpenAI-compatible local endpoint) read a redacted diff, optionally with the recorded intent behind each hunk, and a judge merges their findings. Output as text, Markdown or SARIF. This is a Preview: live provider reviews are not yet verified. See [independent review](docs/review.md).
 
 ### Sync and share
 

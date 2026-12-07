@@ -15,11 +15,11 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/UseTrace-SI/trace-cli/internal/adapters"
 	"github.com/UseTrace-SI/trace-cli/internal/attribution"
 	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 	"github.com/UseTrace-SI/trace-cli/internal/review"
+	"github.com/UseTrace-SI/trace-cli/internal/reviewer"
 	"github.com/spf13/cobra"
 )
 
@@ -35,6 +35,11 @@ type reviewResult struct {
 	// answer) and Output is the raw text.
 	Findings     *[]review.Finding `json:"findings,omitempty"`
 	Unstructured bool              `json:"unstructured,omitempty"`
+	// Error explains a failed run when the reviewer itself reported one.
+	Error string `json:"error,omitempty"`
+	// strict marks a reviewer that must answer in the findings schema when
+	// structured output is requested; an unstructured answer then fails it.
+	strict bool
 }
 type reviewReport struct {
 	Protocol int                   `json:"protocol"`
@@ -87,6 +92,7 @@ func (gateExit) Error() string { return "review findings met the --fail-on thres
 
 func reviewCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var agent, judge, format, rev, githubPR, githubPRURL, previousReview, rules, decisionQuery, decisionTime, sectionID, failOn string
+	var openaiBaseURL, openaiModel string
 	var agents, selectedFiles, selectedFileIDs []string
 	var noLaunch, staged, withProvenance, withImpact, structuredOutput, listFiles, listSections bool
 	var timeout time.Duration
@@ -106,10 +112,17 @@ func reviewCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if len(selected) > 4 {
 			return fmt.Errorf("at most four reviewers are supported")
 		}
+		registry := reviewer.New(reviewer.Config{BaseURL: openaiBaseURL, Model: openaiModel})
 		seen := map[string]bool{}
 		for _, name := range selected {
-			if _, _, err := reviewAgentCommand(name); err != nil {
+			launch, err := registry.Resolve(name, "")
+			if err != nil {
 				return err
+			}
+			if !noLaunch {
+				if err := launch.CheckInstalled(); err != nil {
+					return err
+				}
 			}
 			if seen[name] {
 				return fmt.Errorf("duplicate reviewer %q", name)
@@ -117,8 +130,14 @@ func reviewCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			seen[name] = true
 		}
 		if c.Flags().Changed("judge") {
-			if _, _, err := reviewAgentCommand(judge); err != nil {
+			launch, err := registry.Resolve(judge, "")
+			if err != nil {
 				return fmt.Errorf("judge: %w", err)
+			}
+			if !noLaunch {
+				if err := launch.CheckInstalled(); err != nil {
+					return fmt.Errorf("judge: %w", err)
+				}
 			}
 		}
 		switch format {
@@ -393,7 +412,7 @@ func reviewCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			if noLaunch {
 				r.Prompt = prompt
 			} else {
-				r = runReviewAgent(c.Context(), name, root, prompt, timeout)
+				r = runReviewAgent(c.Context(), registry, name, root, prompt, timeout)
 				if r.Status != "completed" {
 					failures = append(failures, fmt.Errorf("%s review %s", name, r.Status))
 				}
@@ -428,6 +447,10 @@ func reviewCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 					perReviewer = append(perReviewer, findings)
 				} else {
 					r.Unstructured = true
+					if r.strict {
+						r.Status = "failed"
+						failures = append(failures, fmt.Errorf("%s review did not return the findings schema", r.Agent))
+					}
 				}
 				inputs = append(inputs, review.ReviewerInput{Name: r.Agent, Findings: findings, Parsed: ok, Raw: r.Output})
 				received = append(received, r.Agent)
@@ -438,7 +461,7 @@ func reviewCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				if len(inputs) > 0 {
 					// The judge sees, and can credit, only the reviewers
 					// whose answers it received.
-					j = runReviewAgent(c.Context(), judge, root, review.JudgePrompt(summary, received, inputs)+criteriaPrompt, timeout)
+					j = runReviewAgent(c.Context(), registry, judge, root, review.JudgePrompt(summary, received, inputs)+criteriaPrompt, timeout)
 					if j.Status != "completed" {
 						failures = append(failures, fmt.Errorf("%s judge %s", judge, j.Status))
 					} else if findings, ok := review.Parse(j.Output); ok {
@@ -450,6 +473,10 @@ func reviewCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 						consolidated, source = findings, "judge"
 					} else {
 						j.Unstructured = true
+						if j.strict {
+							j.Status = "failed"
+							failures = append(failures, fmt.Errorf("%s judge did not return the findings schema", judge))
+						}
 					}
 				}
 				report.Judge = &j
@@ -514,6 +541,8 @@ func reviewCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	cmd.Flags().StringVar(&sectionID, "section-id", "", "review one snapshot-bound section of the selected file")
 	cmd.Flags().StringVar(&rules, "rules", "", "read review criteria from this repository file or directory at the base revision")
 	cmd.Flags().DurationVar(&timeout, "timeout", 2*time.Minute, "deadline per reviewer (1s–10m)")
+	cmd.Flags().StringVar(&openaiBaseURL, "openai-base-url", "", "OpenAI-compatible endpoint for the openai-compatible reviewer (empty disables it; for example http://127.0.0.1:11434/v1)")
+	cmd.Flags().StringVar(&openaiModel, "openai-model", "", "model name sent to the OpenAI-compatible endpoint")
 	cmd.AddCommand(reviewGitHubRequestCommand(), reviewSourceCommand(repoPath))
 	return cmd
 }
@@ -530,12 +559,19 @@ func reviewDiff(ctx context.Context, root string, target reviewTarget) ([]string
 }
 
 // runReviewAgent runs one headless reviewer or judge in its own process
-// group, which the deadline terminates as a whole. Output is redacted.
-func runReviewAgent(parent context.Context, name, root, prompt string, timeout time.Duration) reviewResult {
+// group, which the deadline terminates as a whole, or calls the configured
+// OpenAI-compatible endpoint. Output is redacted.
+func runReviewAgent(parent context.Context, registry reviewer.Registry, name, root, prompt string, timeout time.Duration) reviewResult {
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
-	binary, args, _ := reviewAgentCommand(name)
-	process := exec.CommandContext(ctx, binary, args...)
+	launch, err := registry.Resolve(name, prompt)
+	if err != nil {
+		return reviewResult{Agent: name, Status: "failed", Error: err.Error()}
+	}
+	if launch.Kind == reviewer.OpenAICompatible {
+		return runOpenAIReviewer(ctx, launch, prompt)
+	}
+	process := exec.CommandContext(ctx, launch.Binary, launch.Args...)
 	group := platform.NewProcessGroup(process)
 	process.Cancel = func() error {
 		err := group.Kill()
@@ -545,18 +581,39 @@ func runReviewAgent(parent context.Context, name, root, prompt string, timeout t
 		return err
 	}
 	process.Dir = root
-	process.Stdin = strings.NewReader(prompt)
+	if launch.Stdin {
+		process.Stdin = strings.NewReader(prompt)
+	}
 	var stdout, stderr boundedOutput
 	process.Stdout = &stdout
 	process.Stderr = &stderr
 	process.WaitDelay = time.Second
-	err := group.Run()
-	r := reviewResult{Agent: name, Status: "completed", Output: (redact.Redactor{}).Text(stdout.text()), Truncated: stdout.truncated}
+	err = group.Run()
+	r := reviewResult{Agent: name, Status: "completed", Output: (redact.Redactor{}).Text(stdout.text()), Truncated: stdout.truncated, strict: true}
 	if err != nil {
 		r.Status = "failed"
 		if ctx.Err() != nil {
 			r.Status = "timed_out"
 		}
+	}
+	return r
+}
+
+// runOpenAIReviewer calls the explicitly configured endpoint. Its answer is
+// redacted like a subprocess answer, and in structured mode it must follow the
+// findings schema: a free-text answer fails it instead of being treated as
+// findings.
+func runOpenAIReviewer(ctx context.Context, launch reviewer.Launch, prompt string) reviewResult {
+	redactor := redact.Redactor{}
+	r := reviewResult{Agent: launch.Name, Status: "completed", strict: true}
+	answer, err := (reviewer.OpenAI{Endpoint: launch.Endpoint, Model: launch.Model, Client: launch.Client}).Review(ctx, prompt)
+	r.Output = redactor.Text(answer)
+	if err != nil {
+		r.Status = "failed"
+		if ctx.Err() != nil {
+			r.Status = "timed_out"
+		}
+		r.Error = redactor.Text(err.Error())
 	}
 	return r
 }
@@ -609,6 +666,9 @@ func printReviewText(out io.Writer, report reviewReport, noLaunch bool, reviewer
 }
 
 func printReviewResult(out io.Writer, r reviewResult, noLaunch bool, reviewers int) {
+	if !noLaunch && r.Error != "" {
+		fmt.Fprintln(out, "review error: "+review.Printable(r.Error))
+	}
 	switch {
 	case noLaunch:
 		fmt.Fprintln(out, r.Prompt)
@@ -719,11 +779,11 @@ func renderableReport(report reviewReport, reviewers []string, judge string, fil
 		results = append(append([]reviewResult{}, results...), *report.Judge)
 	}
 	for _, r := range results {
-		o := review.Outcome{Agent: r.Agent, Status: r.Status, Empty: r.Unstructured && strings.TrimSpace(r.Output) == ""}
+		o := review.Outcome{Agent: r.Agent, Status: r.Status, Error: r.Error, Empty: r.Unstructured && strings.TrimSpace(r.Output) == ""}
 		// A judge that answered in the schema already consolidated any
 		// unstructured reviewer answers.
 		consolidated := report.FindingsSource == "judge"
-		if r.Findings == nil && r.Status == "completed" && strings.TrimSpace(r.Output) != "" && !consolidated {
+		if r.Findings == nil && strings.TrimSpace(r.Output) != "" && !consolidated && (r.Status == "completed" || r.Unstructured) {
 			o.Raw = r.Output
 		}
 		out.Outcomes = append(out.Outcomes, o)
@@ -731,22 +791,8 @@ func renderableReport(report reviewReport, reviewers []string, judge string, fil
 	return out
 }
 
-func reviewAgentCommand(agent string) (string, []string, error) {
-	if a, ok := adapters.Lookup(agent); ok {
-		if reviewer, ok := a.(adapters.Reviewer); ok {
-			name, args := reviewer.ReviewCommand()
-			return name, args, nil
-		}
-	}
-	return "", nil, fmt.Errorf("headless review is not supported for %q; choose %s", agent, orList(reviewerNames()))
-}
-
 func reviewerNames() []string {
-	var names []string
-	for _, reviewer := range adapters.Reviewers() {
-		names = append(names, reviewer.Name())
-	}
-	return names
+	return reviewer.New(reviewer.Config{}).Names()
 }
 
 // orList joins names as "a, b or c".

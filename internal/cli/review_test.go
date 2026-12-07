@@ -15,6 +15,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	"github.com/UseTrace-SI/trace-cli/internal/review"
+	"github.com/UseTrace-SI/trace-cli/internal/reviewer"
 )
 
 func reviewFixture(t *testing.T) string {
@@ -160,17 +161,17 @@ func TestReviewerTextComesFromRegistry(t *testing.T) {
 			t.Errorf("orList(%v) = %q, want %q", tc.names, got, tc.want)
 		}
 	}
-	if got := strings.Join(reviewerNames(), ","); got != "claude-code,codex" {
+	if got := strings.Join(reviewerNames(), ","); got != "claude-code,codex,continue,vibe,crush,aider,openai-compatible" {
 		t.Fatalf("reviewers %s", got)
 	}
 	cmd := reviewCommand(new(string), new(bool))
-	if got := cmd.Flags().Lookup("agent").Usage; got != "reviewer (claude-code or codex)" {
+	if got := cmd.Flags().Lookup("agent").Usage; got != "reviewer (claude-code, codex, continue, vibe, crush, aider or openai-compatible)" {
 		t.Fatalf("--agent usage %q", got)
 	}
-	if got := cmd.Flags().Lookup("agents").Usage; got != "independent reviewers, e.g. claude-code,codex" {
+	if got := cmd.Flags().Lookup("agents").Usage; got != "independent reviewers, e.g. claude-code,codex,continue,vibe,crush,aider,openai-compatible" {
 		t.Fatalf("--agents usage %q", got)
 	}
-	if _, _, err := reviewAgentCommand("cursor"); err == nil || err.Error() != `headless review is not supported for "cursor"; choose claude-code or codex` {
+	if _, err := (reviewer.New(reviewer.Config{})).Resolve("cursor", ""); err == nil || err.Error() != `headless review is not supported for "cursor"; choose claude-code, codex, continue, vibe, crush, aider or openai-compatible` {
 		t.Fatalf("error %v", err)
 	}
 }
@@ -261,8 +262,8 @@ func TestReviewJudgeFallsBackToRawTextAndMergedFindings(t *testing.T) {
 		"codex.judge":     "Unable to consolidate.",
 	})
 	out, err := runReview(t, root, true, "--agents", "claude-code,codex", "--judge", "codex")
-	if err != nil {
-		t.Fatal(err)
+	if err == nil || !strings.Contains(err.Error(), "did not return the findings schema") {
+		t.Fatalf("unstructured structured review accepted: %v", err)
 	}
 	var report reviewReport
 	if err := json.Unmarshal([]byte(out), &report); err != nil {
@@ -272,8 +273,8 @@ func TestReviewJudgeFallsBackToRawTextAndMergedFindings(t *testing.T) {
 		t.Fatalf("fallback report: %s", out)
 	}
 	md, err := runReview(t, root, false, "--agents", "claude-code,codex", "--judge", "codex", "--format", "markdown")
-	if err != nil {
-		t.Fatal(err)
+	if err == nil {
+		t.Fatal("unstructured structured review accepted")
 	}
 	for _, want := range []string{"judge answer unavailable", "| high | `source.go:1` | Secret in source | 1/2 `claude-code` |", "Unstructured answer from codex", "I think it is fine.", "Unable to consolidate."} {
 		if !strings.Contains(md, want) {
@@ -281,7 +282,8 @@ func TestReviewJudgeFallsBackToRawTextAndMergedFindings(t *testing.T) {
 		}
 	}
 	text, err := runReview(t, root, false, "--agents", "claude-code,codex", "--judge", "codex")
-	if err != nil || !strings.Contains(text, "judge codex (completed):\nUnable to consolidate.\n\nmerged findings:\n[high] source.go:1 Secret in source (1/2: claude-code)\n") {
+	if err == nil || !strings.Contains(text, "judge codex (failed):") || !strings.Contains(text, "merged findings:") ||
+		!strings.Contains(text, "[high] source.go:1 Secret in source (1/2: claude-code)") {
 		t.Fatalf("text fallback: %v\n%s", err, text)
 	}
 }
@@ -542,15 +544,15 @@ func TestReviewEmptyAnswerIsMarked(t *testing.T) {
 	root := reviewFixture(t)
 	installReviewStubs(t, map[string]string{"codex.reviewer": ""})
 	out, err := runReview(t, root, false, "--agent", "codex", "--judge", "codex")
-	if err != nil || !strings.Contains(out, "(no answer)") {
+	if err == nil || !strings.Contains(out, "(no answer)") {
 		t.Fatalf("text: %v %s", err, out)
 	}
 	md, err := runReview(t, root, false, "--agent", "codex", "--format", "markdown")
-	if err != nil || !strings.Contains(md, "codex returned no answer") {
+	if err == nil || !strings.Contains(md, "codex returned no answer") {
 		t.Fatalf("markdown: %v %s", err, md)
 	}
 	js, err := runReview(t, root, true, "--agent", "codex", "--judge", "codex")
-	if err != nil || !strings.Contains(js, `"unstructured":true`) {
+	if err == nil || !strings.Contains(js, `"unstructured":true`) {
 		t.Fatalf("json: %v %s", err, js)
 	}
 }

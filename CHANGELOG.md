@@ -55,10 +55,13 @@ what has been verified and how.
   continues a session in the same or another agent with a redacted,
   size-capped handoff.
 - **Independent review (Preview).** `trace review` runs sandboxed headless
-  reviewers (Claude Code, Codex) on unstaged, staged or committed changes,
-  with an optional judge, recorded intent, team rules from a single file or a
-  hierarchical rules directory scoped by path globs, Trace Graph impact
-  evidence, Trace Brain decisions, GitHub pull request input, follow-up
+  reviewers on unstaged, staged or committed changes. Reviewers come from the
+  adapter registry (Claude Code and Codex, plus the `trace run` launchers
+  Continue, Mistral Vibe, Crush and Aider) and from an explicitly configured
+  OpenAI-compatible local endpoint (`--openai-base-url`, disabled by default).
+  Reviews support an optional judge, recorded intent, team rules from a single
+  file or a hierarchical rules directory scoped by path globs, Trace Graph
+  impact evidence, Trace Brain decisions, GitHub pull request input, follow-up
   reviews, file and section selection, a `--fail-on` severity gate for CI, and
   text, Markdown, SARIF 2.1.0 and JSON output.
 - **Trails.** `trace trail create|list|show|update|close|extend` groups recorded

@@ -14,6 +14,8 @@ import (
 type Outcome struct {
 	Agent  string
 	Status string
+	// Error explains a failed run when the reviewer reported one.
+	Error string
 	// Raw is set when the answer did not follow the findings schema.
 	Raw string
 	// Empty marks a completed run that returned no answer at all.
@@ -119,9 +121,13 @@ func SARIF(r Report) ([]byte, error) {
 	for _, o := range r.Outcomes {
 		if o.Status != "completed" {
 			successful = false
+			message := fmt.Sprintf("%s review %s", o.Agent, o.Status)
+			if o.Error != "" {
+				message += ": " + o.Error
+			}
 			notifications = append(notifications, map[string]any{
 				"level":   "error",
-				"message": sarifMessage{fmt.Sprintf("%s review %s", o.Agent, o.Status)},
+				"message": sarifMessage{message},
 			})
 		}
 		if o.Empty {
@@ -289,7 +295,11 @@ func Markdown(r Report) string {
 	}
 	for _, o := range r.Outcomes {
 		if o.Status != "completed" {
-			fmt.Fprintf(&b, "\n> **%s review %s.**\n", mdInline(o.Agent), mdInline(o.Status))
+			fmt.Fprintf(&b, "\n> **%s review %s.**", mdInline(o.Agent), mdInline(o.Status))
+			if o.Error != "" {
+				fmt.Fprintf(&b, " %s", mdInline(o.Error))
+			}
+			b.WriteString("\n")
 		}
 		if o.Empty {
 			fmt.Fprintf(&b, "\n> **%s returned no answer.**\n", mdInline(o.Agent))

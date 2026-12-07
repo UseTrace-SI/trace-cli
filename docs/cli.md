@@ -360,20 +360,24 @@ Text output names the step, the undo command or fork path, the command (with the
 ## Independent review
 
 `trace review` sends a redacted diff to one or more headless reviewers
-(`claude-code`, `codex`) and can add a judge, recorded intent, Graph impact
-evidence and Brain decisions:
+(`claude-code`, `codex`, the `trace run` launchers `continue`, `vibe`, `crush`
+and `aider`, or `openai-compatible` with an explicit local endpoint) and can
+add a judge, recorded intent, Graph impact evidence and Brain decisions:
 
 ```sh
 trace review --agents claude-code,codex --judge claude-code
 trace review --rev 'origin/main...HEAD' --agent codex --no-launch
 trace review --rev 'origin/main...HEAD' --agent codex --fail-on high
+trace review --agent openai-compatible --openai-base-url http://127.0.0.1:11434/v1 --openai-model llama3.1
 ```
 
-It is a Preview. [Independent review](review.md) documents every option,
-including GitHub pull request input, follow-up reviews, file and section
-selection, the `--fail-on` severity gate (exit 2 when a finding is at or above
-the selected level; reviewer failures still exit 1), and the Markdown, SARIF
-and JSON output formats.
+The OpenAI-compatible endpoint is off by default; Trace contacts no server
+unless `--openai-base-url` is passed. It is a Preview. [Independent
+review](review.md) documents every option, including the reviewer registry,
+local endpoints, GitHub pull request input, follow-up reviews, file and
+section selection, the `--fail-on` severity gate (exit 2 when a finding is at
+or above the selected level; reviewer failures still exit 1), and the
+Markdown, SARIF and JSON output formats.
 
 ## Trails
 

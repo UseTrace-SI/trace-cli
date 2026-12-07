@@ -96,11 +96,11 @@ as a reviewer.
 | Goose | `goose` | Preview | Yes | No | |
 | LangGraph | `langgraph` | Preview | Yes, as a Python callback | No | |
 | CrewAI | `crewai` | Preview | Yes, as a Python listener | No | |
-| Aider | `aider` | Preview | Yes, as a Python bridge | No | `trace run aider` |
+| Aider | `aider` | Preview | Yes, as a Python bridge | No | `trace run aider`, review |
 | Codebuff | `codebuff` | Preview | Yes, as an SDK wrapper | No | |
-| Continue | `continue` | Preview | No | No | `trace run continue` |
-| Mistral Vibe | `vibe` | Preview | No | No | `trace run vibe` |
-| Crush | `crush` | Preview | No | No | `trace run crush` |
+| Continue | `continue` | Preview | No | No | `trace run continue`, review |
+| Mistral Vibe | `vibe` | Preview | No | No | `trace run vibe`, review |
+| Crush | `crush` | Preview | No | No | `trace run crush`, review |
 
 `cursor` refers to Cursor Agent CLI and `agy` to Antigravity CLI.
 
@@ -732,6 +732,11 @@ These launchers accept no extra agent options and do not cover interactive
 sessions, native resume attribution or assistant transcript import. A failed
 run is recorded as an ended execution, without a distinct failure status.
 Interrupting Trace itself may leave the execution unfinished.
+
+The same launchers are selectable as reviewers (`trace review --agent continue`,
+for example). Review reuses the adapter's headless command and adds no sandbox
+of its own, so that CLI's permissions apply; see
+[independent review](review.md#reviewers-and-local-models).
 
 The `trace run vibe --prompt ...` launcher records bounded, redacted CLI output
 when neither output stream is a terminal or other character device.

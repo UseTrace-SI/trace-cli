@@ -8,10 +8,13 @@ written.
 
 **Status: Preview.** Offline subprocess regression tests pass. Reviews run by
 live providers have not been verified; see [status](status.md#features). The
-reviewers are `claude-code` and `codex`, and each needs its own CLI installed
-and signed in.
+reviewers are the adapters with a headless launch path (`claude-code`, `codex`,
+and the `trace run` launchers `continue`, `vibe`, `crush` and `aider`) plus
+`openai-compatible`, which talks to an explicitly configured local endpoint and
+is disabled by default.
 
 - [Reviewing a change](#reviewing-a-change)
+- [Reviewers and local models](#reviewers-and-local-models)
 - [Rules, impact and decisions](#rules-impact-and-decisions)
 - [Sandboxing and limits](#sandboxing-and-limits)
 - [Structured findings, judge and output formats](#structured-findings-judge-and-output-formats)
@@ -64,6 +67,44 @@ To see which recorded turns and keyframes explain a pull request's added
 lines without running a reviewer, use
 `trace export --format pr-markdown --rev 'origin/main...HEAD'`; see
 [pull request provenance](cli.md#pull-request-provenance).
+
+## Reviewers and local models
+
+Reviewer names come from the adapter registry. An adapter serves as a reviewer
+when it has a headless launch path: a review command that reads the prompt from
+stdin (`claude-code`, `codex`) or an existing `trace run` launcher
+(`continue`, `vibe`, `crush`, `aider`). The review-specific command is used
+when an adapter has both. A CLI reviewer must be on `PATH` when the review
+launches; a `--no-launch` plan only prints the prompt. The command reports an
+error before launching anything when a selected reviewer is not installed.
+
+`openai-compatible` talks to an OpenAI-compatible chat-completions endpoint
+that you configure explicitly:
+
+```sh
+trace review --agent openai-compatible \
+  --openai-base-url http://127.0.0.1:11434/v1 --openai-model llama3.1
+```
+
+There is no endpoint by default and Trace never discovers one: no Ollama or
+other server is contacted unless you pass `--openai-base-url`; selecting the
+reviewer without it is an error. `--openai-model` is required too and is sent
+unchanged. The URL must be http(s) without userinfo,
+query or fragment. A URL without a path gets `/v1/chat/completions` (Ollama's
+OpenAI-compatible API listens at `http://127.0.0.1:11434/v1`), a URL already
+ending in `/chat/completions` is used as given, and any other path gets
+`/chat/completions` appended. The client connects directly: it ignores proxy
+environment variables and does not follow redirects. The request and response
+are bounded, the answer is redacted like a subprocess answer, and `--timeout`
+applies to the whole call.
+
+Structured output is explicit. When structured findings are requested
+(`--structured`, `--judge`, `--fail-on` or a non-text `--format`), a reviewer or
+judge whose answer does not follow the findings schema is reported as `failed`
+and the command exits non-zero. Its answer is kept as `unstructured` raw text
+for the judge and the report, and is never turned into findings; an empty
+answer is reported as "no answer". A non-structured review prints answers as
+written.
 
 ## Rules, impact and decisions
 
@@ -179,7 +220,10 @@ trace review --rev 'origin/main...HEAD' --decision-query 'retention' \
 
 Claude reviews run with built-in tools and inherited MCP servers disabled
 (`--tools "" --strict-mcp-config`); Codex runs in its read-only sandbox. The
-judge runs the same way. Secret paths are excluded, file paths are literal, the
+judge runs the same way. Runner-backed reviewers use their adapter's existing
+headless command, which is only as read-only as that CLI's own mode: prefer
+`claude-code`, `codex` or a local endpoint when the reviewer must not edit
+files. Secret paths are excluded, file paths are literal, the
 diff is capped at 64 KiB, text that would open or close an evidence block
 (`<untrusted…`, `</untrusted…`, any letter case) is escaped, and each run
 (reviewer or judge) has the `--timeout` deadline (2 minutes by default, from
@@ -205,8 +249,9 @@ its detail as text, and absolute paths, paths outside the repository, URLs or
 other `scheme:` values and secret paths are dropped. Line ranges are clamped to
 the file's new-side length, and a range that starts past the end (or any range
 on a deleted or binary file) is dropped. At most 200 findings per answer are
-kept. An answer that is not in the schema is kept as raw text and marked
-`unstructured`; an empty answer is reported as "no answer".
+kept. An answer that is not in the schema is kept as raw text, marked
+`unstructured` and, in structured mode, reported as a failed reviewer; an
+empty answer is reported as "no answer".
 
 ### Severity gate
 
