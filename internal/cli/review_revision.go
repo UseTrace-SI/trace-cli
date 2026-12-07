@@ -111,15 +111,19 @@ func resolveReviewCommit(ctx context.Context, root, ref string) (string, error) 
 }
 
 func reviewGit(ctx context.Context, root string, args ...string) (string, error) {
+	return reviewGitLimited(ctx, root, 64<<10, args...)
+}
+
+func reviewGitLimited(ctx context.Context, root string, limit int, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...)
 	cmd.Env = append(cmd.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1", "GIT_GRAFT_FILE="+os.DevNull)
-	var out boundedOutput
+	out := boundedOutput{limit: limit}
 	cmd.Stdout = &out
 	if err := cmd.Run(); err != nil {
 		return "", err
 	}
 	if out.truncated {
-		return "", fmt.Errorf("git output exceeds 64 KiB")
+		return "", fmt.Errorf("git output exceeds %d KiB", limit>>10)
 	}
 	return out.data.String(), nil
 }

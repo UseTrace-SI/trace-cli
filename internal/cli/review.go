@@ -303,7 +303,7 @@ func reviewCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		var criteria string
 		var criteriaSource *reviewCriteriaSource
 		if c.Flags().Changed("rules") {
-			criteria, criteriaSource, err = reviewCriteria(c.Context(), root, rules, target, redactor)
+			criteria, criteriaSource, err = reviewCriteria(c.Context(), root, rules, target, paths, redactor)
 			if err != nil {
 				return err
 			}
@@ -512,7 +512,7 @@ func reviewCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	cmd.Flags().StringArrayVar(&selectedFileIDs, "file-id", nil, "review only this snapshot-bound ID from --list-files (repeatable)")
 	cmd.Flags().BoolVar(&listSections, "list-sections", false, "list bounded patch sections of one selected committed file")
 	cmd.Flags().StringVar(&sectionID, "section-id", "", "review one snapshot-bound section of the selected file")
-	cmd.Flags().StringVar(&rules, "rules", "", "read review criteria from this repository path at the base revision")
+	cmd.Flags().StringVar(&rules, "rules", "", "read review criteria from this repository file or directory at the base revision")
 	cmd.Flags().DurationVar(&timeout, "timeout", 2*time.Minute, "deadline per reviewer (1s–10m)")
 	cmd.AddCommand(reviewGitHubRequestCommand(), reviewSourceCommand(repoPath))
 	return cmd

@@ -44,7 +44,7 @@ func TestReviewRevisionUsesPRMergeBaseAndCommittedHead(t *testing.T) {
 	if plan.Revision == nil || *plan.Revision != (reviewRevision{Base: base, Head: head}) || len(plan.Results) != 1 {
 		t.Fatalf("unexpected revision or results: %+v", plan)
 	}
-	if plan.Criteria == nil || *plan.Criteria != (reviewCriteriaSource{Path: "REVIEW.md", Commit: base}) {
+	if plan.Criteria == nil || !equalCriteria(plan.Criteria, reviewCriteriaSource{Path: "REVIEW.md", Commit: base}) {
 		t.Fatalf("incorrect criteria source: %+v", plan.Criteria)
 	}
 	prompt := plan.Results[0].Prompt
@@ -87,7 +87,7 @@ func TestReviewRevisionUsesPRMergeBaseAndCommittedHead(t *testing.T) {
 		len(*report.Findings) != 1 || (*report.Findings)[0].StartLine != 7 {
 		t.Fatalf("structured review lost the committed line: %v\n%s", err, out)
 	}
-	if report.Criteria == nil || *report.Criteria != *plan.Criteria {
+	if report.Criteria == nil || !equalCriteria(report.Criteria, *plan.Criteria) {
 		t.Fatalf("structured review lost the criteria source: %+v", report.Criteria)
 	}
 	for _, args := range [][]string{

@@ -74,7 +74,7 @@ func TestFollowUpReviewVerifiesSavedCoverageAndChains(t *testing.T) {
 	if err != nil || json.Unmarshal([]byte(text), &preview) != nil || preview.Revision == nil ||
 		preview.Revision.Base != first || preview.Revision.Head != second || preview.Revision.PullRequest.BaseTip != baseTip ||
 		preview.Revision.FollowUp == nil || preview.Revision.FollowUp.PullRequestBase != base ||
-		preview.Criteria == nil || *preview.Criteria != (reviewCriteriaSource{Path: "REVIEW.md", Commit: base}) ||
+		preview.Criteria == nil || !equalCriteria(preview.Criteria, reviewCriteriaSource{Path: "REVIEW.md", Commit: base}) ||
 		preview.Preview == nil || preview.Preview.FileCount != 1 || preview.Preview.Files[0].Path != "second.go" {
 		t.Fatalf("incorrect preview revisions or scope: %v %s", err, text)
 	}

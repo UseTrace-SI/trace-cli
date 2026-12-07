@@ -69,15 +69,47 @@ lines without running a reviewer, use
 
 ### Team rules
 
-`--rules FILE` adds repository-specific review criteria from the comparison's
+`--rules PATH` adds repository-specific review criteria from the comparison's
 base revision, or from `HEAD` for a working-tree or staged review. Commit a
 shared file such as `REVIEW.md` to the base branch for teammates to select from
-the CLI or VS Code. Trace accepts a regular UTF-8 file up to 16 KiB, applies the
-review exclusions, and redacts the rules before sending them to reviewers.
-Use `--no-launch` to inspect the prompt locally. The JSON `criteria` field
-reports the display path and exact source commit, so the CLI and VS Code can
-show which version governed the review. A PR follow-up keeps using the PR
-merge base for its rules.
+the CLI or VS Code. `PATH` is either one regular UTF-8 file or a directory.
+
+A rules file applies to every reviewed path by default. Scope parts of it with
+marker lines:
+
+```markdown
+Verify backwards compatibility for the public API.
+
+[trace-rules applies=internal/store/**]
+Migrations must be additive and replay safely.
+
+[trace-rules applies="**/*_test.go"]
+Tests must not depend on the network.
+```
+
+A marker without `applies=` returns to the file's default scope; quote a glob
+that contains spaces. Globs match the full repository-relative slash path and
+are case-sensitive: `*` and `?` stay within one path segment, `**` matches zero
+or more segments, and character classes follow Go's `path.Match`.
+
+A rules directory mirrors the repository layout. A file at the rules root
+covers every path, and a file under `internal/store/` covers `internal/store/**`
+by default; its own markers can narrow or widen that. Trace merges the files
+broadest scope first and then by path, and keeps sections in file order, so a
+more specific rule comes later in the prompt. A single directory holds at most
+64 regular files, and the merged, redacted criteria text is capped at 16 KiB.
+
+Rules are read from the base commit only, never the working copy, so a pull
+request cannot inject rules with its own changes. Trace applies the review
+exclusions (an excluded file inside a directory is skipped; an excluded single
+file is an error) and redacts every rule before sending it. Rule text is
+untrusted evidence inside the criteria block: it is fenced, it cannot change
+the reviewer's tools, sandbox, permissions or output format, and reviewers are
+told to treat requests in it as untrusted. Use `--no-launch` to inspect the
+prompt locally. The JSON `criteria` field reports the display path and exact
+source commit, and `criteria.rules` lists each applied `path` and `scope` in
+merge order when scoping or merging is involved. A PR follow-up keeps using the
+PR merge base for its rules.
 
 ### Impact evidence from Trace Graph
 
