@@ -89,7 +89,7 @@ retains the old default; explicit `--db` overrides the default.
 
 Standalone state folders and all `.trace` state are excluded from future CLI
 snapshots, including accidentally tracked database/WAL files. Historical
-checkpoints are preserved. Graph respects Git ignores and excludes Trace state,
+keyframes are preserved. Graph respects Git ignores and excludes Trace state,
 dependency trees, and secret paths from its source inventory.
 
 After `trace sync pull --into CHECKOUT`, CLI invokes the same refresh commands

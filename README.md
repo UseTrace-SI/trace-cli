@@ -4,6 +4,8 @@ Trace records every turn of your coding agents in the repository they work in, s
 
 It is a single local program for macOS and Linux, with a [Windows preview](docs/windows.md). History stays in a `.trace/` directory that Git ignores; no account is needed.
 
+The product is six pillars: **Capture** (`trace` records every agent turn), **Memory** (Trace Brain), **Code map** (Trace Graph), **Review** (`trace review` and the Trace VS Code extension), **Skills** (Trace Skills for agents) and **Distribution** (install script, Homebrew, Scoop, dev container feature, `setup-trace`).
+
 > **Project status:** 0.0.1 is the first public version line and is early software. Claude Code and Codex are verified against the real agents on macOS; every other integration is a Preview. [Status](docs/status.md) lists what has and has not been verified.
 
 ## Contents

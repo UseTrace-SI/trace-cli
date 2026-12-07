@@ -66,11 +66,11 @@ adapter; `trace uninstall` removes all integrations of the repository.
 | `trace search [TERMS...] [--scope all\|turns\|messages] [--edited-path GLOB] [--limit N]` | Search completed turns by text and edited path |
 | `trace messages [--step N] [--session ID] [--limit N] [--offset N]` | Read recorded conversation, optionally filtered and paged |
 | `trace sessions [--limit N] --json` | List recent agent sessions and token totals, for editors and scripts |
-| `trace turns --session ID [--limit N] --json` | List recent turns in a session with their checkpoint steps |
+| `trace turns --session ID [--limit N] --json` | List recent turns in a session with their keyframe steps |
 | `trace activity [--days N]` | Summarize local turns, sessions, changed files and agent activity |
 | `trace dispatch [--limit N]` | Print a chronological summary of recent local turns, without generating new text |
 | `trace stats [--ai-attribution]` | Summarize local history, optionally with per-agent code attribution |
-| `trace tokens` | Analyze token usage across sessions and checkpoints |
+| `trace tokens` | Analyze token usage across sessions and keyframes |
 | `trace timeline` | Show the fine-grained edit timeline |
 | `trace dag` | Show the causal graph of edits |
 | `trace experts [--path PREFIX]` | Rank agents by recorded provenance for code scopes |
@@ -98,7 +98,7 @@ adapter; `trace uninstall` removes all integrations of the repository.
 | --- | --- |
 | `trace export --format agent-trace [--rev COMMIT\|A..B] [--out FILE]` | Export line attribution as [Agent Trace](https://agent-trace.dev) JSONL (stdout without `--out`) |
 | `trace export --format markdown --out DIR [--session ID]` | Write one redacted Markdown file per session: prompts, last response per turn, files touched |
-| `trace export --format pr-markdown --rev RANGE [--out FILE]` | Export pull request line attribution and checkpoint steps as Markdown |
+| `trace export --format pr-markdown --rev RANGE [--out FILE]` | Export pull request line attribution and keyframe steps as Markdown |
 | `trace export --format pr-markdown --github-pr FILE [--out FILE]` | Export attribution with the GitHub PR identity and exact revisions |
 | `trace export --format pr-markdown --github-pr-url URL [--out FILE]` | Read current PR metadata with GitHub CLI and export attribution for its exact local revisions |
 | `trace export --format bundle --out FILE [--include-excluded-history]` / `trace handoff [--out FILE] [--include-excluded-history]` | Write a portable history bundle. Earlier snapshots of since-excluded credential files are left out and listed unless the flag keeps them |
@@ -181,11 +181,11 @@ trace show <step>
 trace resume <step> --step --fork --agent claude-code --no-launch
 ```
 
-Use `A...B` for the pull request diff from the merge base to `B`. Use `A..B` to compare the two committed snapshots directly. The report groups adjacent added lines that share an origin and lists their agent, turn ID, checkpoint step when available, and attribution confidence. It uses the committed head even in a dirty checkout. Built-in secret paths and paths excluded by the current checkout's `.traceignore` are left out. The report carries attribution metadata only. It stays local until you share it. The diff is limited to 64 KiB and the report shows up to 200 ranges, with an omission count when more ranges exist.
+Use `A...B` for the pull request diff from the merge base to `B`. Use `A..B` to compare the two committed snapshots directly. The report groups adjacent added lines that share an origin and lists their agent, turn ID, keyframe step when available, and attribution confidence. It uses the committed head even in a dirty checkout. Built-in secret paths and paths excluded by the current checkout's `.traceignore` are left out. The report carries attribution metadata only. It stays local until you share it. The diff is limited to 64 KiB and the report shows up to 200 ranges, with an omission count when more ranges exist.
 
 Without `--out` or with `--out -`, Markdown goes to stdout. With `--json`, the result includes the resolved base and head commit IDs, line ranges, and the Markdown or output path. Without `--rev`, `pr-markdown` continues to summarize a single recorded session selected by `--session` or the latest session.
 
-To inspect or restore the reported checkpoint in another checkout, recover or import the Trace history there first. See [history recovery](sync.md#recover-history).
+To inspect or restore the reported keyframe in another checkout, recover or import the Trace history there first. See [history recovery](sync.md#recover-history).
 
 ## Importing other tools' attribution
 

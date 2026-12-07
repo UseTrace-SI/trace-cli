@@ -54,10 +54,10 @@ judge fails or times out; completed results are still printed.
 
 `trace review --structured --json` with one reviewer exports line-anchored
 findings for an editor. The VS Code review action uses
-`trace why --rev COMMIT FILE:LINE` to open the checkpoint for a committed
+`trace why --rev COMMIT FILE:LINE` to open the keyframe for a committed
 finding.
 
-To see which recorded turns and checkpoints explain a pull request's added
+To see which recorded turns and keyframes explain a pull request's added
 lines without running a reviewer, use
 `trace export --format pr-markdown --rev 'origin/main...HEAD'`; see
 [pull request provenance](cli.md#pull-request-provenance).
