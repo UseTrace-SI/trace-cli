@@ -41,6 +41,9 @@ A repository recorded only through user-level hooks (`trace setup` or
 | `why_line` | The edit responsible for a line, as `trace why` |
 | `get_ai_attribution` | A per-agent summary of attribution: operations, files touched, turns and tokens |
 | `list_comments` | Anchored review comments |
+| `trail_list` | Trails with their goal, status and recorded step range, optionally filtered by status |
+| `trail_show` | One trail's goal, member checkpoints and open findings |
+| `trail_findings` | A trail's review findings, optionally filtered by status |
 | `export_pr_markdown` | A redacted pull request Markdown summary for a session (the latest by default) |
 | `get_context` | Recent history, recalled memories and code relationships for a path or task, as `trace context`. Reports missing or stale companion indexes |
 | `brain_check_stale` | Trace Brain temporal facts cross-checked against Trace Graph for stale symbols and prompt-injection warnings |

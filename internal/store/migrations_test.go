@@ -16,6 +16,58 @@ func countColumn(t *testing.T, db *sql.DB, table, column string) int {
 	return n
 }
 
+func TestTrailFindingsMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "trace.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(db *DB) {
+		t.Helper()
+		var n int
+		if err := db.QueryRow("SELECT COUNT(*) FROM schema_version WHERE version=19").Scan(&n); err != nil || n != 1 {
+			t.Fatalf("version 19 not recorded: %d, %v", n, err)
+		}
+		rows, err := db.Query("PRAGMA table_info(trail_findings)")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var pk []string
+		for rows.Next() {
+			var cid, notNull, primary int
+			var name, typ string
+			var def any
+			if err := rows.Scan(&cid, &name, &typ, &notNull, &def, &primary); err != nil {
+				t.Fatal(err)
+			}
+			if primary > 0 {
+				pk = append(pk, name)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		if len(pk) != 2 || pk[0] != "trail_id" || pk[1] != "finding_id" {
+			t.Fatalf("trail_findings primary key = %v", pk)
+		}
+	}
+	check(db)
+	// A crash before the version insert replays the create-table migration.
+	if _, err := db.Exec("DELETE FROM schema_version WHERE version=19"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = Open(path)
+	if err != nil {
+		t.Fatalf("replaying migration 19: %v", err)
+	}
+	defer db.Close()
+	check(db)
+}
+
 func TestPartialAlterMigrationIsReplayedIdempotently(t *testing.T) {
 	for _, tc := range []struct {
 		version       int

@@ -18,6 +18,7 @@ import (
 var recordedTextFields = map[string]bool{
 	"prompt": true, "message": true, "messages": true, "content": true, "reasoning": true,
 	"tool_calls": true, "body": true, "markdown": true, "text": true, "memories": true,
+	"summary": true,
 }
 
 // schemaProperties collects every property name in a JSON schema tree.

@@ -1,8 +1,9 @@
 # Trail design note
 
-Status: proposal, not implemented. This note scopes a Trail-like workflow object
-(the review unit popularised by Entire) against what Trace already has, so the
-work can be reviewed before any code is written.
+Status: Phases 1-3 are implemented locally (see Phasing). Sync (Phase 4) and
+the VS Code surfacing are not part of this repository. This note scopes a
+Trail-like workflow object (the review unit popularised by Entire) against what
+Trace already has.
 
 ## Problem
 
@@ -57,7 +58,7 @@ ALTER TABLE trails ADD COLUMN status TEXT NOT NULL DEFAULT 'open';
 ALTER TABLE trails ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
 ```
 
-Phase 2 adds findings:
+Findings were added in schema v19:
 
 ```sql
 CREATE TABLE trail_findings (
@@ -71,12 +72,21 @@ CREATE TABLE trail_findings (
 );
 ```
 
+`finding_id` hashes the finding's path, start line and normalized title (not
+its severity, reviewer wording or end line), so a later review of the same
+finding updates that row and keeps its `open`, `resolved` or `dismissed`
+status. `line` is the finding's start line; 0 means it has no line.
+
+`trail_findings` is a local history table: it travels with exported bundles and
+database imports, but sync does not upload it until the payload carries trail
+metadata (Phase 4).
+
 No working-tree or branch state is stored: a trail is a view over recorded
 history, never a checkout, so it cannot conflict with the rewind/fork model.
 
 ## CLI
 
-Implemented in Phase 1:
+Implemented in Phases 1-2:
 
 ```sh
 trace trail create --title "Rate limit the public API" [--goal TEXT] [--type feature]
@@ -85,26 +95,38 @@ trace trail show <trail>
 trace trail update <trail> [--title TEXT] [--goal TEXT] [--status open|review|done|closed]
 trace trail close <trail> [--status done|closed]
 trace trail extend <trail>       # move head_step to the latest recorded step
+trace trail review <trail> [review flags]   # as `trace review`, findings are stored on the trail
+trace trail findings <trail> [--status open|resolved|dismissed]
+trace trail finding resolve|dismiss <trail> <finding-id>
 ```
 
-All commands support `--json`. Phase 2 adds `trace trail review` and finding
-resolution.
+All commands support `--json`. `trail review` accepts the flags of `trace
+review` (reviewers, judge, target selection, rules, provenance, impact and so
+on) and reuses its target selection, redaction and sandboxed agent runner; it
+forces structured output so the consolidated findings can be stored. It never
+changes `base_step` or `head_step`. A successful review moves an `open` trail
+to `review` and leaves any other status alone. `--format` must stay `text`
+because the report is captured as JSON.
 
-## MCP tools (proposed)
+## MCP tools
+
+Implemented in Phase 3:
 
 - `trail_list(status?)`
 - `trail_show(id)` - goal, member keyframes, open findings
 - `trail_findings(id, status?)`
 
-Read-only; no tool mutates a trail in v1.
+They are read-only; no tool mutates a trail.
 
 ## Phasing
 
 1. **Phase 1 - local core (done)**: schema v18, `trail create/list/show/update/
-   close/extend`, tests, docs. No review integration.
-2. **Phase 2 - findings**: `trail review` attaches findings; resolve and
-   dismiss commands; SARIF/markdown export includes trail metadata.
-3. **Phase 3 - MCP tools** and VS Code surfacing.
+   close/extend`, tests, docs.
+2. **Phase 2 - findings (done)**: schema v19, `trail review` attaches findings;
+   resolve and dismiss commands. Trail metadata in SARIF/markdown export is
+   not implemented.
+3. **Phase 3 - MCP tools (done here)** and VS Code surfacing (in the
+   trace-vscode repository, not done).
 4. **Phase 4 - sync**: extend the sync payload for trail metadata and findings,
    bump `sync_protocol` if needed, and coordinate with trace-platform.
 

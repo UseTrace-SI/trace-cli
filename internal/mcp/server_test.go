@@ -51,6 +51,12 @@ func TestReadOnlyTools(t *testing.T) {
 	if err := e.Process(ev); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := e.DB.Exec("INSERT INTO trails(id,title,kind,base_step,head_step,created_at,goal,status,updated_at) VALUES('trail1','Rate limit','feature',1,1,1,'Protect the public API','open',1)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.DB.Exec("INSERT INTO trail_findings(trail_id,finding_id,severity,summary,file,line,status) VALUES('trail1','f1','high','Hard-coded key','main.go',1,'open'),('trail1','f2','low','Odd name','main.go',1,'resolved')"); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
@@ -76,6 +82,9 @@ func TestReadOnlyTools(t *testing.T) {
 		{"search_history", map[string]any{"query": "implement"}},
 		{"get_ai_attribution", map[string]any{}},
 		{"export_pr_markdown", map[string]any{}},
+		{"trail_list", map[string]any{}},
+		{"trail_show", map[string]any{"id": "trail1"}},
+		{"trail_findings", map[string]any{"id": "trail1"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			result, err := clientSession.CallTool(ctx, &mcp.CallToolParams{Name: tc.name, Arguments: tc.args})
@@ -125,6 +134,38 @@ func TestReadOnlyTools(t *testing.T) {
 	prJSON, _ := json.Marshal(prRes)
 	if !strings.Contains(string(prJSON), "Trace PR Summary") || !strings.Contains(string(prJSON), "main.go") || strings.Contains(string(prJSON), "abcdefghijklmnopqrstuvwxyz012345") {
 		t.Fatalf("unexpected PR markdown output: %s", prJSON)
+	}
+	trailRes, err := clientSession.CallTool(ctx, &mcp.CallToolParams{Name: "trail_show", Arguments: map[string]any{"id": "trail1"}})
+	if err != nil || trailRes.IsError {
+		t.Fatalf("trail_show failed: %v %v", err, trailRes)
+	}
+	trailJSON, _ := json.Marshal(trailRes)
+	for _, want := range []string{"Rate limit", "Protect the public API", `"step":1`, "Hard-coded key"} {
+		if !strings.Contains(string(trailJSON), want) {
+			t.Fatalf("trail_show lacks %q: %s", want, trailJSON)
+		}
+	}
+	if strings.Contains(string(trailJSON), "Odd name") {
+		t.Fatalf("trail_show must list only open findings: %s", trailJSON)
+	}
+	resolvedRes, err := clientSession.CallTool(ctx, &mcp.CallToolParams{Name: "trail_findings", Arguments: map[string]any{"id": "trail1", "status": "resolved"}})
+	if err != nil || resolvedRes.IsError {
+		t.Fatalf("trail_findings failed: %v %v", err, resolvedRes)
+	}
+	resolvedJSON, _ := json.Marshal(resolvedRes)
+	if !strings.Contains(string(resolvedJSON), "Odd name") || strings.Contains(string(resolvedJSON), "Hard-coded key") {
+		t.Fatalf("trail_findings filter: %s", resolvedJSON)
+	}
+	emptyRes, err := clientSession.CallTool(ctx, &mcp.CallToolParams{Name: "trail_list", Arguments: map[string]any{"status": "done"}})
+	if err != nil || emptyRes.IsError {
+		t.Fatalf("trail_list failed: %v %v", err, emptyRes)
+	}
+	emptyJSON, _ := json.Marshal(emptyRes)
+	if !strings.Contains(string(emptyJSON), `"trails":[]`) {
+		t.Fatalf("trail_list status filter: %s", emptyJSON)
+	}
+	if missing, err := clientSession.CallTool(ctx, &mcp.CallToolParams{Name: "trail_findings", Arguments: map[string]any{"id": "missing"}}); err != nil || !missing.IsError {
+		t.Fatalf("trail_findings accepted a missing trail: %v %v", err, missing)
 	}
 	// Companion gateway tools degrade gracefully with missing_index when companion DBs aren't initialized.
 	for _, tc := range []struct {

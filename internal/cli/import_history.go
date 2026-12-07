@@ -91,6 +91,20 @@ var stepColumns = map[string]map[string]string{
 	"context_snapshots": {"source_step": "keyframes"},
 }
 
+// importKeyColumns is the primary key an imported row is matched on. Most
+// tables use a single ID; commits use their SHA and trail findings are
+// identified by the trail and the stable finding ID.
+func importKeyColumns(table string) []string {
+	switch table {
+	case "commits":
+		return []string{"sha"}
+	case "trail_findings":
+		return []string{"trail_id", "finding_id"}
+	default:
+		return []string{"id"}
+	}
+}
+
 // stepRemap records how an import renumbered the steps of each table.
 type stepRemap struct {
 	tx      *sql.Tx
@@ -256,11 +270,9 @@ func mergeHistory(ctx context.Context, root, source string) (importReport, error
 		if err != nil {
 			return report, fmt.Errorf("reading %s: %w", table, err)
 		}
-		key := "id"
-		if table == "commits" {
-			key = "sha"
-		}
-		query := "INSERT INTO " + table + " (" + strings.Join(cols, ",") + ") VALUES (" + strings.TrimSuffix(strings.Repeat("?,", len(cols)), ",") + ") ON CONFLICT(" + key + ") DO NOTHING"
+		keyColumns := importKeyColumns(table)
+		key := keyColumns[0]
+		query := "INSERT INTO " + table + " (" + strings.Join(cols, ",") + ") VALUES (" + strings.TrimSuffix(strings.Repeat("?,", len(cols)), ",") + ") ON CONFLICT(" + strings.Join(keyColumns, ",") + ") DO NOTHING"
 		for rows.Next() {
 			values := make([]any, len(cols))
 			ptrs := make([]any, len(cols))
@@ -325,14 +337,21 @@ func mergeHistory(ctx context.Context, root, source string) (importReport, error
 			if n == 0 {
 				existing := make([]any, len(cols))
 				pointers := make([]any, len(cols))
-				var rowID any
-				for i, col := range cols {
+				rowID := make([]any, len(keyColumns))
+				where := make([]string, len(keyColumns))
+				for i := range cols {
 					pointers[i] = &existing[i]
-					if col == key {
-						rowID = values[i]
-					}
 				}
-				if err := write.QueryRowContext(ctx, "SELECT "+strings.Join(cols, ",")+" FROM "+table+" WHERE "+key+"=?", rowID).Scan(pointers...); err != nil {
+				for k, col := range keyColumns {
+					i := slices.Index(cols, col)
+					if i < 0 {
+						rows.Close()
+						return report, fmt.Errorf("importing %s: missing key column %s", table, col)
+					}
+					rowID[k] = values[i]
+					where[k] = col + "=?"
+				}
+				if err := write.QueryRowContext(ctx, "SELECT "+strings.Join(cols, ",")+" FROM "+table+" WHERE "+strings.Join(where, " AND "), rowID...).Scan(pointers...); err != nil {
 					rows.Close()
 					return report, err
 				}
@@ -348,8 +367,10 @@ func mergeHistory(ctx context.Context, root, source string) (importReport, error
 					}
 					// The local row stays; the incoming row's excluded content
 					// must not be copied in unreferenced.
-					if id, ok := rowID.(string); ok {
-						kept[table+":"+id] = true
+					if len(rowID) == 1 {
+						if id, ok := rowID[0].(string); ok {
+							kept[table+":"+id] = true
+						}
 					}
 				}
 				report.Skipped++

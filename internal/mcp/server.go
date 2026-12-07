@@ -411,6 +411,7 @@ func New(e *engine.Engine) *mcp.Server {
 		}
 		return nil, PRMarkdownOutput{Session: sid, Markdown: md, ContentTrust: ContentTrust}, nil
 	})
+	registerTrailTools(s, e)
 	registerCompanionGatewayTools(s, e)
 	return s
 }

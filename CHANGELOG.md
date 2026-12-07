@@ -60,13 +60,16 @@ what has been verified and how.
   JSON output.
 - **Trails.** `trace trail create|list|show|update|close|extend` groups recorded
   history under a title, goal and lifecycle status (`open`, `review`, `done`,
-  `closed`). Attaching review findings is not implemented yet.
+  `closed`). `trace trail review <trail>` reuses `trace review` and attaches
+  its structured findings with stable IDs; `trace trail findings` lists them
+  and `trace trail finding resolve|dismiss` updates their status. Findings
+  travel with exported bundles but are not synced yet.
 - **Export and import.** Agent Trace records, per-session Markdown, pull
   request provenance Markdown and portable history bundles
   (`trace export`, `trace handoff`, `trace import --bundle`); read-only import
   of git-ai authorship notes (`trace import --from git-ai`); opt-in
   `Trace-Turn:` commit trailers (`trace config set commit-trailer on`).
-- **MCP server.** `trace mcp` serves 14 read-only tools over standard input
+- **MCP server.** `trace mcp` serves 17 read-only tools over standard input
   and output and is registered in `.mcp.json` by `trace init`.
 - **Companions.** Integration with the optional Trace Brain (memory) and Trace
   Graph (code map) programs: automatic refresh after completed turns,

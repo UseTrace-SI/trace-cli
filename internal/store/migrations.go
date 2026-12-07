@@ -383,5 +383,31 @@ INSERT OR IGNORE INTO schema_version(version) VALUES(17);`); err != nil {
 			return err
 		}
 	}
+	var n19 int
+	if err := db.QueryRow("SELECT COUNT(*) FROM schema_version WHERE version=19").Scan(&n19); err != nil {
+		return fmt.Errorf("checking trail findings migration: %w", err)
+	}
+	if n19 == 0 {
+		// Findings attached to a trail by `trail review`. (trail_id,
+		// finding_id) is the identity: a re-review updates the same row
+		// instead of duplicating a finding, and its status survives.
+		if err := migrateVersion(db, 19, func(tx *sql.Tx) error {
+			if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS trail_findings (
+  trail_id TEXT NOT NULL REFERENCES trails(id),
+  finding_id TEXT NOT NULL,
+  severity TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  file TEXT,
+  line INTEGER,
+  status TEXT NOT NULL,
+  PRIMARY KEY (trail_id, finding_id)
+)`); err != nil {
+				return fmt.Errorf("creating trail findings: %w", err)
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
 	return nil
 }

@@ -160,11 +160,9 @@ func trailCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return err
 		}
 		defer e.Close()
-		var t trailRecord
-		t.ID = args[0]
-		if err := e.DB.QueryRow("SELECT title,kind,goal,status,base_step,head_step,created_at,updated_at FROM trails WHERE id=?",
-			args[0]).Scan(&t.Title, &t.Kind, &t.Goal, &t.Status, &t.BaseStep, &t.HeadStep, &t.CreatedAt, &t.UpdatedAt); err != nil {
-			return fmt.Errorf("trail not found: %w", err)
+		t, err := loadTrail(e, args[0])
+		if err != nil {
+			return err
 		}
 		if *jsonOutput {
 			return json.NewEncoder(c.OutOrStdout()).Encode(t)
@@ -289,6 +287,7 @@ func trailCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		return err
 	}}
 
-	cmd.AddCommand(create, list, show, update, closeCmd, extend)
+	cmd.AddCommand(create, list, show, update, closeCmd, extend,
+		trailReviewCommand(repoPath, jsonOutput), trailFindingsCommand(repoPath, jsonOutput), trailFindingCommand(repoPath, jsonOutput))
 	return cmd
 }

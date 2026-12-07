@@ -279,3 +279,53 @@ func TestStepColumnsCoverHistory(t *testing.T) {
 		}
 	}
 }
+
+// Trail findings have no id column: an import matches them on their composite
+// key, skips an identical row on a second import and rejects a changed one.
+func TestImportTrailFindingsByCompositeKey(t *testing.T) {
+	source := competitiveRepo(t)
+	e, err := engine.Open(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	execHistory(t, e,
+		"INSERT INTO trails(id,title,kind,base_step,head_step,created_at) VALUES('src-trail','reviewed','feature',0,0,1)",
+		"INSERT INTO trail_findings(trail_id,finding_id,severity,summary,file,line,status) VALUES('src-trail','f1','high','hard-coded key','a.go',1,'open'),('src-trail','f2','low','odd name','a.go',2,'resolved')")
+	if err := e.Close(); err != nil {
+		t.Fatal(err)
+	}
+	target := competitiveRepo(t)
+	history := filepath.Join(source, ".trace", "trace.db")
+	report, err := importDatabase(context.Background(), target, history)
+	if err != nil {
+		t.Fatalf("first import: %v", err)
+	}
+	if report.Imported != 3 {
+		t.Fatalf("first import reported %+v", report)
+	}
+	got, err := engine.Open(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	if err := got.DB.QueryRow("SELECT status FROM trail_findings WHERE trail_id='src-trail' AND finding_id='f2'").Scan(&status); err != nil || status != "resolved" {
+		t.Fatalf("imported finding: %q, %v", status, err)
+	}
+	got.Close()
+	report, err = importDatabase(context.Background(), target, history)
+	if err != nil {
+		t.Fatalf("second import: %v", err)
+	}
+	if report.Skipped != 3 || report.Imported != 0 {
+		t.Fatalf("second import reported %+v", report)
+	}
+	e, err = engine.Open(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	execHistory(t, e, "UPDATE trail_findings SET status='dismissed' WHERE trail_id='src-trail' AND finding_id='f1'")
+	e.Close()
+	if _, err := importDatabase(context.Background(), target, history); err == nil || !strings.Contains(err.Error(), "conflicting trail_findings row") {
+		t.Fatalf("changed finding was not rejected: %v", err)
+	}
+}

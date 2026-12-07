@@ -143,7 +143,7 @@ See [sync](docs/sync.md) and [pull request provenance](docs/cli.md#pull-request-
 trace context --path main.go "authentication"
 ```
 
-`trace mcp` serves 14 read-only tools, such as `why_line`, `search_history` and `get_context`, to any MCP client. With Trace Brain and Trace Graph installed, context also includes recalled memories and code relationships. See [MCP server](docs/mcp.md) and [companions](docs/companions.md).
+`trace mcp` serves 17 read-only tools, such as `why_line`, `search_history`, `get_context` and `trail_show`, to any MCP client. With Trace Brain and Trace Graph installed, context also includes recalled memories and code relationships. See [MCP server](docs/mcp.md) and [companions](docs/companions.md).
 
 ### The TUI
 
