@@ -74,7 +74,7 @@ adapter; `trace uninstall` removes all integrations of the repository.
 | `trace timeline` | Show the fine-grained edit timeline |
 | `trace dag` | Show the causal graph of edits |
 | `trace experts [--path PREFIX]` | Rank agents by recorded provenance for code scopes |
-| `trace trail create\|list\|show\|update\|close\|extend\|review\|findings\|finding` | Group recorded history under a goal and attach review findings (`show` includes findings; `review [--format text\|markdown\|sarif]`, `findings [--status]`, `findings github --github-pr…`, `finding resolve\|dismiss\|address\|resolve-github`) |
+| `trace trail create\|list\|show\|update\|close\|extend\|review\|findings\|finding\|eval\|evals\|gate\|stats\|stack` | Group recorded history under a goal, attach review findings and eval evidence, and inspect their acceptance or stacked pull requests (`show` includes findings; `review [--format text\|markdown\|sarif]`, `findings [--status]`, `findings github --github-pr…`, `finding resolve\|dismiss\|address\|resolve-github`, `eval --name NAME -- CMD`, `evals`, `gate`, `stats [--trail ID]`, `stack [--local]`) |
 | `trace comments add FILE LINE BODY...` / `trace comments list [FILE]` | Manage review comments anchored to lines |
 | `trace context [QUERY] [--path FILE]` | Combine history, memory and code context; see [companions](companions.md) |
 | `trace tui` | Open the [terminal UI](tui.md) |
@@ -330,6 +330,40 @@ including GitHub pull request input, follow-up reviews, file and section
 selection, the `--fail-on` severity gate (exit 2 when a finding is at or above
 the selected level; reviewer failures still exit 1), and the Markdown, SARIF
 and JSON output formats.
+
+## Trails
+
+A trail groups recorded history under a goal and carries review findings and
+eval evidence. [Trail design](trail-design.md) has the data model.
+
+```sh
+trace trail create --title "Rate limit the public API" --goal "Protect /v1"
+trace trail review <trail> --rev 'origin/main...HEAD' --agent codex
+trace trail eval <trail> --name build -- go test ./...
+trace trail gate <trail>
+trace trail stats --json
+trace trail stack <trail>
+```
+
+`trail eval` runs the command locally (no model call) and appends one record
+with pass/fail, exit code, duration, the redacted command and the current Git
+head; it returns the command's exit status after recording. `--optional`
+keeps a result out of the gate. `trail gate` exits 2 while the latest required
+result for an eval name is failing or was recorded at another head, and
+`trail evals` prints the timeline.
+
+`trail stats` reports finding acceptance across trails: accepted means
+`addressed` or `resolved`, rejected means `dismissed`, and `open` is pending.
+It groups by severity, by the scoped review rule that covered the finding's
+path and by the agent that reported it; `--trail` limits it to one trail.
+
+`trail stack` resolves the commits recorded in the trail's step range to local
+branches and GitHub pull requests. It is read-only: one `gh pr list` and
+`git show`/`git branch --contains`, never a branch, commit, pull request or
+review change. Pull requests chain into a tree when one's base ref is another's
+head ref, and the ones the trail reached are marked. Without `gh`, with
+`--local`, or when no commits are recorded, it shows the local view instead.
+Every command supports `--json`.
 
 ## Signing in and sync
 

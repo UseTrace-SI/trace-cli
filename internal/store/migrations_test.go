@@ -31,6 +31,12 @@ func TestTrailFindingsMigration(t *testing.T) {
 		if err := db.QueryRow("SELECT COUNT(*) FROM schema_version WHERE version=20").Scan(&n); err != nil || n != 1 {
 			t.Fatalf("version 20 not recorded: %d, %v", n, err)
 		}
+		if err := db.QueryRow("SELECT COUNT(*) FROM schema_version WHERE version=21").Scan(&n); err != nil || n != 1 {
+			t.Fatalf("version 21 not recorded: %d, %v", n, err)
+		}
+		if err := db.QueryRow("SELECT COUNT(*) FROM schema_version WHERE version=22").Scan(&n); err != nil || n != 1 {
+			t.Fatalf("version 22 not recorded: %d, %v", n, err)
+		}
 		rows, err := db.Query("PRAGMA table_info(trail_findings)")
 		if err != nil {
 			t.Fatal(err)
@@ -53,19 +59,25 @@ func TestTrailFindingsMigration(t *testing.T) {
 		if err := rows.Err(); err != nil {
 			t.Fatal(err)
 		}
+		if err := rows.Close(); err != nil {
+			t.Fatal(err)
+		}
 		if len(pk) != 2 || pk[0] != "trail_id" || pk[1] != "finding_id" {
 			t.Fatalf("trail_findings primary key = %v", pk)
 		}
-		for _, name := range []string{"review_head", "review_repository", "review_pull_number", "addressed_head", "addressed_at"} {
+		for _, name := range []string{"review_head", "review_repository", "review_pull_number", "addressed_head", "addressed_at", "rule", "agent"} {
 			if !columns[name] {
 				t.Fatalf("trail_findings is missing %s: %v", name, columns)
 			}
+		}
+		if err := db.QueryRow("SELECT COUNT(*) FROM pragma_table_info('trail_evals')").Scan(&n); err != nil || n != 11 {
+			t.Fatalf("trail_evals table: %d, %v", n, err)
 		}
 	}
 	check(db)
 	// A crash before the version insert replays the create-table and
 	// add-column migrations.
-	if _, err := db.Exec("DELETE FROM schema_version WHERE version IN (19,20)"); err != nil {
+	if _, err := db.Exec("DELETE FROM schema_version WHERE version IN (19,20,21,22)"); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {

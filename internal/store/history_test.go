@@ -42,13 +42,15 @@ func TestPortableHistoryCoversEveryColumn(t *testing.T) {
 	}
 }
 
-// Trail findings are part of a portable history, but the sync server does not
-// know them yet, so they must not be uploaded.
+// Trail findings and eval evidence are part of a portable history, but the
+// sync server does not know them yet, so they must not be uploaded.
 func TestTrailFindingsTravelWithoutSync(t *testing.T) {
-	if slices.Contains(HistoryTables, "trail_findings") {
-		t.Fatal("trail_findings must not be uploaded before the sync payload supports it")
-	}
-	if !slices.Contains(LocalHistoryTables, "trail_findings") || !slices.Contains(ImportTables(), "trail_findings") {
-		t.Fatal("trail_findings must travel with bundles and imports")
+	for _, table := range []string{"trail_findings", "trail_evals"} {
+		if slices.Contains(HistoryTables, table) {
+			t.Fatalf("%s must not be uploaded before the sync payload supports it", table)
+		}
+		if !slices.Contains(LocalHistoryTables, table) || !slices.Contains(ImportTables(), table) {
+			t.Fatalf("%s must travel with bundles and imports", table)
+		}
 	}
 }

@@ -280,6 +280,11 @@ a compact Trail section. SARIF puts the trail in
 `trailFinding` (`id`, `status`) to each result's properties. These fields are
 absent when no trail is involved, so ordinary review output is unchanged.
 
+A trail review also stores the scoped rule that covered each finding and the
+reviewer(s) that reported it. `trace trail stats` groups finding acceptance by
+those keys, and `trace trail eval`/`gate` record and check non-model evidence
+(exit codes, duration) separately from the review's own severity gate.
+
 ### JSON output
 
 `--json` keeps the existing report and, in structured mode, adds `findings`

@@ -441,5 +441,65 @@ INSERT OR IGNORE INTO schema_version(version) VALUES(17);`); err != nil {
 			return err
 		}
 	}
+	var n21 int
+	if err := db.QueryRow("SELECT COUNT(*) FROM schema_version WHERE version=21").Scan(&n21); err != nil {
+		return fmt.Errorf("checking trail eval migration: %w", err)
+	}
+	if n21 == 0 {
+		// Eval evidence is append-only: every run is its own row, linked to
+		// the commit it measured. The gate reads the latest required row for
+		// each eval name.
+		if err := migrateVersion(db, 21, func(tx *sql.Tx) error {
+			if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS trail_evals (
+  id TEXT PRIMARY KEY,
+  trail_id TEXT NOT NULL REFERENCES trails(id),
+  name TEXT NOT NULL,
+  status TEXT NOT NULL,
+  exit_code INTEGER NOT NULL,
+  duration_ms INTEGER NOT NULL,
+  command TEXT NOT NULL,
+  head TEXT NOT NULL DEFAULT '',
+  step INTEGER NOT NULL DEFAULT 0,
+  required INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL
+)`); err != nil {
+				return fmt.Errorf("creating trail evals: %w", err)
+			}
+			if _, err := tx.Exec(`CREATE INDEX IF NOT EXISTS trail_evals_trail ON trail_evals(trail_id,name,created_at)`); err != nil {
+				return fmt.Errorf("indexing trail evals: %w", err)
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
+	var n22 int
+	if err := db.QueryRow("SELECT COUNT(*) FROM schema_version WHERE version=22").Scan(&n22); err != nil {
+		return fmt.Errorf("checking trail finding attribution migration: %w", err)
+	}
+	if n22 == 0 {
+		// Acceptance statistics group findings by the scoped rule that
+		// governed their path and by the agent that reported them.
+		if err := migrateVersion(db, 22, func(tx *sql.Tx) error {
+			for _, column := range []struct{ name, definition string }{
+				{"rule", "TEXT NOT NULL DEFAULT ''"},
+				{"agent", "TEXT NOT NULL DEFAULT ''"},
+			} {
+				present, err := hasColumn(tx, "trail_findings", column.name)
+				if err != nil {
+					return err
+				}
+				if present {
+					continue
+				}
+				if _, err := tx.Exec("ALTER TABLE trail_findings ADD COLUMN " + column.name + " " + column.definition); err != nil {
+					return fmt.Errorf("adding trail finding %s: %w", column.name, err)
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
 	return nil
 }

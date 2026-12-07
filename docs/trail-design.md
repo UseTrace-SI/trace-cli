@@ -1,7 +1,8 @@
 # Trail design note
 
-Status: Phases 1-3 and the finding lifecycle are implemented locally (see
-Phasing). Sync (Phase 4) and the VS Code surfacing are not part of this
+Status: Phases 1-3, the finding lifecycle, eval evidence with its gate,
+acceptance statistics and the read-only stack view are implemented locally
+(see Phasing). Sync (Phase 4) and the VS Code surfacing are not part of this
 repository. This note scopes a Trail-like workflow object (the review unit
 popularised by Entire) against what Trace already has.
 
@@ -88,6 +89,41 @@ review that recorded (or last re-reported) the finding.
 They stay local history: exported bundles and database imports carry them, but
 sync does not upload `trail_findings` yet.
 
+Schema v21 adds append-only eval evidence:
+
+```sql
+CREATE TABLE trail_evals (
+  id TEXT PRIMARY KEY,
+  trail_id TEXT NOT NULL REFERENCES trails(id),
+  name TEXT NOT NULL,
+  status TEXT NOT NULL,           -- pass | fail
+  exit_code INTEGER NOT NULL,
+  duration_ms INTEGER NOT NULL,
+  command TEXT NOT NULL,          -- redacted
+  head TEXT NOT NULL DEFAULT '',  -- Git head the eval measured
+  step INTEGER NOT NULL DEFAULT 0,-- trail head_step when it ran
+  required INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL
+);
+```
+
+Schema v22 attributes findings for acceptance statistics:
+
+```sql
+ALTER TABLE trail_findings ADD COLUMN rule TEXT NOT NULL DEFAULT '';
+ALTER TABLE trail_findings ADD COLUMN agent TEXT NOT NULL DEFAULT '';
+```
+
+`rule` is the most specific scoped review rule that covered the finding's path
+(the last matching `[trace-rules applies=GLOB]` section in the merged rules,
+or `default` when none applied and `no-file` for an unlocated finding).
+`agent` names the reviewers that reported it, the single reviewer that ran, or
+`merged`/`unattributed` when the report cannot name one. Both are refreshed by
+a re-review, like the finding's text and severity.
+
+`trail_evals` is local history like `trail_findings`: bundles and database
+imports carry it, sync does not upload it yet.
+
 `finding_id` hashes the finding's path, start line and normalized title (not
 its severity, reviewer wording or end line), so a later review of the same
 finding updates that row and keeps its `open`, `addressed`, `resolved` or
@@ -105,7 +141,7 @@ history, never a checkout, so it cannot conflict with the rewind/fork model.
 
 ## CLI
 
-Implemented in Phases 1-2:
+Implemented across the phases below:
 
 ```sh
 trace trail create --title "Rate limit the public API" [--goal TEXT] [--type feature]
@@ -120,6 +156,11 @@ trace trail finding resolve|dismiss <trail> <finding-id>
 trace trail findings github <trail> --github-pr FILE|--github-pr-url URL
 trace trail finding address <trail> <finding-id> --review FOLLOWUP.json
 trace trail finding resolve-github <trail> <finding-id> --github-pr FILE|--github-pr-url URL [--dry-run]
+trace trail eval <trail> --name build [--optional] -- COMMAND [ARG...]
+trace trail evals <trail>       # the append-only eval timeline
+trace trail gate <trail>       # exit 2 while a required eval fails or is stale
+trace trail stats [--trail ID] # finding acceptance by rule, agent and severity
+trace trail stack <trail> [--local]  # read-only branch/PR view of the trail's commits
 ```
 
 All commands support `--json`. `trail review` accepts the flags of `trace
@@ -171,6 +212,48 @@ changing anything. Every mutation prints what changed (thread ID, match kind,
 outdated and previous/new resolved state), and no review, mapping or addressing
 command resolves a thread on its own.
 
+## Eval evidence and the gate
+
+`trace trail eval <trail> --name NAME -- COMMAND [ARG...]` runs a local command
+and appends one evidence row: pass/fail, exit code, duration, the redacted
+command, the current Git head and the trail's `head_step` at that moment.
+Nothing is updated or deleted, the trail's step range never changes, and no
+model is called. The command's own output is streamed; with `--json` it goes to
+stderr so stdout stays one JSON record. The command's exit status is returned
+after the row is recorded, so a failing eval is still evidence.
+
+`--optional` records the row without letting it gate. `trace trail gate
+<trail>` reads the latest required row for each name and fails (exit 2) while
+one is failing or was recorded at a different Git head than the current one;
+a trail with no required evals passes. `trace trail evals <trail>` prints the
+timeline. Evals are local and deterministic: they are not uploaded, and a
+stale row is never silently treated as current.
+
+## Acceptance statistics
+
+`trace trail stats [--trail ID] [--json]` aggregates every stored finding
+across trails and groups it by severity, rule and agent. A finding is
+*accepted* when it is `addressed` (a confirming follow-up review) or
+`resolved`, *rejected* when it is `dismissed`, and *pending* while `open`.
+Acceptance is accepted / (accepted + dismissed), so pending findings do not
+count against a rule. The JSON report carries the totals, the status counts
+and one group per key with its acceptance rate.
+
+## Stack view
+
+`trace trail stack <trail>` resolves the commits recorded in the trail's step
+range to local branches and, when `gh` is available, to GitHub pull requests.
+It runs one read-only `gh pr list` and read-only `git` commands (`show`,
+`branch --contains`); it never creates or updates a branch, commit, pull
+request or review. Pull requests whose head is one of the trail's commits (or
+whose head branch contains the trail's head) are marked as part of the trail,
+and the whole chain around them is shown as a tree: a pull request is the
+child of another when its base ref (or base commit) is that pull request's
+head. Without `gh`, with `--local`, or when the trail has no recorded commits,
+it prints the local commit range instead. The pull request list is the 200 most
+recent ones, so a very old pull request may need `--local` or a narrower
+trail.
+
 ## Exports
 
 Trail metadata and findings reuse the existing report formats instead of a
@@ -220,12 +303,20 @@ They are read-only; no tool mutates a trail.
 5. **Phase 5 - finding lifecycle (done)**: schema v20 evidence columns,
    `addressed` status confirmed by a follow-up review, read-only GitHub thread
    mapping, and an explicit, verified thread resolution.
+6. **Phase 6 - eval evidence, statistics and stack view (done)**: schema v21
+   append-only `trail_evals`, `trail eval|evals|gate`; schema v22 finding
+   `rule`/`agent` attribution and `trail stats`; read-only
+   `trail stack` over the recorded commits with a local fallback.
 
 ## Non-goals
 
 - A hosted forge, distributed Git hosting or agent-scale CI.
 - Replacing GitHub pull requests; `trace review` keeps its PR-URL input.
 - Branch management: a trail never creates or checks out branches.
+- Running evals remotely or deciding which evals a project requires: the
+  command, the name and the required flag come from the invoker.
+- Mutating GitHub from the stack view; only thread resolution does that, and
+  only on an addressed finding.
 
 ## Acceptance criteria for Phase 1
 

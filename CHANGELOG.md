@@ -68,10 +68,16 @@ what has been verified and how.
   and `trace trail finding resolve|dismiss` updates their status. Findings can
   be marked `addressed` only by a confirming follow-up review, mapped to
   GitHub review threads read-only, and their threads resolved explicitly with
-  a verified `gh` mutation. `trail show` includes the findings, `trail review`
+  a verified `gh` mutation. `trail eval <trail> --name NAME -- COMMAND` appends
+  pass/fail, exit code, duration and the Git head as evidence (no model call),
+  `trail gate` exits 2 while a required result is failing or stale for the
+  current head, and `trail stats` groups finding acceptance by rule, agent and
+  severity. `trail stack` is a read-only view of the trail's commits as local
+  branches and chained GitHub pull requests, falling back to the local commit
+  range without `gh`. `trail show` includes the findings, `trail review`
   renders text, Markdown, SARIF 2.1.0 or JSON with the trail's metadata, and
-  Markdown session exports add a Trails section. Findings travel with exported
-  bundles but are not synced yet.
+  Markdown session exports add a Trails section. Findings and eval evidence
+  travel with exported bundles but are not synced yet.
 - **Export and import.** Agent Trace records, per-session Markdown, pull
   request provenance Markdown and portable history bundles
   (`trace export`, `trace handoff`, `trace import --bundle`); read-only import

@@ -9,9 +9,9 @@ var HistoryTables = []string{"sessions", "turns", "keyframes", "ops", "commits",
 
 // LocalHistoryTables travel with exported bundles and database imports but
 // are not uploaded by sync, whose server accepts only HistoryTables.
-// Trail findings stay local until the sync payload carries trail metadata
-// (trail design Phase 4).
-var LocalHistoryTables = []string{"commit_rewrites", "trail_findings"}
+// Trail findings and eval evidence stay local until the sync payload carries
+// trail metadata (trail design Phase 4).
+var LocalHistoryTables = []string{"commit_rewrites", "trail_findings", "trail_evals"}
 
 // ImportTables lists every table a bundle or database import merges, in
 // dependency order.
@@ -31,5 +31,6 @@ var HistoryColumns = map[string][]string{
 	"sync_updates":      {"id", "table_name", "row_id", "data"},
 	"context_snapshots": {"id", "source_step", "created_at", "payload", "fingerprint"},
 	"commit_rewrites":   {"id", "old_sha", "new_sha", "kind", "at"},
-	"trail_findings":    {"trail_id", "finding_id", "severity", "summary", "file", "line", "status", "review_head", "review_repository", "review_pull_number", "addressed_head", "addressed_at"},
+	"trail_findings":    {"trail_id", "finding_id", "severity", "summary", "file", "line", "status", "review_head", "review_repository", "review_pull_number", "addressed_head", "addressed_at", "rule", "agent"},
+	"trail_evals":       {"id", "trail_id", "name", "status", "exit_code", "duration_ms", "command", "head", "step", "required", "created_at"},
 }

@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -46,6 +48,11 @@ type trailFinding struct {
 	ReviewPullNumber int64  `json:"review_pull_number,omitempty"`
 	AddressedHead    string `json:"addressed_head,omitempty"`
 	AddressedAt      int64  `json:"addressed_at,omitempty"`
+	// Rule is the most specific scoped review rule that covered the finding's
+	// path, and Agent names the reviewer(s) that reported it. They are the
+	// grouping keys of `trail stats`.
+	Rule  string `json:"rule,omitempty"`
+	Agent string `json:"agent,omitempty"`
 }
 
 // trailFindingID is the stable identity of a line-anchored finding: its path,
@@ -75,17 +82,74 @@ func loadTrail(e *engine.Engine, trailID string) (trailRecord, error) {
 	return t, nil
 }
 
+// trailReviewMetadata is what a review knows about its findings beyond the
+// findings themselves: the reviewed revision, the scoped rules that applied,
+// and the reviewers that ran.
+type trailReviewMetadata struct {
+	revision *reviewRevision
+	rules    []reviewRuleSource
+	agents   []string
+}
+
+// trailFindingRule names the most specific scoped rule that covered file. The
+// merged rules are in source order, broadest first, so the last match wins.
+// "default" means no scoped rule applied and "no-file" means the finding has
+// no location to attribute.
+func trailFindingRule(rules []reviewRuleSource, file string) string {
+	if file == "" {
+		return "no-file"
+	}
+	rule := "default"
+	for _, r := range rules {
+		if review.MatchRulePath(r.Scope, file) {
+			rule = r.Scope
+		}
+	}
+	return rule
+}
+
+// trailFindingAgent names who reported a finding: its reviewers, else the one
+// reviewer that ran, else "merged" for several reviewers or "unattributed"
+// when the report names nobody.
+func trailFindingAgent(f review.Finding, agents []string) string {
+	reviewers := append([]string(nil), f.Reviewers...)
+	sort.Strings(reviewers)
+	unique := reviewers[:0]
+	for _, name := range reviewers {
+		if name != "" && (len(unique) == 0 || unique[len(unique)-1] != name) {
+			unique = append(unique, name)
+		}
+	}
+	if len(unique) > 0 {
+		return strings.Join(unique, ",")
+	}
+	ran := make([]string, 0, len(agents))
+	for _, name := range agents {
+		if name != "" && !slices.Contains(ran, name) {
+			ran = append(ran, name)
+		}
+	}
+	switch len(ran) {
+	case 0:
+		return "unattributed"
+	case 1:
+		return ran[0]
+	default:
+		return "merged"
+	}
+}
+
 // attachTrailFindings records structured review findings under a trail. An
 // existing finding keeps its status, except that an addressed finding returns
-// to open when the new review reports it again; its text, severity and review
-// evidence are refreshed.
-func attachTrailFindings(e *engine.Engine, trailID string, findings []review.Finding, revision *reviewRevision) ([]trailFinding, error) {
+// to open when the new review reports it again; its text, severity, rule,
+// agent and review evidence are refreshed.
+func attachTrailFindings(e *engine.Engine, trailID string, findings []review.Finding, metadata trailReviewMetadata) ([]trailFinding, error) {
 	now := time.Now().UnixMilli()
 	reviewHead, repository, pullNumber := "", "", int64(0)
-	if revision != nil {
-		reviewHead = revision.Head
-		if revision.PullRequest != nil {
-			repository, pullNumber = revision.PullRequest.Repository, revision.PullRequest.Number
+	if metadata.revision != nil {
+		reviewHead = metadata.revision.Head
+		if metadata.revision.PullRequest != nil {
+			repository, pullNumber = metadata.revision.PullRequest.Repository, metadata.revision.PullRequest.Number
 		}
 	}
 	tx, err := e.DB.Begin()
@@ -102,15 +166,18 @@ func attachTrailFindings(e *engine.Engine, trailID string, findings []review.Fin
 		}
 		seen[findingID] = true
 		summary := e.Redactor.Text(f.Title)
-		if _, err := tx.Exec(`INSERT INTO trail_findings(trail_id,finding_id,severity,summary,file,line,status,review_head,review_repository,review_pull_number)
-VALUES(?,?,?,?,?,?,'open',?,?,?)
+		rule := trailFindingRule(metadata.rules, f.File)
+		agent := trailFindingAgent(f, metadata.agents)
+		if _, err := tx.Exec(`INSERT INTO trail_findings(trail_id,finding_id,severity,summary,file,line,status,review_head,review_repository,review_pull_number,rule,agent)
+VALUES(?,?,?,?,?,?,'open',?,?,?,?,?)
 ON CONFLICT(trail_id,finding_id) DO UPDATE SET
   severity=excluded.severity, summary=excluded.summary, file=excluded.file, line=excluded.line,
   review_head=excluded.review_head, review_repository=excluded.review_repository, review_pull_number=excluded.review_pull_number,
+  rule=excluded.rule, agent=excluded.agent,
   status=CASE WHEN trail_findings.status='addressed' THEN 'open' ELSE trail_findings.status END,
   addressed_head=CASE WHEN trail_findings.status='addressed' THEN '' ELSE trail_findings.addressed_head END,
   addressed_at=CASE WHEN trail_findings.status='addressed' THEN 0 ELSE trail_findings.addressed_at END`,
-			trailID, findingID, f.Severity, summary, f.File, f.StartLine, reviewHead, repository, pullNumber); err != nil {
+			trailID, findingID, f.Severity, summary, f.File, f.StartLine, reviewHead, repository, pullNumber, rule, agent); err != nil {
 			return nil, fmt.Errorf("recording finding %s: %w", findingID, err)
 		}
 		stored, err := loadTrailFinding(tx, trailID, findingID)
@@ -137,7 +204,7 @@ type rowQuerier interface {
 }
 
 const trailFindingColumns = `finding_id,severity,summary,COALESCE(file,''),COALESCE(line,0),status,
-review_head,review_repository,review_pull_number,addressed_head,addressed_at`
+review_head,review_repository,review_pull_number,addressed_head,addressed_at,rule,agent`
 
 // loadTrailFinding reads one stored finding, telling a mistyped ID apart from
 // an empty result.
@@ -145,7 +212,7 @@ func loadTrailFinding(q rowQuerier, trailID, findingID string) (trailFinding, er
 	f := trailFinding{FindingID: findingID}
 	err := q.QueryRow(`SELECT `+trailFindingColumns+` FROM trail_findings WHERE trail_id=? AND finding_id=?`,
 		trailID, findingID).Scan(&f.FindingID, &f.Severity, &f.Summary, &f.File, &f.Line, &f.Status,
-		&f.ReviewHead, &f.ReviewRepository, &f.ReviewPullNumber, &f.AddressedHead, &f.AddressedAt)
+		&f.ReviewHead, &f.ReviewRepository, &f.ReviewPullNumber, &f.AddressedHead, &f.AddressedAt, &f.Rule, &f.Agent)
 	if err == sql.ErrNoRows {
 		return f, fmt.Errorf("finding %s not found in trail %s", findingID, trailID)
 	}
@@ -175,7 +242,7 @@ COALESCE(file,''),COALESCE(line,0),finding_id`
 	for rows.Next() {
 		var f trailFinding
 		if err := rows.Scan(&f.FindingID, &f.Severity, &f.Summary, &f.File, &f.Line, &f.Status,
-			&f.ReviewHead, &f.ReviewRepository, &f.ReviewPullNumber, &f.AddressedHead, &f.AddressedAt); err != nil {
+			&f.ReviewHead, &f.ReviewRepository, &f.ReviewPullNumber, &f.AddressedHead, &f.AddressedAt, &f.Rule, &f.Agent); err != nil {
 			return nil, err
 		}
 		findings = append(findings, f)
@@ -307,7 +374,17 @@ func trailReviewCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			if report.Findings != nil {
 				findings = *report.Findings
 			}
-			attached, err := attachTrailFindings(e, trailID, findings, report.Revision)
+			agents := make([]string, 0, len(report.Results))
+			for _, result := range report.Results {
+				agents = append(agents, result.Agent)
+			}
+			var rules []reviewRuleSource
+			if report.Criteria != nil {
+				rules = report.Criteria.Rules
+			}
+			attached, err := attachTrailFindings(e, trailID, findings, trailReviewMetadata{
+				revision: report.Revision, rules: rules, agents: agents,
+			})
 			if err != nil {
 				return err
 			}

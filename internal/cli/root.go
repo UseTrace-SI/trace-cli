@@ -100,21 +100,23 @@ func Execute(version, commit, date string) int {
 	if err != nil {
 		var agentErr agentExit
 		var gateErr gateExit
-		if !errors.As(err, &agentErr) && !errors.As(err, &gateErr) {
+		var trailGate trailGateExit
+		if !errors.As(err, &agentErr) && !errors.As(err, &gateErr) && !errors.As(err, &trailGate) {
 			fmt.Fprintln(os.Stderr, err)
 		}
 	}
 	return exitCode(err)
 }
 
-// exitCode maps a command error to the process exit status: a review gate hit
-// is 2, a wrapped agent's status is preserved, and anything else is 1.
+// exitCode maps a command error to the process exit status: a review or trail
+// gate hit is 2, a wrapped agent's status is preserved, and anything else is 1.
 func exitCode(err error) int {
 	if err == nil {
 		return 0
 	}
 	var gate gateExit
-	if errors.As(err, &gate) {
+	var trailGate trailGateExit
+	if errors.As(err, &gate) || errors.As(err, &trailGate) {
 		return 2
 	}
 	var agentErr agentExit
