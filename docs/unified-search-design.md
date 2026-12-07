@@ -1,6 +1,6 @@
 # Unified agentic search design
 
-Status: proposal, not implemented.
+Status: Phases 1-3 implemented; Phase 4 (ranking and fusion measurement) remains open.
 
 ## Problem
 
@@ -131,11 +131,24 @@ as `error`.
 ## Phasing
 
 1. **Phase 1**: `--source history` refactor of the current command plus
-  `--compact` and the JSON schema; tests.
+  `--compact` and the JSON schema; tests. **Implemented.**
 2. **Phase 2**: memory and code sources via companion dispatch, unavailable
-   handling, timeouts; tests with stub companion binaries.
-3. **Phase 3**: MCP `search` tool and docs.
+   handling, timeouts; tests with stub companion binaries. **Implemented.**
+3. **Phase 3**: MCP `search` tool and docs. **Implemented.**
 4. **Phase 4**: measure per-source ranking and revisit cross-source fusion.
+   Open.
+
+Implementation notes:
+
+- `trace search --json` now emits the unified schema. The MCP `search_history`
+  tool keeps its existing history-only shape, so it remains the compatibility
+  path.
+- `TRACE_BRAIN_BIN` and `TRACE_GRAPH_BIN` override the companion executables
+  resolved from `PATH`.
+- Under `--all-repos`, memory and code are reported as `unavailable`: a search
+  does not cross repository boundaries for companions.
+- Companion sources are skipped when their database does not exist, so a
+  search does not create an index as a side effect.
 
 ## Non-goals
 

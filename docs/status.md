@@ -75,6 +75,7 @@ Payload contracts were compared with the vendors' public documentation on
 | --- | --- | --- |
 | Capture of agent turns | Verified live with Claude Code and Codex on macOS, within the coverage above; Preview for every other agent | Live acceptance runs, plus unit, golden and end-to-end tests on Linux and macOS CI |
 | Inspection (`log`, `show`, `diff`, `search`, `messages`, `status`, `doctor`) | Covered by offline tests | Unit, golden and end-to-end tests on Linux and macOS CI |
+| Unified search (`trace search --source`, `--compact`, JSON schema; MCP `search`) | Covered by offline tests | Unit tests with stub Brain and Graph binaries; the real companion binaries run in `make test-companions` when the sibling repositories are checked out |
 | `why` and `blame` across Git rewrites and formatting | Covered by offline tests | Amend, rebase with squash, fixup and reordering, cherry-pick, `git merge --squash`, formatter runs, and recovery by bundle import into a fresh clone |
 | `why` and `blame` after a hosting service rewrites a merge | Not yet verified | Such merges, and commits made without Trace's Git hooks, are explained only from recorded edits, identical patches and distinctive content |
 | `rewind`, `rewind --undo`, `fork` | Covered by offline tests | Unit and end-to-end tests |

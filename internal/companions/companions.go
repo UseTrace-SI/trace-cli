@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -119,16 +120,42 @@ func (b *cappedBuffer) Write(p []byte) (int, error) {
 	return b.buf.Write(p)
 }
 
+// companionProgramEnv names the environment override for each companion
+// executable. It lets a local build or a test stub replace an installed copy.
+var companionProgramEnv = map[string]string{
+	"trace-brain": "TRACE_BRAIN_BIN",
+	"trace-graph": "TRACE_GRAPH_BIN",
+}
+
+// Override returns the configured TRACE_*_BIN value for a companion, if any.
+func Override(program string) string {
+	env := companionProgramEnv[program]
+	if env == "" {
+		return ""
+	}
+	return strings.TrimSpace(os.Getenv(env))
+}
+
+// Program resolves a companion executable, honouring the TRACE_BRAIN_BIN and
+// TRACE_GRAPH_BIN overrides before PATH.
+func Program(program string) (string, error) {
+	name := program
+	if override := Override(program); override != "" {
+		name = override
+	}
+	exe, err := exec.LookPath(name)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Abs(exe)
+}
+
 // run never starts a shell, exposes subprocess output in errors, or leaves a
 // child's process group holding output pipes after cancellation.
 func run(ctx context.Context, root, program string, timeout time.Duration, reply any, args ...string) State {
-	exe, err := exec.LookPath(program)
+	exe, err := Program(program)
 	if err != nil {
 		return State{Status: "not_installed"}
-	}
-	exe, err = filepath.Abs(exe)
-	if err != nil {
-		return State{Status: "failed"}
 	}
 	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, timeout)

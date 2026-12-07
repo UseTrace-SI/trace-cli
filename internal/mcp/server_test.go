@@ -80,6 +80,7 @@ func TestReadOnlyTools(t *testing.T) {
 		{"get_context", map[string]any{"path": "main.go"}},
 		{"why_line", map[string]any{"path": "main.go", "line": 1}},
 		{"search_history", map[string]any{"query": "implement"}},
+		{"search", map[string]any{"query": "implement"}},
 		{"get_ai_attribution", map[string]any{}},
 		{"export_pr_markdown", map[string]any{}},
 		{"trail_list", map[string]any{}},

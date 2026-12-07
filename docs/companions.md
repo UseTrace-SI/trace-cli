@@ -59,7 +59,9 @@ trace graph context --path main.go
 
 CLI resolves `--repo` and runs companion plugins in that Git root, including
 when started in a nested directory or another working directory. An explicit
-companion `--db` still selects a custom database.
+companion `--db` still selects a custom database. `TRACE_BRAIN_BIN` and
+`TRACE_GRAPH_BIN` select a companion executable directly, for a local build or
+a test stub, instead of the first `trace-brain` / `trace-graph` on `PATH`.
 
 ## Automatic refresh
 
@@ -124,6 +126,11 @@ trace-brain --db DB context --trace-db TRACE_DB --query WORDS --limit 20
 trace-graph --db DB --repo ROOT refresh
 trace-graph --db DB --repo ROOT context --path FILE --query WORDS --limit 20
 ```
+
+Unified search uses the same executables for its optional sources:
+`trace-brain --db DB recall WORDS` and `trace-graph --db DB --repo ROOT query
+WORDS`. A missing program or index is reported per source (`unavailable`) and
+never fails history search.
 
 Responses include `protocol: 1` and `status`. Results cap memories/symbols at 50
 and relations at 50; content/signatures are truncated. CLI caps stdout at 1 MiB

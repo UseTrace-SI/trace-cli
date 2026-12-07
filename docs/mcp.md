@@ -37,7 +37,8 @@ A repository recorded only through user-level hooks (`trace setup` or
 | `get_turn` | One turn and the files it changed |
 | `get_messages` | The conversation messages of a session |
 | `get_timeline` | The fine-grained edit timeline with turn and agent attribution |
-| `search_history` | Matches in turn text, messages and edited paths. It accepts the same `query`, `scope` and `edited_path` inputs as `trace search` |
+| `search_history` | Matches in turn text, messages and edited paths. It accepts the same `query`, `scope` and `edited_path` inputs as `trace search`, and is the history-only alias for `search(source="history")` |
+| `search` | Unified search over recorded history, saved memories and the code map. `source` selects `all` (default), `history`, `memory`, `code` or a comma-separated set, and `limit` caps each source. Every source reports `ok`, `unavailable` (with a reason) or `error`, and results keep the source's native kind and IDs |
 | `why_line` | The edit responsible for a line, as `trace why` |
 | `get_ai_attribution` | A per-agent summary of attribution: operations, files touched, turns and tokens |
 | `list_comments` | Anchored review comments |
@@ -51,7 +52,7 @@ A repository recorded only through user-level hooks (`trace setup` or
 | `graph_impact` | Transitive callers or callees of a symbol from Trace Graph |
 | `graph_report` | A structured architecture summary from Trace Graph |
 
-`get_context` and the `brain_` and `graph_` tools use the optional
+`get_context`, `search` and the `brain_` and `graph_` tools use the optional
 [Brain and Graph companions](companions.md). Without them, the history tools
 still work and the companion status says what is missing.
 

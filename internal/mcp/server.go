@@ -413,5 +413,6 @@ func New(e *engine.Engine) *mcp.Server {
 	})
 	registerTrailTools(s, e)
 	registerCompanionGatewayTools(s, e)
+	registerSearchTool(s, e)
 	return s
 }

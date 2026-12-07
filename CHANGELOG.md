@@ -36,7 +36,9 @@ what has been verified and how.
   `trace disable` and `trace agents` manage them per repository or per user.
 - **Agent Client Protocol (Preview).** `trace acp -- <agent>` records ACP
   agents launched by Zed, JetBrains IDEs and other ACP editors.
-- **Inspection.** `trace log`, `show`, `diff`, `search`, `messages`,
+- **Inspection.** `trace log`, `show`, `diff`, `search` (unified search across
+  history, memories and the code map with `--source`, `--compact` and a stable
+  JSON schema), `messages`,
   `sessions`, `turns`, `activity`, `dispatch`, `stats`, `tokens`, `timeline`,
   `dag`, `experts`, `trail` and `comments`, each with `--json` where it prints
   a report.
@@ -71,12 +73,12 @@ what has been verified and how.
   (`trace export`, `trace handoff`, `trace import --bundle`); read-only import
   of git-ai authorship notes (`trace import --from git-ai`); opt-in
   `Trace-Turn:` commit trailers (`trace config set commit-trailer on`).
-- **MCP server.** `trace mcp` serves 17 read-only tools over standard input
+- **MCP server.** `trace mcp` serves 18 read-only tools over standard input
   and output and is registered in `.mcp.json` by `trace init`.
 - **Companions.** Integration with the optional Trace Brain (memory) and Trace
   Graph (code map) programs: automatic refresh after completed turns,
-  `trace context`, `trace companions`, and dispatch of `trace brain` and
-  `trace graph`.
+  `trace context`, `trace companions`, unified `trace search` across their
+  results, and dispatch of `trace brain` and `trace graph`.
 - **Terminal UI and local dashboard.** `trace tui` (also opened by bare
   `trace` in an interactive terminal) and the read-only `trace dashboard` on
   127.0.0.1.

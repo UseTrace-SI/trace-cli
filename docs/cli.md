@@ -63,7 +63,7 @@ adapter; `trace uninstall` removes all integrations of the repository.
 | `trace diff STEP STEP [--content]` | Compare two keyframes |
 | `trace why FILE:LINE [--rev COMMIT] [--all] [--messages] [--with-imported]` | Find the change responsible for a line and optionally show its conversation or imported evidence |
 | `trace blame FILE [--with-imported]` | Show the origin, commit, confidence and rewrites of every line |
-| `trace search [TERMS...] [--scope all\|turns\|messages] [--edited-path GLOB] [--limit N]` | Search completed turns by text and edited path |
+| `trace search [TERMS...] [--source all\|history,memory,code] [--compact] [--scope all\|turns\|messages] [--edited-path GLOB] [--limit N]` | Search history, memories and the code map |
 | `trace messages [--step N] [--session ID] [--limit N] [--offset N]` | Read recorded conversation, optionally filtered and paged |
 | `trace sessions [--limit N] --json` | List recent agent sessions and token totals, for editors and scripts |
 | `trace turns --session ID [--limit N] --json` | List recent turns in a session with their keyframe steps |
@@ -139,7 +139,9 @@ worktrees).
 
 ## Search and line lookup
 
-`trace search` checks recorded prompts, reasoning, and messages by default. Each word must match; use `|` within a word for alternatives, as in `trace search deadlock\|panic sqlite`. `--scope turns` searches prompts and reasoning; `--scope messages` searches conversation messages. `--edited-path 'src/**'` filters turns by paths recorded in their edits and can be used without search words. Search is case-insensitive. The MCP `search_history` tool accepts the same `query`, `scope`, and `edited_path` inputs.
+`trace search` checks recorded prompts, reasoning, and messages by default. Each word must match; use `|` within a word for alternatives, as in `trace search deadlock\|panic sqlite`. `--scope turns` searches prompts and reasoning; `--scope messages` searches conversation messages. `--edited-path 'src/**'` filters turns by paths recorded in their edits and can be used without search words. Search is case-insensitive.
+
+`--source` selects where to search: `all` (the default), `history`, `memory`, `code`, or a comma-separated set such as `history,memory`. History runs in process. Memory and code run the optional Brain and Graph companions (`trace-brain --db DB recall WORDS` and `trace-graph --db DB --repo ROOT query WORDS`) when they are installed and their index exists; each source has a 5-second deadline. A missing companion or index is reported as `unavailable`, not an error, and one failed source does not fail the others. `--compact` prints one line per result. `--json` prints the stable schema `{"query": ..., "sources": {"history": {"status": "ok|unavailable|error", "reason": ..., "results": [...]}}}`: only the requested sources appear, `results` is always an array, and field names are append-only. `--scope`, `--edited-path`, `--fuzzy`, `--all-repos` and `--rank` apply to history only; `--all-repos` searches history and does not query companions across repositories. `--limit` caps each source (default 20). The MCP `search_history` tool accepts the same `query`, `scope`, and `edited_path` inputs as history search, and the MCP `search` tool exposes the unified schema.
 
 After `trace why path/to/file.go:12` or `trace search`, run `trace messages --step N` with the reported step to read that turn's recorded conversation.
 `trace why path/to/file.go:12 --messages` shows the first 20 messages from the responsible turn directly; use `trace messages --step N` to read the rest.
@@ -389,6 +391,7 @@ Trace. See [plugins](plugins.md).
 | `TRACE_AUTO_GC=0` | Turn off the daemon's automatic `gc` |
 | `TRACE_AUTO_CLEANUP_WORKTREES=1` | Let the daemon remove eligible Trace-created worktrees automatically |
 | `TRACE_COMPANIONS=0` | Turn off the Brain and Graph integration |
+| `TRACE_BRAIN_BIN`, `TRACE_GRAPH_BIN` | Companion executable to use instead of `trace-brain` / `trace-graph` from `PATH` |
 | `TRACE_NO_UPDATE_CHECK=1` | Turn off `trace update-check` |
 | `TRACE_SYNC_PASSPHRASE` | Passphrase for end-to-end encrypted sync; see [sync](sync.md) |
 | `TRACE_SYNC_URL`, `TRACE_GITHUB_CLIENT_ID` | Default endpoint and client ID for custom `trace login` setups; see [sync](sync.md) |

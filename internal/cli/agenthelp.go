@@ -28,7 +28,7 @@ Commands:
   trace diff <a> <b>        compare two keyframes
   trace why <file>:<line>    which step/agent touched a line, across Git rewrites
   trace blame <file>        origin, commit and confidence of every line
-  trace search <query>      search turns and messages; --edited-path filters edits
+  trace search <query>      search history, memories and code; --source selects
   trace activity            local turn and session overview
   trace messages            conversation per turn
   trace rewind <step>       restore tree to a step (undoable)
@@ -40,7 +40,7 @@ Commands:
   trace tui                 interactive timeline
 
 MCP tools (trace mcp, stdio, read-only):
-  list_checkpoints, get_turn, get_context, why_line, search_history, get_messages
+  list_checkpoints, get_turn, get_context, why_line, search, search_history, get_messages
 `
 		if outFile != "" {
 			if err := os.WriteFile(outFile, []byte(text), 0644); err != nil {

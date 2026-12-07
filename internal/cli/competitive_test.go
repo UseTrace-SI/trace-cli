@@ -349,12 +349,23 @@ func TestSearchMessagesAndEditedPaths(t *testing.T) {
 			if err := cmd.Execute(); err != nil {
 				t.Fatal(err)
 			}
-			var got []map[string]any
+			var got struct {
+				Query   string `json:"query"`
+				Sources struct {
+					History struct {
+						Status  string           `json:"status"`
+						Results []map[string]any `json:"results"`
+					} `json:"history"`
+				} `json:"sources"`
+			}
 			if err := json.Unmarshal(out.Bytes(), &got); err != nil {
 				t.Fatal(err)
 			}
-			if len(got) != tc.want {
-				t.Fatalf("got %d results, want %d: %s", len(got), tc.want, out.String())
+			if got.Sources.History.Status != "ok" {
+				t.Fatalf("history status = %q in %s", got.Sources.History.Status, out.String())
+			}
+			if len(got.Sources.History.Results) != tc.want {
+				t.Fatalf("got %d results, want %d: %s", len(got.Sources.History.Results), tc.want, out.String())
 			}
 		})
 	}

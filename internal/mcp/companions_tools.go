@@ -24,13 +24,16 @@ import (
 const maxCompanionToolBytes = 512 << 10
 
 func companionBinary(name string) (string, error) {
+	if companions.Override(name) != "" {
+		return companions.Program(name)
+	}
 	if self, err := os.Executable(); err == nil {
 		candidate := filepath.Join(filepath.Dir(self), platform.ProgramFile(name))
 		if info, stErr := os.Stat(candidate); stErr == nil && !info.IsDir() && platform.IsProgram(info) {
 			return candidate, nil
 		}
 	}
-	return exec.LookPath(name)
+	return companions.Program(name)
 }
 
 func validateCompanionArg(label, s string, maxLen int, required bool) (string, error) {

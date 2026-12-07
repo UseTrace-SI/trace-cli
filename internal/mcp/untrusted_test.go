@@ -112,7 +112,7 @@ func TestUntrustedNoticeOnHistoryTools(t *testing.T) {
 		}
 	}
 	sort.Strings(marked)
-	for _, name := range []string{"get_context", "get_messages", "get_turn", "list_checkpoints", "list_comments", "search_history", "why_line"} {
+	for _, name := range []string{"get_context", "get_messages", "get_turn", "list_checkpoints", "list_comments", "search_history", "search", "why_line"} {
 		if i := sort.SearchStrings(marked, name); i == len(marked) || marked[i] != name {
 			t.Errorf("%s was not recognized as returning recorded text (marked: %v)", name, marked)
 		}
@@ -120,6 +120,7 @@ func TestUntrustedNoticeOnHistoryTools(t *testing.T) {
 	for name, args := range map[string]map[string]any{
 		"get_messages":     {},
 		"search_history":   {"query": "anything"},
+		"search":           {"query": "anything"},
 		"get_context":      {"query": "anything"},
 		"list_comments":    {},
 		"list_checkpoints": {},
