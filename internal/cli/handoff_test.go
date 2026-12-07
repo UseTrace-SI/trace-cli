@@ -52,6 +52,11 @@ func assertMode(t *testing.T, path string, want os.FileMode) {
 // context file into the repository root, where git add -A would commit them.
 func TestHandoffKeepsFilesOutOfWorktree(t *testing.T) {
 	root := competitiveRepo(t)
+	// Commands resolve the repository root, so on macOS /var becomes /private/var.
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := addExclude(root); err != nil {
 		t.Fatal(err)
 	}

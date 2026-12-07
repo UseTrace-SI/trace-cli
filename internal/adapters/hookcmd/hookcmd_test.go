@@ -186,8 +186,13 @@ func TestStablePathIgnoresOtherExecutablesAndRelativePath(t *testing.T) {
 func TestStablePathFallsBackToVersionedExecutable(t *testing.T) {
 	keg := filepath.Join(t.TempDir(), "Cellar", "trace", "1.0.0", "bin", "trace")
 	writeExecutable(t, keg)
-	if got := stable(keg, "trace", noLookPath); got != keg {
-		t.Fatalf("stable = %q, want the only existing path %q", got, keg)
+	// stable resolves symlinks, so on macOS the /var temp dir becomes /private/var.
+	want, err := filepath.EvalSymlinks(keg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := stable(keg, "trace", noLookPath); got != want {
+		t.Fatalf("stable = %q, want the only existing path %q", got, want)
 	}
 }
 
