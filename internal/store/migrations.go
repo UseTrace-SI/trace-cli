@@ -524,5 +524,22 @@ INSERT OR IGNORE INTO schema_version(version) VALUES(17);`); err != nil {
 			return err
 		}
 	}
+	// The operation log is appended after every mutating local command and is
+	// never synced or exported. Entries older than the retention limit are
+	// removed by oplog.Trim; rows are otherwise never updated or deleted.
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS oplog (
+  id TEXT PRIMARY KEY,
+  at INTEGER NOT NULL,
+  command TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  reversible INTEGER NOT NULL DEFAULT 0,
+  recipe TEXT NOT NULL DEFAULT '',
+  target_id TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS oplog_target ON oplog(target_id);
+INSERT OR IGNORE INTO schema_version(version) VALUES(24);`); err != nil {
+		return fmt.Errorf("creating operation log: %w", err)
+	}
 	return nil
 }

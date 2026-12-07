@@ -84,6 +84,12 @@ what has been verified and how.
   of git-ai authorship notes (`trace import --from git-ai`); backfill of Aider
   and Continue chat histories (`trace import --from aider|continue`); opt-in
   `Trace-Turn:` commit trailers (`trace config set commit-trailer on`).
+- **Operation log.** An append-only local `oplog` records mutating commands
+  (init, config, import, trail lifecycle and eval, sync state, rewind) with a
+  retention limit. `trace op log`, `trace op show`, `trace op restore` and
+  `trace undo` inspect and restore them; reversible commands have tested
+  inverses, irreversible ones are documented, the log is never synced and it
+  never touches Git history.
 - **MCP server.** `trace mcp` serves 18 read-only tools over standard input
   and output and is registered in `.mcp.json` by `trace init`.
 - **Companions.** Integration with the optional Trace Brain (memory) and Trace

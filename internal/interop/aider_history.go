@@ -101,7 +101,9 @@ func AiderConversations(ref string, data []byte) ([]ImportedConversation, int, e
 			continue
 		}
 		for j := range s.turns {
-			s.turns[j].At = s.startedAt + int64(j)
+			if s.startedAt > 0 {
+				s.turns[j].At = s.startedAt + int64(j)
+			}
 		}
 		conversations = append(conversations, ImportedConversation{
 			Source:    "aider",

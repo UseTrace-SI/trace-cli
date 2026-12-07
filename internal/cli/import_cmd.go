@@ -10,6 +10,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/companions"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/interop"
+	"github.com/UseTrace-SI/trace-cli/internal/oplog"
 	"github.com/spf13/cobra"
 )
 
@@ -44,6 +45,18 @@ func importCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			}
 			report := companions.Refresh(c.Context(), root)
 			_ = companions.SaveStatus(root, report)
+			e, err := engine.Open(root)
+			if err != nil {
+				return err
+			}
+			if _, err := oplog.Record(c.Context(), e.DB.DB, oplog.Input{Command: "import bundle", Kind: "import",
+				Summary: "imported bundle " + filepath.Base(bundle)}); err != nil {
+				e.Close()
+				return err
+			}
+			if err := e.Close(); err != nil {
+				return err
+			}
 			if *jsonOutput {
 				return json.NewEncoder(c.OutOrStdout()).Encode(bundleReport)
 			}
@@ -55,6 +68,18 @@ func importCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}
 		reportData, err := importDatabase(c.Context(), root, source)
 		if err != nil {
+			return err
+		}
+		e, err := engine.Open(root)
+		if err != nil {
+			return err
+		}
+		if _, err := oplog.Record(c.Context(), e.DB.DB, oplog.Input{Command: "import " + source, Kind: "import",
+			Summary: fmt.Sprintf("imported %d rows from %s", reportData.Imported, source)}); err != nil {
+			e.Close()
+			return err
+		}
+		if err := e.Close(); err != nil {
 			return err
 		}
 
@@ -80,6 +105,10 @@ func importGitAI(c *cobra.Command, root string, jsonOutput bool) error {
 	defer e.Close()
 	report, err := interop.ImportGitAI(c.Context(), e.DB.DB, root)
 	if err != nil {
+		return err
+	}
+	if _, err := oplog.Record(c.Context(), e.DB.DB, oplog.Input{Command: "import git-ai", Kind: "import",
+		Summary: fmt.Sprintf("refreshed %d git-ai attribution hints", report.Imported)}); err != nil {
 		return err
 	}
 	if jsonOutput {
@@ -165,6 +194,14 @@ func importAgentHistory(c *cobra.Command, root, source, input string, jsonOutput
 	imported, err := interop.ImportConversations(c.Context(), e.DB.DB, root, conversations)
 	if err != nil {
 		return err
+	}
+	if len(imported.Inserted) > 0 {
+		if _, err := oplog.Record(c.Context(), e.DB.DB, oplog.Input{Command: "import " + source, Kind: "import",
+			Summary:    fmt.Sprintf("imported %d sessions and %d turns from %s", imported.Sessions, imported.Turns, source),
+			Reversible: true,
+			Recipe:     oplog.Recipe{Type: oplog.RecipeDeleteRows, Tables: imported.Inserted}}); err != nil {
+			return err
+		}
 	}
 	imported.Files = summary.Files
 	imported.Skipped += summary.Skipped

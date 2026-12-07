@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
+	"github.com/UseTrace-SI/trace-cli/internal/oplog"
 	"github.com/spf13/cobra"
 )
 
@@ -24,6 +25,11 @@ func gcCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		result, err := e.GC(days, dryRun)
 		if err != nil {
 			return err
+		}
+		if !dryRun {
+			if err := oplog.Trim(c.Context(), e.DB.DB, oplog.DefaultRetention); err != nil {
+				return err
+			}
 		}
 		if *jsonOutput {
 			return json.NewEncoder(c.OutOrStdout()).Encode(result)

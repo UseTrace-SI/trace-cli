@@ -25,6 +25,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/companions"
 	"github.com/UseTrace-SI/trace-cli/internal/daemon"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
+	"github.com/UseTrace-SI/trace-cli/internal/oplog"
 	"github.com/UseTrace-SI/trace-cli/internal/repo"
 	"github.com/UseTrace-SI/trace-cli/internal/syncclient"
 	"github.com/UseTrace-SI/trace-cli/internal/userstate"
@@ -597,6 +598,10 @@ func syncCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				return err
 			}
 			if !watch {
+				if _, err := oplog.Record(ctx, e.DB.DB, oplog.Input{Command: "sync", Kind: "sync",
+					Summary: fmt.Sprintf("synced %d blobs and %d rows", blobs, rows)}); err != nil {
+					return err
+				}
 				return nil
 			}
 			timer := time.NewTimer(15 * time.Second)
@@ -620,9 +625,23 @@ func syncCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			previous := cfg.AutoSync
 			cfg.AutoSync = name == "enable-auto"
 			if err := writeSyncConfig(loginPath(root), cfg); err != nil {
 				return fmt.Errorf("saving sync configuration: %w", err)
+			}
+			if previous != cfg.AutoSync {
+				e, err := engine.Open(root)
+				if err != nil {
+					return err
+				}
+				defer e.Close()
+				before := previous
+				if _, err := oplog.Record(c.Context(), e.DB.DB, oplog.Input{Command: "sync " + name, Kind: "sync-auto",
+					Summary: "automatic sync " + onOff(previous) + " -> " + onOff(cfg.AutoSync), Reversible: true,
+					Recipe: oplog.Recipe{Type: oplog.RecipeSyncAuto, AutoSync: &before}}); err != nil {
+					return err
+				}
 			}
 			_, err = fmt.Fprintf(c.OutOrStdout(), "Automatic sync for this project: %t. Run trace sync to upload immediately.\n", cfg.AutoSync)
 			return err

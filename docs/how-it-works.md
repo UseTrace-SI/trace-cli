@@ -59,4 +59,8 @@ Rewind scans the current tree, saves a safety keyframe, then restores the reques
 
 `trace mcp` exposes read-only history tools over standard input/output. It is registered in `.mcp.json` by `trace init` without replacing unrelated server entries; see [MCP server](mcp.md).
 
+## Operation log
+
+Mutating local commands append to an `oplog` table in `.trace/trace.db`: a ULID, time, command, summary, a reversible flag and the tested inverse. The table is not part of the portable history contract, so it is never uploaded by sync or written into bundles. Rows are append-only; an undo is a new row naming the row it undid. Retention keeps the newest 500 rows. `trace undo` and `trace op restore` reapply the inverse, but only after checking that the affected rows still match what the operation left behind. Rewind entries invert through their safety keyframe; file-backed settings (the commit trailer and automatic sync) invert through the same setters that changed them. Commands with no safe inverse (initialization, bundle and database imports, git-ai hint refreshes and remote uploads) are logged as not reversible and are skipped by `trace undo`.
+
 The optional `treesitter` build tag uses Tree-sitter grammars for Go, TypeScript/TSX, Python, and Rust. It records function additions, removals, renames, and changes as structural operations with symbol names. The default binary remains pure Go.

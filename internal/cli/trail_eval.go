@@ -12,6 +12,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
 	"github.com/UseTrace-SI/trace-cli/internal/id"
+	"github.com/UseTrace-SI/trace-cli/internal/oplog"
 	"github.com/spf13/cobra"
 )
 
@@ -139,10 +140,30 @@ func trailEvalCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			now := time.Now().UnixMilli()
 			record := trailEval{ID: evalID, TrailID: trailID, Name: evalName, Status: status, ExitCode: exitCode,
 				DurationMS: duration, Command: command, Head: head, Step: trail.HeadStep, Required: !optional, CreatedAt: now}
-			if _, err := e.DB.Exec(`INSERT INTO trail_evals(`+trailEvalColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+			tx, err := e.DB.Begin()
+			if err != nil {
+				return err
+			}
+			defer tx.Rollback()
+			before, err := oplog.SnapshotRow(c.Context(), tx, "trail_evals", map[string]any{"id": evalID})
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`INSERT INTO trail_evals(`+trailEvalColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
 				record.ID, record.TrailID, record.Name, record.Status, record.ExitCode, record.DurationMS,
 				record.Command, record.Head, record.Step, record.Required, record.CreatedAt); err != nil {
 				return fmt.Errorf("recording eval: %w", err)
+			}
+			after, err := oplog.SnapshotRow(c.Context(), tx, "trail_evals", map[string]any{"id": evalID})
+			if err != nil {
+				return err
+			}
+			if err := recordChanges(c.Context(), tx, "trail eval", "eval "+evalName+" "+status,
+				[]oplog.RowChange{oplog.Change("trail_evals", []string{"id"}, before, after)}); err != nil {
+				return err
+			}
+			if err := tx.Commit(); err != nil {
+				return err
 			}
 			if *jsonOutput {
 				if err := json.NewEncoder(c.OutOrStdout()).Encode(record); err != nil {

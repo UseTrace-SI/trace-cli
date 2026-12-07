@@ -63,19 +63,20 @@ func ContinueConversations(ref string, data []byte) ([]ImportedConversation, int
 		}
 		var convs []ImportedConversation
 		skipped := 0
+		var lastErr error
 		for i, item := range raw {
 			conv, n, err := parseContinueSession(ref, item, i)
 			skipped += n
 			if err != nil {
-				// A sessions.json index has no history at all; report it once.
-				if len(raw) > 0 {
-					return nil, skipped, fmt.Errorf("no Continue chat history in %s: %w", ref, err)
-				}
+				lastErr = err
 				continue
 			}
 			convs = append(convs, conv)
 		}
 		if len(convs) == 0 {
+			if lastErr != nil {
+				return nil, skipped, fmt.Errorf("no Continue chat history in %s: %w", ref, lastErr)
+			}
 			return nil, skipped, errors.New("no Continue chat history found")
 		}
 		return convs, skipped, nil
@@ -158,7 +159,9 @@ func parseContinueSession(ref string, data []byte, index int) (ImportedConversat
 		return ImportedConversation{}, skipped, errors.New("continue session has no chat messages")
 	}
 	for i := range conv.Turns {
-		conv.Turns[i].At = conv.StartedAt + int64(i)
+		if conv.StartedAt > 0 {
+			conv.Turns[i].At = conv.StartedAt + int64(i)
+		}
 		conv.Turns[i].FilesRead = dedupeStrings(conv.Turns[i].FilesRead)
 	}
 	return conv, skipped, nil
@@ -229,7 +232,16 @@ func continueTimestamp(raw json.RawMessage) int64 {
 	}
 	var text string
 	if json.Unmarshal(raw, &text) == nil {
-		return ImportTimestamp(text)
+		if ts := ImportTimestamp(text); ts != 0 {
+			return ts
+		}
+		if n, err := strconv.ParseInt(text, 10, 64); err == nil && n > 0 {
+			if n < 1e12 {
+				return n * 1000
+			}
+			return n
+		}
+		return 0
 	}
 	var number float64
 	if json.Unmarshal(raw, &number) == nil && number > 0 {

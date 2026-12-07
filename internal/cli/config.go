@@ -12,6 +12,7 @@ import (
 
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
+	"github.com/UseTrace-SI/trace-cli/internal/oplog"
 	"github.com/spf13/cobra"
 )
 
@@ -54,6 +55,7 @@ func configCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if args[0] != "commit-trailer" {
 			return fmt.Errorf("unknown setting %q (known: commit-trailer)", args[0])
 		}
+		previous := gitx.TrailerEnabled(root)
 		var on bool
 		switch strings.ToLower(args[1]) {
 		case "on", "true", "1":
@@ -76,6 +78,19 @@ func configCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			}
 		} else if err != nil {
 			return err
+		}
+		if previous != on {
+			e, err := engine.Open(root)
+			if err != nil {
+				return err
+			}
+			defer e.Close()
+			if _, err := oplog.Record(c.Context(), e.DB.DB, oplog.Input{Command: "config set commit-trailer", Kind: "config",
+				Summary:    "commit-trailer " + onOff(previous) + " -> " + onOff(on),
+				Reversible: true,
+				Recipe:     oplog.Recipe{Type: oplog.RecipeConfig, Key: "commit-trailer", Before: onOff(previous)}}); err != nil {
+				return err
+			}
 		}
 		return report(c, args[0], on)
 	}})

@@ -90,6 +90,8 @@ func Execute(version, commit, date string) int {
 	root.AddCommand(tokensCommand(&repoPath, &jsonOutput))
 	root.AddCommand(expertsCommand(&repoPath, &jsonOutput))
 	root.AddCommand(importCommand(&repoPath, &jsonOutput))
+	root.AddCommand(opCommand(&repoPath, &jsonOutput))
+	root.AddCommand(undoCommand(&repoPath, &jsonOutput))
 	root.AddCommand(reviewCommand(&repoPath, &jsonOutput))
 	root.AddCommand(pluginManagerCommand(&repoPath, &jsonOutput))
 	addPathPlugin(root, os.Args[1:])

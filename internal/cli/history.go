@@ -19,6 +19,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/daemon"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
+	"github.com/UseTrace-SI/trace-cli/internal/oplog"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 	"github.com/UseTrace-SI/trace-cli/internal/restore"
 	"github.com/UseTrace-SI/trace-cli/internal/textutil"
@@ -320,6 +321,16 @@ func rewindCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		result["step"], result["safety_step"], result["changed"] = seq, safety, changed
 		if err != nil {
 			return rewindFailure(c, *jsonOutput, result, safety, err)
+		}
+		if !dryRun && safety > 0 {
+			command, summary := "rewind", fmt.Sprintf("rewound to step %d (safety step %d)", seq, safety)
+			if undo {
+				command, summary = "rewind --undo", fmt.Sprintf("undid rewind at step %d (safety step %d)", seq, safety)
+			}
+			if _, err := oplog.Record(c.Context(), e.DB.DB, oplog.Input{Command: command, Kind: "rewind",
+				Summary: summary, Reversible: true, Recipe: oplog.Recipe{Type: oplog.RecipeRewind, SafetyStep: safety}}); err != nil {
+				return err
+			}
 		}
 		if *jsonOutput {
 			if approval != nil {

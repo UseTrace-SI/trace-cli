@@ -8,6 +8,7 @@ import (
 
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/id"
+	"github.com/UseTrace-SI/trace-cli/internal/oplog"
 	"github.com/spf13/cobra"
 )
 
@@ -99,9 +100,29 @@ func trailCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return err
 		}
 		now := time.Now().UnixMilli()
-		if _, err := e.DB.Exec("INSERT INTO trails(id,title,kind,base_step,head_step,created_at,goal,status,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
+		tx, err := e.DB.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		before, err := oplog.SnapshotRow(c.Context(), tx, "trails", map[string]any{"id": trailID})
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec("INSERT INTO trails(id,title,kind,base_step,head_step,created_at,goal,status,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
 			trailID, title, kind, base, head, now, goal, "open", now); err != nil {
 			return fmt.Errorf("creating trail: %w", err)
+		}
+		after, err := oplog.SnapshotRow(c.Context(), tx, "trails", map[string]any{"id": trailID})
+		if err != nil {
+			return err
+		}
+		if err := recordChanges(c.Context(), tx, "trail create", "created trail "+trailID,
+			[]oplog.RowChange{oplog.Change("trails", []string{"id"}, before, after)}); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
 		}
 		t := trailRecord{ID: trailID, Title: title, Kind: kind, Goal: goal, Status: "open", BaseStep: base, HeadStep: head, CreatedAt: now, UpdatedAt: now}
 		if *jsonOutput {
@@ -221,7 +242,16 @@ func trailCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			values = append(values, status)
 		}
 		values = append(values, args[0])
-		res, err := e.DB.Exec("UPDATE trails SET "+sets+" WHERE id=?", values...)
+		tx, err := e.DB.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		before, err := oplog.SnapshotRow(c.Context(), tx, "trails", map[string]any{"id": args[0]})
+		if err != nil {
+			return err
+		}
+		res, err := tx.Exec("UPDATE trails SET "+sets+" WHERE id=?", values...)
 		if err != nil {
 			return fmt.Errorf("updating trail: %w", err)
 		}
@@ -229,6 +259,17 @@ func trailCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return err
 		} else if n == 0 {
 			return fmt.Errorf("trail not found: %s", args[0])
+		}
+		after, err := oplog.SnapshotRow(c.Context(), tx, "trails", map[string]any{"id": args[0]})
+		if err != nil {
+			return err
+		}
+		if err := recordChanges(c.Context(), tx, "trail update", "updated trail "+args[0],
+			[]oplog.RowChange{oplog.Change("trails", []string{"id"}, before, after)}); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
 		}
 		if *jsonOutput {
 			return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"id": args[0], "updated": true})
@@ -257,7 +298,16 @@ func trailCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return err
 		}
 		defer e.Close()
-		res, err := e.DB.Exec("UPDATE trails SET status=?, updated_at=? WHERE id=?", status, time.Now().UnixMilli(), args[0])
+		tx, err := e.DB.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		before, err := oplog.SnapshotRow(c.Context(), tx, "trails", map[string]any{"id": args[0]})
+		if err != nil {
+			return err
+		}
+		res, err := tx.Exec("UPDATE trails SET status=?, updated_at=? WHERE id=?", status, time.Now().UnixMilli(), args[0])
 		if err != nil {
 			return fmt.Errorf("closing trail: %w", err)
 		}
@@ -265,6 +315,17 @@ func trailCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return err
 		} else if n == 0 {
 			return fmt.Errorf("trail not found: %s", args[0])
+		}
+		after, err := oplog.SnapshotRow(c.Context(), tx, "trails", map[string]any{"id": args[0]})
+		if err != nil {
+			return err
+		}
+		if err := recordChanges(c.Context(), tx, "trail close", "closed trail "+args[0]+" as "+status,
+			[]oplog.RowChange{oplog.Change("trails", []string{"id"}, before, after)}); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
 		}
 		if *jsonOutput {
 			return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"id": args[0], "status": status})
@@ -288,7 +349,16 @@ func trailCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if err := e.DB.QueryRow("SELECT COALESCE(MAX(seq),0) FROM keyframes").Scan(&head); err != nil {
 			return err
 		}
-		res, err := e.DB.Exec("UPDATE trails SET head_step=MAX(head_step,?), updated_at=? WHERE id=?", head, time.Now().UnixMilli(), args[0])
+		tx, err := e.DB.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		before, err := oplog.SnapshotRow(c.Context(), tx, "trails", map[string]any{"id": args[0]})
+		if err != nil {
+			return err
+		}
+		res, err := tx.Exec("UPDATE trails SET head_step=MAX(head_step,?), updated_at=? WHERE id=?", head, time.Now().UnixMilli(), args[0])
 		if err != nil {
 			return fmt.Errorf("extending trail: %w", err)
 		}
@@ -296,6 +366,17 @@ func trailCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return err
 		} else if n == 0 {
 			return fmt.Errorf("trail not found: %s", args[0])
+		}
+		after, err := oplog.SnapshotRow(c.Context(), tx, "trails", map[string]any{"id": args[0]})
+		if err != nil {
+			return err
+		}
+		if err := recordChanges(c.Context(), tx, "trail extend", "extended trail "+args[0],
+			[]oplog.RowChange{oplog.Change("trails", []string{"id"}, before, after)}); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
 		}
 		if *jsonOutput {
 			return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"id": args[0], "head_step": head})

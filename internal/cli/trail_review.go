@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
+	"github.com/UseTrace-SI/trace-cli/internal/oplog"
 	"github.com/UseTrace-SI/trace-cli/internal/review"
 	"github.com/spf13/cobra"
 )
@@ -532,11 +533,43 @@ func trailFindingCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 					return err
 				}
 				if f.Status != action.status {
-					if _, err := e.DB.Exec("UPDATE trail_findings SET status=? WHERE trail_id=? AND finding_id=?", action.status, args[0], args[1]); err != nil {
+					tx, err := e.DB.Begin()
+					if err != nil {
+						return err
+					}
+					defer tx.Rollback()
+					findingKey := map[string]any{"trail_id": args[0], "finding_id": args[1]}
+					beforeFinding, err := oplog.SnapshotRow(c.Context(), tx, "trail_findings", findingKey)
+					if err != nil {
+						return err
+					}
+					beforeTrail, err := oplog.SnapshotRow(c.Context(), tx, "trails", map[string]any{"id": args[0]})
+					if err != nil {
+						return err
+					}
+					if _, err := tx.Exec("UPDATE trail_findings SET status=? WHERE trail_id=? AND finding_id=?", action.status, args[0], args[1]); err != nil {
 						return fmt.Errorf("updating finding: %w", err)
 					}
-					if _, err := e.DB.Exec("UPDATE trails SET updated_at=? WHERE id=?", time.Now().UnixMilli(), args[0]); err != nil {
+					if _, err := tx.Exec("UPDATE trails SET updated_at=? WHERE id=?", time.Now().UnixMilli(), args[0]); err != nil {
 						return fmt.Errorf("updating trail: %w", err)
+					}
+					afterFinding, err := oplog.SnapshotRow(c.Context(), tx, "trail_findings", findingKey)
+					if err != nil {
+						return err
+					}
+					afterTrail, err := oplog.SnapshotRow(c.Context(), tx, "trails", map[string]any{"id": args[0]})
+					if err != nil {
+						return err
+					}
+					if err := recordChanges(c.Context(), tx, "trail finding "+action.use, "finding "+args[1]+" in "+args[0]+": "+f.Status+" -> "+action.status,
+						[]oplog.RowChange{
+							oplog.Change("trail_findings", []string{"trail_id", "finding_id"}, beforeFinding, afterFinding),
+							oplog.Change("trails", []string{"id"}, beforeTrail, afterTrail),
+						}); err != nil {
+						return err
+					}
+					if err := tx.Commit(); err != nil {
+						return err
 					}
 				}
 				change := trailFindingLifecycle{TrailID: args[0], FindingID: args[1], PreviousStatus: f.Status,

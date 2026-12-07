@@ -14,6 +14,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/daemon"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
+	"github.com/UseTrace-SI/trace-cli/internal/oplog"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 	"github.com/UseTrace-SI/trace-cli/internal/repo"
 	"github.com/spf13/cobra"
@@ -159,6 +160,10 @@ func initCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		// Written last: --if-needed relies on it to recognise a complete setup.
 		if err := os.WriteFile(filepath.Join(repo.TraceDir(root), "init-complete"), []byte(agent+"\n"), 0600); err != nil {
 			return fmt.Errorf("marking initialization complete: %w", err)
+		}
+		if _, err := oplog.Record(c.Context(), e.DB.DB, oplog.Input{Command: "init", Kind: "init",
+			Summary: "initialized Trace for " + agent}); err != nil {
+			return err
 		}
 		var label, notice string
 		if n, ok := adapter.(adapters.ProjectNoticer); ok {

@@ -45,6 +45,8 @@ type ConversationImportReport struct {
 	Messages int      `json:"messages"`
 	Skipped  int      `json:"skipped"`
 	Details  []string `json:"details,omitempty"`
+	// Inserted lists the created rows by table so the import can be undone.
+	Inserted map[string][]string `json:"-"`
 }
 
 // DerivedID returns a stable, ULID-distinct ID for an imported row. The
@@ -70,7 +72,7 @@ func boundedImportText(r redact.Redactor, text string) string {
 // import is idempotent. No keyframes are created: an imported chat has no
 // workspace snapshot to restore.
 func ImportConversations(ctx context.Context, db *sql.DB, root string, convs []ImportedConversation) (ConversationImportReport, error) {
-	report := ConversationImportReport{Skipped: 0}
+	report := ConversationImportReport{Skipped: 0, Inserted: map[string][]string{}}
 	if len(convs) > 0 {
 		report.Source = convs[0].Source
 	}
@@ -90,6 +92,11 @@ func ImportConversations(ctx context.Context, db *sql.DB, root string, convs []I
 			continue
 		}
 		sessionID := DerivedID("import-"+conv.Source, conv.Ref, i)
+		agentSID := conv.AgentSID
+		if agentSID == "" {
+			agentSID = conv.Ref
+		}
+		agentSID = "import:" + conv.Source + ":" + agentSID
 		endedAt := conv.StartedAt
 		for _, turn := range conv.Turns {
 			if turn.At > endedAt {
@@ -97,7 +104,7 @@ func ImportConversations(ctx context.Context, db *sql.DB, root string, convs []I
 			}
 		}
 		res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO sessions(id,agent,agent_sid,worktree,started_at,ended_at,forked_from,source)
-			VALUES(?,?,?,?,?,?,?,?)`, sessionID, conv.Source, conv.AgentSID, root, conv.StartedAt, endedAt, "", conv.Source)
+			VALUES(?,?,?,?,?,?,?,?)`, sessionID, conv.Source, agentSID, root, conv.StartedAt, endedAt, "", conv.Source)
 		if err != nil {
 			return report, fmt.Errorf("importing %s session: %w", conv.Source, err)
 		}
@@ -110,6 +117,7 @@ func ImportConversations(ctx context.Context, db *sql.DB, root string, convs []I
 			continue
 		}
 		report.Sessions++
+		report.Inserted["sessions"] = append(report.Inserted["sessions"], sessionID)
 		for j, turn := range conv.Turns {
 			seq++
 			turnID := DerivedID("import-turn", sessionID, j)
@@ -147,15 +155,18 @@ func ImportConversations(ctx context.Context, db *sql.DB, root string, convs []I
 				return report, fmt.Errorf("importing %s turn: %w", conv.Source, err)
 			}
 			report.Turns++
+			report.Inserted["turns"] = append(report.Inserted["turns"], turnID)
 			for k, message := range []struct{ role, content string }{{"user", prompt}, {"assistant", response}} {
 				if message.content == "" {
 					continue
 				}
+				messageID := DerivedID("import-msg", turnID, k)
 				if _, err := tx.ExecContext(ctx, `INSERT INTO messages(id,session_id,turn_id,role,content,at) VALUES(?,?,?,?,?,?)`,
-					DerivedID("import-msg", turnID, k), sessionID, turnID, message.role, message.content, at); err != nil {
+					messageID, sessionID, turnID, message.role, message.content, at); err != nil {
 					return report, fmt.Errorf("importing %s message: %w", conv.Source, err)
 				}
 				report.Messages++
+				report.Inserted["messages"] = append(report.Inserted["messages"], messageID)
 			}
 		}
 	}

@@ -86,6 +86,10 @@ adapter; `trace uninstall` removes all integrations of the repository.
 | --- | --- |
 | `trace rewind STEP [--files GLOB] [--code-only] [--dry-run]` | Restore a snapshot, saving a safety step first; see [safe restore workflow](#safe-restore-workflow) |
 | `trace rewind --undo [SAFETY_STEP] [--dry-run]` | Undo the last or selected rewind while preserving unrelated edits |
+| `trace undo [--dry-run]` | Undo the last reversible operation in the local operation log |
+| `trace op log [--limit N] [--json]` | List recent mutating local operations, newest first |
+| `trace op show ID [--json]` | Show one logged operation and whether it can be undone |
+| `trace op restore ID [--json]` | Restore the state before one logged operation |
 | `trace fork STEP [--agent NAME] [--name SUFFIX] [--no-launch]` | Create a Git worktree at a step |
 | `trace resume STEP\|SESSION [--agent NAME] [--fork [--name SUFFIX]] [--no-rewind] [--no-launch] [--step\|--session] [--max-context-bytes N]` | Continue a recorded session in the same or another agent; see [cross-agent resume](#cross-agent-resume) |
 | `trace review ...` | Review changes with independent headless agents; see [independent review](review.md) |
@@ -290,6 +294,42 @@ step in text and in `--json` output. Rewind refuses to replace a file the
 safety keyframe cannot capture, including ignored files and symlinks. Use
 `--files` to narrow the original rewind. `fork` and `resume` launch the selected
 agent unless `--no-launch` is set.
+
+## Operation log and undo
+
+Every covered mutating local command appends an entry to the `oplog` table in
+`.trace/trace.db`. `trace op log` lists the newest entries, `trace op show ID`
+describes one, and `trace undo` (or `trace op restore ID`) applies its tested
+inverse. An undo is a new entry that names the entry it undid; entries are
+never rewritten. The log is local to one checkout: it is not synced, not
+exported in bundles, and never changes Git history. It keeps the newest 500
+entries; `trace gc` also prunes it.
+
+Reversible operations, each with a tested inverse:
+
+| Operation | Inverse |
+| --- | --- |
+| `config set commit-trailer on\|off` | Set the previous value |
+| `trail create`, `trail update`, `trail close`, `trail extend` | Delete the created trail or restore its earlier row |
+| `trail eval` | Remove the recorded eval row |
+| `trail finding resolve\|dismiss` | Restore the finding and trail rows |
+| `import --from aider`, `import --from continue` | Remove the sessions, turns and messages that import created |
+| `sync enable-auto`, `sync disable-auto` | Restore the previous automatic-sync setting |
+| `rewind`, `rewind --undo` | Undo the working-tree restore with its safety step |
+
+Operations that are logged but not reversible: `init` (it installs hooks, a
+daemon and a baseline; use `trace uninstall [--purge]`), `import --bundle` and
+imports of another Trace database (they merge history and content-addressed
+blobs), `import --from git-ai` (it refreshes attribution hints), and `sync` /
+`sync push` (they advance remote upload state). `trail review` is not logged
+because its findings are review evidence that a later review updates; other
+commands are outside the log until they are covered.
+
+Restoring rows refuses when the row changed after the logged operation, so an
+old entry cannot silently overwrite newer work. Restoring a trail that newer
+findings still reference fails with the database's reference error; undo the
+newer entries first. An entry that was already undone reports its undo entry.
+`trace undo` skips entries that are not reversible.
 
 ## Cross-agent resume
 
