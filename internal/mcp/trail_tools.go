@@ -16,7 +16,7 @@ import (
 const maxTrailToolFindings = 200
 
 var trailToolStatuses = map[string]bool{"open": true, "review": true, "done": true, "closed": true}
-var trailFindingToolStatuses = map[string]bool{"open": true, "resolved": true, "dismissed": true}
+var trailFindingToolStatuses = map[string]bool{"open": true, "addressed": true, "resolved": true, "dismissed": true}
 
 type Trail struct {
 	ID        string `json:"id"`

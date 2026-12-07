@@ -39,6 +39,7 @@ type completedPreviousReview struct {
 	Section  json.RawMessage        `json:"section"`
 	Results  []previousReviewResult `json:"results"`
 	Judge    *previousReviewResult  `json:"judge"`
+	Findings json.RawMessage        `json:"findings"`
 }
 
 type previousReviewResult struct {

@@ -74,7 +74,7 @@ adapter; `trace uninstall` removes all integrations of the repository.
 | `trace timeline` | Show the fine-grained edit timeline |
 | `trace dag` | Show the causal graph of edits |
 | `trace experts [--path PREFIX]` | Rank agents by recorded provenance for code scopes |
-| `trace trail create\|list\|show\|update\|close\|extend\|review\|findings\|finding` | Group recorded history under a goal and attach review findings (`show` includes findings; `review [--format text\|markdown\|sarif]`, `findings [--status]`, `finding resolve\|dismiss`) |
+| `trace trail create\|list\|show\|update\|close\|extend\|review\|findings\|finding` | Group recorded history under a goal and attach review findings (`show` includes findings; `review [--format text\|markdown\|sarif]`, `findings [--status]`, `findings github --github-pr…`, `finding resolve\|dismiss\|address\|resolve-github`) |
 | `trace comments add FILE LINE BODY...` / `trace comments list [FILE]` | Manage review comments anchored to lines |
 | `trace context [QUERY] [--path FILE]` | Combine history, memory and code context; see [companions](companions.md) |
 | `trace tui` | Open the [terminal UI](tui.md) |

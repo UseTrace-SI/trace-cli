@@ -409,5 +409,37 @@ INSERT OR IGNORE INTO schema_version(version) VALUES(17);`); err != nil {
 			return err
 		}
 	}
+	var n20 int
+	if err := db.QueryRow("SELECT COUNT(*) FROM schema_version WHERE version=20").Scan(&n20); err != nil {
+		return fmt.Errorf("checking trail finding lifecycle migration: %w", err)
+	}
+	if n20 == 0 {
+		// The review that recorded a finding is its evidence baseline. A
+		// follow-up review can mark it addressed, and only then may its
+		// GitHub thread be resolved by an explicit command.
+		if err := migrateVersion(db, 20, func(tx *sql.Tx) error {
+			for _, column := range []struct{ name, definition string }{
+				{"review_head", "TEXT NOT NULL DEFAULT ''"},
+				{"review_repository", "TEXT NOT NULL DEFAULT ''"},
+				{"review_pull_number", "INTEGER NOT NULL DEFAULT 0"},
+				{"addressed_head", "TEXT NOT NULL DEFAULT ''"},
+				{"addressed_at", "INTEGER NOT NULL DEFAULT 0"},
+			} {
+				present, err := hasColumn(tx, "trail_findings", column.name)
+				if err != nil {
+					return err
+				}
+				if present {
+					continue
+				}
+				if _, err := tx.Exec("ALTER TABLE trail_findings ADD COLUMN " + column.name + " " + column.definition); err != nil {
+					return fmt.Errorf("adding trail finding %s: %w", column.name, err)
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
 	return nil
 }

@@ -31,5 +31,5 @@ var HistoryColumns = map[string][]string{
 	"sync_updates":      {"id", "table_name", "row_id", "data"},
 	"context_snapshots": {"id", "source_step", "created_at", "payload", "fingerprint"},
 	"commit_rewrites":   {"id", "old_sha", "new_sha", "kind", "at"},
-	"trail_findings":    {"trail_id", "finding_id", "severity", "summary", "file", "line", "status"},
+	"trail_findings":    {"trail_id", "finding_id", "severity", "summary", "file", "line", "status", "review_head", "review_repository", "review_pull_number", "addressed_head", "addressed_at"},
 }

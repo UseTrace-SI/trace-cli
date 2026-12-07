@@ -1,9 +1,9 @@
 # Trail design note
 
-Status: Phases 1-3 are implemented locally (see Phasing). Sync (Phase 4) and
-the VS Code surfacing are not part of this repository. This note scopes a
-Trail-like workflow object (the review unit popularised by Entire) against what
-Trace already has.
+Status: Phases 1-3 and the finding lifecycle are implemented locally (see
+Phasing). Sync (Phase 4) and the VS Code surfacing are not part of this
+repository. This note scopes a Trail-like workflow object (the review unit
+popularised by Entire) against what Trace already has.
 
 ## Problem
 
@@ -67,15 +67,34 @@ CREATE TABLE trail_findings (
   severity TEXT NOT NULL,
   summary TEXT NOT NULL,
   file TEXT, line INTEGER,
-  status TEXT NOT NULL,           -- open | resolved | dismissed
+  status TEXT NOT NULL,           -- open | addressed | resolved | dismissed
   PRIMARY KEY (trail_id, finding_id)
 );
 ```
 
+Schema v20 adds the evidence columns (additive, with defaults):
+
+```sql
+ALTER TABLE trail_findings ADD COLUMN review_head TEXT NOT NULL DEFAULT '';
+ALTER TABLE trail_findings ADD COLUMN review_repository TEXT NOT NULL DEFAULT '';
+ALTER TABLE trail_findings ADD COLUMN review_pull_number INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE trail_findings ADD COLUMN addressed_head TEXT NOT NULL DEFAULT '';
+ALTER TABLE trail_findings ADD COLUMN addressed_at INTEGER NOT NULL DEFAULT 0;
+```
+
+`review_head`, `review_repository` and `review_pull_number` identify the
+review that recorded (or last re-reported) the finding.
+`addressed_head` and `addressed_at` record the confirming follow-up review.
+They stay local history: exported bundles and database imports carry them, but
+sync does not upload `trail_findings` yet.
+
 `finding_id` hashes the finding's path, start line and normalized title (not
 its severity, reviewer wording or end line), so a later review of the same
-finding updates that row and keeps its `open`, `resolved` or `dismissed`
-status. `line` is the finding's start line; 0 means it has no line.
+finding updates that row and keeps its `open`, `addressed`, `resolved` or
+`dismissed` status. A finding that was `addressed` and is reported again by a
+new review returns to `open` and loses its stale evidence; `resolved` and
+`dismissed` stay final. `line` is the finding's start line; 0 means it has no
+line.
 
 `trail_findings` is a local history table: it travels with exported bundles and
 database imports, but sync does not upload it until the payload carries trail
@@ -96,8 +115,11 @@ trace trail update <trail> [--title TEXT] [--goal TEXT] [--status open|review|do
 trace trail close <trail> [--status done|closed]
 trace trail extend <trail>       # move head_step to the latest recorded step
 trace trail review <trail> [review flags]   # as `trace review`, findings are stored on the trail
-trace trail findings <trail> [--status open|resolved|dismissed]
+trace trail findings <trail> [--status open|addressed|resolved|dismissed]
 trace trail finding resolve|dismiss <trail> <finding-id>
+trace trail findings github <trail> --github-pr FILE|--github-pr-url URL
+trace trail finding address <trail> <finding-id> --review FOLLOWUP.json
+trace trail finding resolve-github <trail> <finding-id> --github-pr FILE|--github-pr-url URL [--dry-run]
 ```
 
 All commands support `--json`. `trail review` accepts the flags of `trace
@@ -113,6 +135,41 @@ its attached findings and cannot be combined with `--format markdown|sarif`.
 
 `trail show` prints the trail's metadata and all its findings (text or
 `--json`).
+
+## Finding lifecycle and GitHub threads
+
+`open` is the initial state. A finding becomes `addressed` only through
+`trace trail finding address`, which checks evidence from a later review of the
+same pull request:
+
+- the report is a completed, opaque structured review with coverage metadata
+  (the same format `--since-review` accepts),
+- it belongs to the pull request stored with the finding,
+- its head descends from the review that recorded the finding, and its base is
+  an ancestor of that head,
+- the review range actually covers the finding's file, and
+- the consolidated findings no longer contain the finding's stable ID.
+
+A reworded finding has a new ID and is not matched; the evidence is about the
+same identity. `addressed` is not a resolution: it is the evidence an explicit
+resolution may use. `resolve` and `dismiss` remain direct, explicit status
+changes, and a new review that reports an addressed finding returns it to
+`open`.
+
+`trace trail findings github` matches stored findings to GitHub pull request
+review threads through `gh` (or a saved PR response plus `gh` for the threads).
+It is read-only. A thread matches by path and line, preferring an unresolved
+thread at the current range, then the original range of an outdated thread,
+then resolved threads, then a path-only match when the finding has no line.
+Two equally good threads are reported as ambiguous and never selected.
+
+`trace trail finding resolve-github` is the only GitHub mutation. It requires
+an `addressed` finding, the same pull request, and one unambiguous matching
+thread; it resolves that thread with the `resolveReviewThread` GraphQL
+mutation and verifies the answer. `--dry-run` reports the match without
+changing anything. Every mutation prints what changed (thread ID, match kind,
+outdated and previous/new resolved state), and no review, mapping or addressing
+command resolves a thread on its own.
 
 ## Exports
 
@@ -160,6 +217,9 @@ They are read-only; no tool mutates a trail.
    trace-vscode repository, not done).
 4. **Phase 4 - sync**: extend the sync payload for trail metadata and findings,
    bump `sync_protocol` if needed, and coordinate with trace-platform.
+5. **Phase 5 - finding lifecycle (done)**: schema v20 evidence columns,
+   `addressed` status confirmed by a follow-up review, read-only GitHub thread
+   mapping, and an explicit, verified thread resolution.
 
 ## Non-goals
 
