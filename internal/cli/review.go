@@ -113,13 +113,16 @@ func reviewCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return fmt.Errorf("at most four reviewers are supported")
 		}
 		registry := reviewer.New(reviewer.Config{BaseURL: openaiBaseURL, Model: openaiModel})
+		// Listing files or sections and a --no-launch plan never start a
+		// reviewer, so they do not need the agent installed.
+		launchesReview := !noLaunch && !listFiles && !listSections
 		seen := map[string]bool{}
 		for _, name := range selected {
 			launch, err := registry.Resolve(name, "")
 			if err != nil {
 				return err
 			}
-			if !noLaunch {
+			if launchesReview {
 				if err := launch.CheckInstalled(); err != nil {
 					return err
 				}
@@ -134,7 +137,7 @@ func reviewCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("judge: %w", err)
 			}
-			if !noLaunch {
+			if launchesReview {
 				if err := launch.CheckInstalled(); err != nil {
 					return fmt.Errorf("judge: %w", err)
 				}
