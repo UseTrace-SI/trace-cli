@@ -74,7 +74,7 @@ adapter; `trace uninstall` removes all integrations of the repository.
 | `trace timeline` | Show the fine-grained edit timeline |
 | `trace dag` | Show the causal graph of edits |
 | `trace experts [--path PREFIX]` | Rank agents by recorded provenance for code scopes |
-| `trace trail create\|list\|show` | Manage named trails over recorded history |
+| `trace trail create\|list\|show\|update\|close\|extend` | Manage named trails over recorded history |
 | `trace comments add FILE LINE BODY...` / `trace comments list [FILE]` | Manage review comments anchored to lines |
 | `trace context [QUERY] [--path FILE]` | Combine history, memory and code context; see [companions](companions.md) |
 | `trace tui` | Open the [terminal UI](tui.md) |

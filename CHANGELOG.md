@@ -58,6 +58,9 @@ what has been verified and how.
   evidence, Trace Brain decisions, GitHub pull request input, follow-up
   reviews, file and section selection, and text, Markdown, SARIF 2.1.0 and
   JSON output.
+- **Trails.** `trace trail create|list|show|update|close|extend` groups recorded
+  history under a title, goal and lifecycle status (`open`, `review`, `done`,
+  `closed`). Attaching review findings is not implemented yet.
 - **Export and import.** Agent Trace records, per-session Markdown, pull
   request provenance Markdown and portable history bundles
   (`trace export`, `trace handoff`, `trace import --bundle`); read-only import

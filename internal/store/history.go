@@ -25,7 +25,7 @@ var HistoryColumns = map[string][]string{
 	"commits":           {"sha", "keyframe_id", "at", "patch_id", "rewrite_kind", "rewritten_from", "attribution"},
 	"messages":          {"id", "session_id", "turn_id", "role", "content", "at"},
 	"comments":          {"id", "file", "line", "body", "turn_id", "session_id", "at"},
-	"trails":            {"id", "title", "kind", "base_step", "head_step", "created_at"},
+	"trails":            {"id", "title", "kind", "base_step", "head_step", "created_at", "goal", "status", "updated_at"},
 	"sync_updates":      {"id", "table_name", "row_id", "data"},
 	"context_snapshots": {"id", "source_step", "created_at", "payload", "fingerprint"},
 	"commit_rewrites":   {"id", "old_sha", "new_sha", "kind", "at"},

@@ -34,38 +34,34 @@ local value.
 
 ## Naming
 
-The internal `trails` table (rewind ranges) predates this proposal. Do not
-rename it in this phase: it is referenced by sync, import and rewind code.
-Instead:
+Decision (Phase 1): grow the existing user-facing Trail object instead of
+adding a second one. `trace trail` already names a range of recorded history,
+and the `trails` table is synced and referenced by import, GC and rewind code,
+so it is not renamed. It gains optional review metadata:
 
-- code and schema use `review_trails` (and `review_trail_*` link tables),
-- user-facing text says **Trail**,
-- `docs/tui.md` and `docs/cli.md` keep the rewind meaning of "trail" out of the
-  user-facing Trail documentation.
+- `goal`, `status` and `updated_at` columns (additive, schema v18),
+- user-facing text says **Trail** for both the range and its review metadata,
+- sync keeps copying the columns it knows about; the new columns stay local
+  until the sync payload is extended (Phase 4).
 
 A later rename of the rewind concept (for example to `rewind ranges`) can
-remove the ambiguity once sync protocol compatibility allows it.
+remove the remaining ambiguity once sync protocol compatibility allows it.
 
-## Data model (proposed, schema vN)
+## Data model
+
+Implemented in schema v18 by `internal/store/migrations.go`:
 
 ```sql
-CREATE TABLE review_trails (
-  id TEXT PRIMARY KEY,            -- ULID
-  title TEXT NOT NULL,
-  goal TEXT NOT NULL,             -- the intent, written by the user or agent
-  status TEXT NOT NULL,           -- open | review | done | closed
-  base_commit TEXT,               -- optional git anchor
-  created_at INTEGER NOT NULL,    -- unix ms
-  updated_at INTEGER NOT NULL
-);
-CREATE TABLE review_trail_keyframes (
-  trail_id TEXT NOT NULL REFERENCES review_trails(id),
-  keyframe_id TEXT NOT NULL REFERENCES keyframes(id),
-  added_at INTEGER NOT NULL,
-  PRIMARY KEY (trail_id, keyframe_id)
-);
-CREATE TABLE review_trail_findings (
-  trail_id TEXT NOT NULL REFERENCES review_trails(id),
+ALTER TABLE trails ADD COLUMN goal TEXT NOT NULL DEFAULT '';
+ALTER TABLE trails ADD COLUMN status TEXT NOT NULL DEFAULT 'open';
+ALTER TABLE trails ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
+```
+
+Phase 2 adds findings:
+
+```sql
+CREATE TABLE trail_findings (
+  trail_id TEXT NOT NULL REFERENCES trails(id),
   finding_id TEXT NOT NULL,       -- stable hash of the line-anchored finding
   severity TEXT NOT NULL,
   summary TEXT NOT NULL,
@@ -78,20 +74,21 @@ CREATE TABLE review_trail_findings (
 No working-tree or branch state is stored: a trail is a view over recorded
 history, never a checkout, so it cannot conflict with the rewind/fork model.
 
-## CLI (proposed)
+## CLI
+
+Implemented in Phase 1:
 
 ```sh
-trace trail new --title "Rate limit the public API" --goal goal.md
-trace trail add <turn-id|keyframe-id>...        # default: the current session's latest keyframe
-trace trail review [--agent codex]              # runs trace review, attaches findings
-trace trail list [--status open] [--json]
-trace trail show <trail> [--json]               # goal, keyframes, findings
-trace trail finding resolve <trail> <finding-id>
-trace trail close <trail> [--status done]
+trace trail create --title "Rate limit the public API" [--goal TEXT] [--type feature]
+trace trail list [--status open]
+trace trail show <trail>
+trace trail update <trail> [--title TEXT] [--goal TEXT] [--status open|review|done|closed]
+trace trail close <trail> [--status done|closed]
+trace trail extend <trail>       # move head_step to the latest recorded step
 ```
 
-All commands support `--json`. `trace trail show` renders the same evidence
-sections as the VS Code review view.
+All commands support `--json`. Phase 2 adds `trace trail review` and finding
+resolution.
 
 ## MCP tools (proposed)
 
@@ -103,13 +100,13 @@ Read-only; no tool mutates a trail in v1.
 
 ## Phasing
 
-1. **Phase 1 - local core**: schema, `trail new/add/list/show/close`, tests.
-   No review integration.
-2. **Phase 2 - review integration**: `trail review` attaches findings; resolve
-   and dismiss commands; SARIF/markdown export includes trail metadata.
+1. **Phase 1 - local core (done)**: schema v18, `trail create/list/show/update/
+   close/extend`, tests, docs. No review integration.
+2. **Phase 2 - findings**: `trail review` attaches findings; resolve and
+   dismiss commands; SARIF/markdown export includes trail metadata.
 3. **Phase 3 - MCP tools** and VS Code surfacing.
-4. **Phase 4 - sync**: extend the sync payload for review trails, bump
-   `sync_protocol` if needed, and coordinate with trace-platform.
+4. **Phase 4 - sync**: extend the sync payload for trail metadata and findings,
+   bump `sync_protocol` if needed, and coordinate with trace-platform.
 
 ## Non-goals
 
@@ -122,5 +119,5 @@ Read-only; no tool mutates a trail in v1.
 - `make lint test` passes with race detector.
 - A trail survives daemon restart (SQLite).
 - `trace trail show --json` is stable schema-versioned output.
-- No changes to rewind/fork behaviour, and the existing `trails` table is
-  untouched.
+- No changes to rewind/fork behaviour; the `trails` range columns are
+  unchanged and only the new metadata columns are added.

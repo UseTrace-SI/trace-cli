@@ -353,5 +353,35 @@ INSERT OR IGNORE INTO schema_version(version) VALUES(16);`); err != nil {
 INSERT OR IGNORE INTO schema_version(version) VALUES(17);`); err != nil {
 		return fmt.Errorf("creating local rewind plans: %w", err)
 	}
+	var n18 int
+	if err := db.QueryRow("SELECT COUNT(*) FROM schema_version WHERE version=18").Scan(&n18); err != nil {
+		return fmt.Errorf("checking trail metadata migration: %w", err)
+	}
+	if n18 == 0 {
+		// A trail becomes a review unit: it carries the goal of the work and a
+		// lifecycle status. The columns are additive; sync keeps copying the
+		// columns it knows about.
+		if err := migrateVersion(db, 18, func(tx *sql.Tx) error {
+			for _, column := range []struct{ name, definition string }{
+				{"goal", "TEXT NOT NULL DEFAULT ''"},
+				{"status", "TEXT NOT NULL DEFAULT 'open'"},
+				{"updated_at", "INTEGER NOT NULL DEFAULT 0"},
+			} {
+				present, err := hasColumn(tx, "trails", column.name)
+				if err != nil {
+					return err
+				}
+				if present {
+					continue
+				}
+				if _, err := tx.Exec("ALTER TABLE trails ADD COLUMN " + column.name + " " + column.definition); err != nil {
+					return fmt.Errorf("adding trail %s: %w", column.name, err)
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
 	return nil
 }
