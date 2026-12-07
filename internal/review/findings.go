@@ -45,6 +45,10 @@ type Finding struct {
 	Detail    string   `json:"detail,omitempty"`
 	Reviewers []string `json:"reviewers,omitempty"`
 	Agreement int      `json:"agreement,omitempty"`
+	// TrailFindingID and TrailFindingStatus tie a finding to its stored trail
+	// record when the review ran for a trail.
+	TrailFindingID     string `json:"trail_finding_id,omitempty"`
+	TrailFindingStatus string `json:"trail_finding_status,omitempty"`
 }
 
 // SchemaInstructions tells a reviewer how to answer. Reviewers report their

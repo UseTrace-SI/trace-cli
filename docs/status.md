@@ -80,7 +80,7 @@ Payload contracts were compared with the vendors' public documentation on
 | `rewind`, `rewind --undo`, `fork` | Covered by offline tests | Unit and end-to-end tests |
 | `resume` into another agent | Preview | Launch commands are tested with stub programs; a handoff into a live agent is not part of the live checks above |
 | `review` | Preview | Offline subprocess regression tests pass. Reviews run by live providers have not been verified |
-| Trails (`trail create`, `list`, `show`, `update`, `close`, `extend`, `review`, `findings`, `finding resolve\|dismiss`) | Covered by offline tests | Unit tests, with review subprocess stubs for `trail review`; trail metadata and findings are not synced yet |
+| Trails (`trail create`, `list`, `show`, `update`, `close`, `extend`, `review`, `findings`, `finding resolve\|dismiss`) | Covered by offline tests | Unit tests, with review subprocess stubs for `trail review`; trail metadata and findings appear in text, Markdown, SARIF and JSON reports and in Markdown session exports, but are not synced yet |
 | `acp` | Preview | Offline protocol tests; see [ACP](acp.md) |
 | Brain and Graph companions, `context`, MCP tools | Covered by offline tests | `make test-companions` builds and runs the three real binaries when the sibling repositories are checked out; CI repeats the Go companion regressions 100 times |
 | Learned (embedding) memory retrieval | Not yet verified with an installed local model | Offline tests only |

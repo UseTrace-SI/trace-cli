@@ -62,8 +62,10 @@ what has been verified and how.
   history under a title, goal and lifecycle status (`open`, `review`, `done`,
   `closed`). `trace trail review <trail>` reuses `trace review` and attaches
   its structured findings with stable IDs; `trace trail findings` lists them
-  and `trace trail finding resolve|dismiss` updates their status. Findings
-  travel with exported bundles but are not synced yet.
+  and `trace trail finding resolve|dismiss` updates their status. `trail show`
+  includes the findings, `trail review` renders text, Markdown, SARIF 2.1.0 or
+  JSON with the trail's metadata, and Markdown session exports add a Trails
+  section. Findings travel with exported bundles but are not synced yet.
 - **Export and import.** Agent Trace records, per-session Markdown, pull
   request provenance Markdown and portable history bundles
   (`trace export`, `trace handoff`, `trace import --bundle`); read-only import

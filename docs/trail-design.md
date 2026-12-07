@@ -105,8 +105,38 @@ review` (reviewers, judge, target selection, rules, provenance, impact and so
 on) and reuses its target selection, redaction and sandboxed agent runner; it
 forces structured output so the consolidated findings can be stored. It never
 changes `base_step` or `head_step`. A successful review moves an `open` trail
-to `review` and leaves any other status alone. `--format` must stay `text`
-because the report is captured as JSON.
+to `review` and leaves any other status alone. `--format` is `text` (the
+default), `markdown` or `sarif`: the review itself is captured as JSON, and the
+Markdown and SARIF renderings are produced from that report after the findings
+are attached, with the trail's metadata added. `--json` prints the trail and
+its attached findings and cannot be combined with `--format markdown|sarif`.
+
+`trail show` prints the trail's metadata and all its findings (text or
+`--json`).
+
+## Exports
+
+Trail metadata and findings reuse the existing report formats instead of a
+separate export system:
+
+- `trail review --format markdown` adds a compact Trail section (id, title,
+  goal, status, step range and a findings table with severity, location,
+  summary and status) to the pull request comment.
+- `trail review --format sarif` puts the trail under
+  `runs[].properties.traceTrail` and ties each result to its stored finding
+  with `properties.trailId` and `properties.trailFinding` (`id`, `status`).
+  Both are SARIF property bags, so the log still validates against the 2.1.0
+  schema.
+- `trail review --json` reports `trail_id`, `title`, `goal`, `status`,
+  `base_step`, `head_step`, `findings_source` and `findings`.
+- `trace export --format markdown` and `--format pr-markdown` add a Trails
+  section listing each trail that covers a step of the exported session, with
+  its findings.
+- Bundle export (`trace export --format bundle`, `trace handoff`) already
+  carries the `trails` and `trail_findings` tables.
+
+Fields appear only when trail data exists, so a review or session export that
+is not attached to a trail is byte-for-byte unchanged.
 
 ## MCP tools
 
@@ -123,8 +153,9 @@ They are read-only; no tool mutates a trail.
 1. **Phase 1 - local core (done)**: schema v18, `trail create/list/show/update/
    close/extend`, tests, docs.
 2. **Phase 2 - findings (done)**: schema v19, `trail review` attaches findings;
-   resolve and dismiss commands. Trail metadata in SARIF/markdown export is
-   not implemented.
+   resolve and dismiss commands; trail metadata and findings in review text,
+   Markdown, SARIF and JSON output, in `trail show`, and in Markdown session
+   exports.
 3. **Phase 3 - MCP tools (done here)** and VS Code surfacing (in the
    trace-vscode repository, not done).
 4. **Phase 4 - sync**: extend the sync payload for trail metadata and findings,

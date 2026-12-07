@@ -36,6 +36,9 @@ type Report struct {
 	Head            string
 	PullRequestBase string
 	Unchanged       bool
+	// Trail is set when the review belongs to a trail; renderers then add the
+	// trail's metadata and stored findings.
+	Trail *Trail
 }
 
 // FileScope describes the selected subset of reviewable changed files.
@@ -76,6 +79,17 @@ func SARIF(r Report) ([]byte, error) {
 		if f.Detail != "" {
 			text += "\n\n" + f.Detail
 		}
+		properties := map[string]any{
+			"severity":  f.Severity,
+			"reviewers": nonNil(f.Reviewers),
+			"agreement": f.Agreement,
+		}
+		if r.Trail != nil {
+			properties["trailId"] = r.Trail.ID
+		}
+		if f.TrailFindingID != "" {
+			properties["trailFinding"] = map[string]string{"id": f.TrailFindingID, "status": f.TrailFindingStatus}
+		}
 		result := map[string]any{
 			"ruleId":    RuleFinding,
 			"ruleIndex": 0,
@@ -84,11 +98,7 @@ func SARIF(r Report) ([]byte, error) {
 			"partialFingerprints": map[string]string{
 				"traceReviewFinding/v1": fingerprint(f.File, titleKey(f.Title)),
 			},
-			"properties": map[string]any{
-				"severity":  f.Severity,
-				"reviewers": nonNil(f.Reviewers),
-				"agreement": f.Agreement,
-			},
+			"properties": properties,
 		}
 		if f.File != "" {
 			region := map[string]int{}
@@ -165,6 +175,10 @@ func SARIF(r Report) ([]byte, error) {
 		properties := run["properties"].(map[string]any)
 		properties["traceReviewFollowUp"] = map[string]any{"base": r.Base, "head": r.Head, "pullRequestBase": r.PullRequestBase, "unchanged": r.Unchanged}
 	}
+	if r.Trail != nil {
+		properties := run["properties"].(map[string]any)
+		properties["traceTrail"] = r.Trail.normalized()
+	}
 	log := map[string]any{
 		"$schema": "https://json.schemastore.org/sarif-2.1.0.json",
 		"version": "2.1.0",
@@ -213,7 +227,13 @@ func Markdown(r Report) string {
 		added += f.Additions()
 		removed += f.Deletions()
 	}
-	fmt.Fprintf(&b, "Reviewed %d changed %s (+%d −%d) with %s", len(r.Files), plural(len(r.Files), "file", "files"), added, removed, mdCodeList(r.Reviewers))
+	if r.Trail != nil && len(r.Files) == 0 {
+		// A trail review renders from the captured report, which carries no
+		// file diffs; the trail section below names what was reviewed.
+		fmt.Fprintf(&b, "Reviewed with %s", mdCodeList(r.Reviewers))
+	} else {
+		fmt.Fprintf(&b, "Reviewed %d changed %s (+%d −%d) with %s", len(r.Files), plural(len(r.Files), "file", "files"), added, removed, mdCodeList(r.Reviewers))
+	}
 	if r.Judge != "" {
 		fmt.Fprintf(&b, "; consolidated by `%s`", mdCode(r.Judge))
 		if r.Source != "judge" {
@@ -221,6 +241,9 @@ func Markdown(r Report) string {
 		}
 	}
 	b.WriteString(".\n\n")
+	if r.Trail != nil {
+		writeTrailMarkdown(&b, r.Trail.normalized())
+	}
 	if r.Section != nil {
 		fmt.Fprintf(&b, "%s\n\n", r.Section.Summary())
 	}
@@ -284,6 +307,44 @@ func plural(n int, one, many string) string {
 		return one
 	}
 	return many
+}
+
+// writeTrailMarkdown adds the compact trail section: identity, goal, status,
+// step range and the findings stored on the trail. Model and user text is
+// escaped like every other Markdown field.
+func writeTrailMarkdown(b *strings.Builder, t Trail) {
+	b.WriteString("### Trail\n\n")
+	fmt.Fprintf(b, "- **Trail:** `%s` %s\n", mdCode(t.ID), mdInline(t.Title))
+	if t.Goal != "" {
+		fmt.Fprintf(b, "- **Goal:** %s\n", mdInline(t.Goal))
+	}
+	fmt.Fprintf(b, "- **Status:** `%s` · **Steps:** `%d..%d`\n", mdCode(t.Status), t.BaseStep, t.HeadStep)
+	if len(t.Findings) == 0 {
+		b.WriteString("- **Findings:** none recorded\n\n")
+		return
+	}
+	counts := map[string]int{}
+	var order []string
+	for _, f := range t.Findings {
+		if counts[f.Status] == 0 {
+			order = append(order, f.Status)
+		}
+		counts[f.Status]++
+	}
+	parts := make([]string, len(order))
+	for i, status := range order {
+		parts[i] = fmt.Sprintf("%d %s", counts[status], mdInline(status))
+	}
+	fmt.Fprintf(b, "- **Findings:** %s\n\n", strings.Join(parts, " · "))
+	b.WriteString("| Severity | Location | Finding | Status |\n|---|---|---|---|\n")
+	for _, f := range t.Findings {
+		location := "—"
+		if l := f.Location(); l != "" {
+			location = "`" + mdCode(l) + "`"
+		}
+		fmt.Fprintf(b, "| %s | %s | %s | %s |\n", mdCell(f.Severity), location, mdCell(f.Summary), mdCell(f.Status))
+	}
+	b.WriteString("\n")
 }
 
 func mdCodeList(names []string) string {

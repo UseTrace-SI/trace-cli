@@ -150,6 +150,19 @@ COALESCE(file,''),COALESCE(line,0),finding_id`
 	return findings, rows.Err()
 }
 
+// loadTrailDetail reads one trail and its findings.
+func loadTrailDetail(e *engine.Engine, trailID string) (trailDetail, error) {
+	t, err := loadTrail(e, trailID)
+	if err != nil {
+		return trailDetail{}, err
+	}
+	findings, err := queryTrailFindings(e.DB.DB, trailID, "")
+	if err != nil {
+		return trailDetail{}, fmt.Errorf("reading trail findings: %w", err)
+	}
+	return trailDetail{trailRecord: t, Findings: findings}, nil
+}
+
 func trailFindingLocation(f trailFinding) string {
 	switch {
 	case f.File == "":
@@ -181,6 +194,11 @@ func printTrailFindings(out io.Writer, findings []trailFinding) error {
 
 type trailReviewReport struct {
 	TrailID        string         `json:"trail_id"`
+	Title          string         `json:"title"`
+	Goal           string         `json:"goal"`
+	Status         string         `json:"status"`
+	BaseStep       int64          `json:"base_step"`
+	HeadStep       int64          `json:"head_step"`
 	FindingsSource string         `json:"findings_source,omitempty"`
 	Findings       []trailFinding `json:"findings"`
 }
@@ -213,8 +231,14 @@ func trailReviewCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			if _, err := loadTrail(e, trailID); err != nil {
 				return err
 			}
-			if format, _ := reviewCmd.Flags().GetString("format"); format != "text" {
+			format, _ := reviewCmd.Flags().GetString("format")
+			switch format {
+			case "text", "markdown", "sarif":
+			default:
 				return fmt.Errorf("trail review records structured findings; --format %s is not supported", format)
+			}
+			if *jsonOutput && format != "text" {
+				return fmt.Errorf("--json cannot be combined with --format %s", format)
 			}
 			if noLaunch, _ := reviewCmd.Flags().GetBool("no-launch"); noLaunch {
 				return fmt.Errorf("trail review needs a review run; --no-launch is not supported")
@@ -223,6 +247,12 @@ func trailReviewCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				if on, _ := reviewCmd.Flags().GetBool(name); on {
 					return fmt.Errorf("trail review needs a review run; --%s is not supported", name)
 				}
+			}
+			// The review always runs in JSON mode so its findings can be
+			// stored; a requested Markdown or SARIF rendering is produced
+			// from that report after they are attached.
+			if err := reviewCmd.Flags().Set("format", "text"); err != nil {
+				return err
 			}
 			var captured bytes.Buffer
 			reviewCmd.SetContext(c.Context())
@@ -248,12 +278,43 @@ func trailReviewCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if *jsonOutput {
-				if err := json.NewEncoder(c.OutOrStdout()).Encode(trailReviewReport{TrailID: trailID, FindingsSource: report.FindingsSource, Findings: attached}); err != nil {
+			trail, err := loadTrail(e, trailID)
+			if err != nil {
+				return err
+			}
+			switch {
+			case *jsonOutput:
+				if err := json.NewEncoder(c.OutOrStdout()).Encode(trailReviewReport{
+					TrailID: trailID, Title: trail.Title, Goal: trail.Goal, Status: trail.Status,
+					BaseStep: trail.BaseStep, HeadStep: trail.HeadStep,
+					FindingsSource: report.FindingsSource, Findings: attached,
+				}); err != nil {
 					return err
 				}
-			} else if err := printTrailFindings(c.OutOrStdout(), attached); err != nil {
-				return err
+			case format == "markdown":
+				rendered := trailRenderReport(report, trail, attached, reviewCmd)
+				if _, err := io.WriteString(c.OutOrStdout(), review.Markdown(rendered)); err != nil {
+					return err
+				}
+			case format == "sarif":
+				rendered := trailRenderReport(report, trail, attached, reviewCmd)
+				data, err := review.SARIF(rendered)
+				if err != nil {
+					return err
+				}
+				if _, err := c.OutOrStdout().Write(data); err != nil {
+					return err
+				}
+			default:
+				if err := printTrail(c.OutOrStdout(), trail); err != nil {
+					return err
+				}
+				if _, err := fmt.Fprintln(c.OutOrStdout()); err != nil {
+					return err
+				}
+				if err := printTrailFindings(c.OutOrStdout(), attached); err != nil {
+					return err
+				}
 			}
 			if reviewErr != nil {
 				return fmt.Errorf("reviewing trail %s: %w", trailID, reviewErr)
@@ -263,6 +324,37 @@ func trailReviewCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	}
 	cmd.Flags().AddFlagSet(reviewCmd.Flags())
 	return cmd
+}
+
+// trailRenderReport turns a captured review report and the trail it ran for
+// into what the Markdown and SARIF renderers show, tying each result to its
+// stored trail finding.
+func trailRenderReport(report reviewReport, trail trailRecord, findings []trailFinding, reviewCmd *cobra.Command) review.Report {
+	agents, _ := reviewCmd.Flags().GetStringSlice("agents")
+	if len(agents) == 0 {
+		agent, _ := reviewCmd.Flags().GetString("agent")
+		agents = []string{agent}
+	}
+	judge, _ := reviewCmd.Flags().GetString("judge")
+	out := renderableReport(report, agents, judge, nil)
+	stored := &review.Trail{
+		ID: trail.ID, Title: trail.Title, Goal: trail.Goal, Status: trail.Status,
+		BaseStep: trail.BaseStep, HeadStep: trail.HeadStep,
+		Findings: make([]review.TrailFinding, len(findings)),
+	}
+	status := make(map[string]string, len(findings))
+	for i, f := range findings {
+		stored.Findings[i] = review.TrailFinding{ID: f.FindingID, Severity: f.Severity, Summary: f.Summary, File: f.File, Line: f.Line, Status: f.Status}
+		status[f.FindingID] = f.Status
+	}
+	out.Trail = stored
+	for i := range out.Findings {
+		id := trailFindingID(out.Findings[i])
+		if s, ok := status[id]; ok {
+			out.Findings[i].TrailFindingID, out.Findings[i].TrailFindingStatus = id, s
+		}
+	}
+	return out
 }
 
 // trailFindingsCommand lists the findings attached to a trail.

@@ -37,10 +37,27 @@ type trailRecord struct {
 	UpdatedAt int64  `json:"updated_at"`
 }
 
+// trailDetail is a trail with its attached findings, as `trail show` reports
+// it. The embedded record keeps the existing flat JSON fields.
+type trailDetail struct {
+	trailRecord
+	Findings []trailFinding `json:"findings"`
+}
+
 func printTrail(w io.Writer, t trailRecord) error {
 	_, err := fmt.Fprintf(w, "Trail %s: %s (%s)\nStatus %s\nGoal %s\nSteps %d..%d\n",
 		t.ID, t.Title, t.Kind, t.Status, t.Goal, t.BaseStep, t.HeadStep)
 	return err
+}
+
+func printTrailDetail(w io.Writer, t trailDetail) error {
+	if err := printTrail(w, t.trailRecord); err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintln(w, "Findings:"); err != nil {
+		return err
+	}
+	return printTrailFindings(w, t.Findings)
 }
 
 func trailCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
@@ -160,14 +177,14 @@ func trailCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return err
 		}
 		defer e.Close()
-		t, err := loadTrail(e, args[0])
+		t, err := loadTrailDetail(e, args[0])
 		if err != nil {
 			return err
 		}
 		if *jsonOutput {
 			return json.NewEncoder(c.OutOrStdout()).Encode(t)
 		}
-		return printTrail(c.OutOrStdout(), t)
+		return printTrailDetail(c.OutOrStdout(), t)
 	}}
 
 	update := &cobra.Command{Use: "update <id>", Args: cobra.ExactArgs(1), Short: "Change a trail's title, goal or status", RunE: func(c *cobra.Command, args []string) error {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/UseTrace-SI/trace-cli/internal/attribution"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
+	"github.com/UseTrace-SI/trace-cli/internal/review"
 	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 )
 
@@ -160,6 +161,14 @@ func SessionMarkdown(db attribution.Querier, root, sessionID string) (string, er
 			fmt.Fprintf(&b, "- `%s` (%s)\n", strings.ReplaceAll(p, "`", "'"), strings.Join(t.files[p], ", "))
 		}
 	}
+	trails, err := SessionTrails(db, sessionID)
+	if err != nil {
+		return "", err
+	}
+	if len(trails) > 0 {
+		b.WriteString("\n## Trails\n")
+		writeTrailsMarkdown(&b, "###", trails, red)
+	}
 	return b.String(), nil
 }
 
@@ -254,5 +263,87 @@ func SessionPRMarkdown(db attribution.Querier, root, sessionID string) (string, 
 		b.WriteString(quote(textutil.Truncate(red.Text(latestResponse), maxResponseRunes)))
 		b.WriteString("\n</details>\n")
 	}
+	trails, err := SessionTrails(db, sessionID)
+	if err != nil {
+		return "", err
+	}
+	if len(trails) > 0 {
+		b.WriteString("\n### Trails\n")
+		writeTrailsMarkdown(&b, "####", trails, red)
+	}
 	return b.String(), nil
+}
+
+// SessionTrails lists the trails whose step range covers a turn of the
+// session, oldest first, each with the findings stored on it.
+func SessionTrails(db attribution.Querier, sessionID string) ([]review.Trail, error) {
+	rows, err := db.Query(`SELECT DISTINCT t.id,t.title,t.goal,t.status,t.base_step,t.head_step
+FROM trails t
+JOIN keyframes k ON k.seq BETWEEN MIN(t.base_step,t.head_step) AND MAX(t.base_step,t.head_step)
+JOIN turns tu ON tu.id=k.turn_id
+WHERE tu.session_id=?
+ORDER BY t.created_at,t.id`, sessionID)
+	if err != nil {
+		return nil, fmt.Errorf("listing session trails: %w", err)
+	}
+	trails := []review.Trail{}
+	for rows.Next() {
+		t := review.Trail{Findings: []review.TrailFinding{}}
+		if err := rows.Scan(&t.ID, &t.Title, &t.Goal, &t.Status, &t.BaseStep, &t.HeadStep); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		trails = append(trails, t)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	for i := range trails {
+		if trails[i].Findings, err = trailFindings(db, trails[i].ID); err != nil {
+			return nil, err
+		}
+	}
+	return trails, nil
+}
+
+// trailFindings lists a trail's findings by severity, then location.
+func trailFindings(db attribution.Querier, trailID string) ([]review.TrailFinding, error) {
+	rows, err := db.Query(`SELECT finding_id,severity,summary,COALESCE(file,''),COALESCE(line,0),status
+FROM trail_findings WHERE trail_id=?
+ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END,
+COALESCE(file,''),COALESCE(line,0),finding_id`, trailID)
+	if err != nil {
+		return nil, fmt.Errorf("listing trail findings: %w", err)
+	}
+	defer rows.Close()
+	findings := []review.TrailFinding{}
+	for rows.Next() {
+		var f review.TrailFinding
+		if err := rows.Scan(&f.ID, &f.Severity, &f.Summary, &f.File, &f.Line, &f.Status); err != nil {
+			return nil, err
+		}
+		findings = append(findings, f)
+	}
+	return findings, rows.Err()
+}
+
+// writeTrailsMarkdown appends each trail with its goal, status, step range and
+// findings. level is the heading prefix of one trail.
+func writeTrailsMarkdown(b *strings.Builder, level string, trails []review.Trail, red redact.Redactor) {
+	for _, t := range trails {
+		fmt.Fprintf(b, "\n%s Trail `%s`: %s\n\n", level, strings.ReplaceAll(t.ID, "`", "'"), red.Text(t.Title))
+		fmt.Fprintf(b, "- Goal: %s\n- Status: %s\n- Steps: %d..%d\n", red.Text(t.Goal), red.Text(t.Status), t.BaseStep, t.HeadStep)
+		if len(t.Findings) == 0 {
+			b.WriteString("- Findings: none recorded\n")
+			continue
+		}
+		b.WriteString("\n| Severity | Location | Finding | Status |\n| --- | --- | --- | --- |\n")
+		for _, f := range t.Findings {
+			location := "—"
+			if l := f.Location(); l != "" {
+				location = "`" + strings.ReplaceAll(l, "`", "'") + "`"
+			}
+			fmt.Fprintf(b, "| %s | %s | %s | %s |\n", tableCell(red.Text(f.Severity), 20), location, tableCell(red.Text(f.Summary), 200), tableCell(red.Text(f.Status), 20))
+		}
+	}
 }

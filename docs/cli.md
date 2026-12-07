@@ -74,7 +74,7 @@ adapter; `trace uninstall` removes all integrations of the repository.
 | `trace timeline` | Show the fine-grained edit timeline |
 | `trace dag` | Show the causal graph of edits |
 | `trace experts [--path PREFIX]` | Rank agents by recorded provenance for code scopes |
-| `trace trail create\|list\|show\|update\|close\|extend\|review\|findings\|finding` | Group recorded history under a goal and attach review findings (`review`, `findings [--status]`, `finding resolve\|dismiss`) |
+| `trace trail create\|list\|show\|update\|close\|extend\|review\|findings\|finding` | Group recorded history under a goal and attach review findings (`show` includes findings; `review [--format text\|markdown\|sarif]`, `findings [--status]`, `finding resolve\|dismiss`) |
 | `trace comments add FILE LINE BODY...` / `trace comments list [FILE]` | Manage review comments anchored to lines |
 | `trace context [QUERY] [--path FILE]` | Combine history, memory and code context; see [companions](companions.md) |
 | `trace tui` | Open the [terminal UI](tui.md) |
@@ -170,7 +170,7 @@ Each file groups its ranges into conversations. A line written by a recorded age
 
 ## Markdown session export
 
-`trace export --format markdown --out DIR` writes `DIR/<session-id>.md` (mode 0600) for every recorded session, or only the one named by `--session`. Each file lists the agent and times, then for each turn its step, prompt (up to 4000 characters), a response summary (the turn's last recorded assistant message, up to 1500 characters) and the files its recorded edits touched with their edit kinds. Prompts and responses are passed through the redactor again on export; secret paths and `.traceignore`d paths are left out. No file contents, reasoning or tool inputs are written. `--json` prints the written `files`. With no recorded sessions the directory is still created and nothing is written.
+`trace export --format markdown --out DIR` writes `DIR/<session-id>.md` (mode 0600) for every recorded session, or only the one named by `--session`. Each file lists the agent and times, then for each turn its step, prompt (up to 4000 characters), a response summary (the turn's last recorded assistant message, up to 1500 characters) and the files its recorded edits touched with their edit kinds. A Trails section lists each trail whose step range covers a turn of the session, with its goal, status, step range and findings (severity, location, summary and status). Prompts and responses are passed through the redactor again on export; secret paths and `.traceignore`d paths are left out. No file contents, reasoning or tool inputs are written. `--json` prints the written `files`. With no recorded sessions the directory is still created and nothing is written.
 
 ## Pull request provenance
 

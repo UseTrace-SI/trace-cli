@@ -217,12 +217,21 @@ official schema (rule `trace-review/finding`; `critical`/`high` map to `error`,
 Locations are repository-relative URIs under `%SRCROOT%`. Both formats need
 launched reviewers and cannot be combined with `--json` or `--no-launch`.
 
+When the review runs through `trace trail review`, both formats also carry the
+trail: its id, title, goal, status, step range and stored findings. Markdown adds
+a compact Trail section. SARIF puts the trail in
+`runs[].properties.traceTrail` and adds `trailId` and the matching
+`trailFinding` (`id`, `status`) to each result's properties. These fields are
+absent when no trail is involved, so ordinary review output is unchanged.
+
 ### JSON output
 
 `--json` keeps the existing report and, in structured mode, adds `findings`
 (or `unstructured: true`) to each result, a `judge` result, the consolidated
 `findings` and `findings_source` (`judge` or `merged`). `--no-launch` prints
 the reviewer prompts and, with `--judge`, the judge prompt template.
+`trace trail review --json` instead reports the trail's `trail_id`, `title`,
+`goal`, `status`, `base_step`, `head_step`, `findings_source` and `findings`.
 
 For a committed review with `--json --no-launch`, `preview.version` is `1`.
 `preview.files` contains up to 128 redacted display paths and
