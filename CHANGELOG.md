@@ -81,7 +81,8 @@ what has been verified and how.
 - **Export and import.** Agent Trace records, per-session Markdown, pull
   request provenance Markdown and portable history bundles
   (`trace export`, `trace handoff`, `trace import --bundle`); read-only import
-  of git-ai authorship notes (`trace import --from git-ai`); opt-in
+  of git-ai authorship notes (`trace import --from git-ai`); backfill of Aider
+  and Continue chat histories (`trace import --from aider|continue`); opt-in
   `Trace-Turn:` commit trailers (`trace config set commit-trailer on`).
 - **MCP server.** `trace mcp` serves 18 read-only tools over standard input
   and output and is registered in `.mcp.json` by `trace init`.

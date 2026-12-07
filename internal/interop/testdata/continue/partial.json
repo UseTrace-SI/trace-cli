@@ -1,0 +1,7 @@
+{
+  "sessionId": "cont-2",
+  "history": [
+    { "message": { "role": "assistant", "content": "orphan answer" } },
+    { "message": { "role": "user", "content": "" } }
+  ]
+}

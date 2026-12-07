@@ -501,5 +501,28 @@ INSERT OR IGNORE INTO schema_version(version) VALUES(17);`); err != nil {
 			return err
 		}
 	}
+	var n23 int
+	if err := db.QueryRow("SELECT COUNT(*) FROM schema_version WHERE version=23").Scan(&n23); err != nil {
+		return fmt.Errorf("checking session source migration: %w", err)
+	}
+	if n23 == 0 {
+		// Imported chat histories keep where they came from. Local sessions
+		// leave it empty; the column is additive for sync and bundles.
+		if err := migrateVersion(db, 23, func(tx *sql.Tx) error {
+			present, err := hasColumn(tx, "sessions", "source")
+			if err != nil {
+				return err
+			}
+			if present {
+				return nil
+			}
+			if _, err := tx.Exec("ALTER TABLE sessions ADD COLUMN source TEXT"); err != nil {
+				return fmt.Errorf("adding session source: %w", err)
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
 	return nil
 }

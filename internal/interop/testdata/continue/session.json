@@ -1,0 +1,35 @@
+{
+  "sessionId": "cont-1",
+  "title": "Retry work",
+  "workspaceDirectory": "/work/repo",
+  "dateCreated": "2026-01-02T03:04:05Z",
+  "history": [
+    {
+      "message": { "role": "user", "content": "add retry" },
+      "contextItems": [{ "type": "file", "filepath": "client.go" }]
+    },
+    {
+      "message": {
+        "role": "assistant",
+        "content": "Done.",
+        "toolCalls": [{ "function": { "name": "edit_file" } }]
+      }
+    },
+    { "message": { "role": "tool", "content": "ok" } },
+    {
+      "message": {
+        "role": "user",
+        "content": [
+          { "type": "text", "text": "now test" },
+          { "type": "image", "text": "" }
+        ]
+      }
+    },
+    {
+      "message": {
+        "role": "assistant",
+        "content": [{ "type": "text", "text": "Tests pass." }]
+      }
+    }
+  ]
+}
