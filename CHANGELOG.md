@@ -56,8 +56,8 @@ what has been verified and how.
   reviewers (Claude Code, Codex) on unstaged, staged or committed changes,
   with an optional judge, recorded intent, team rules, Trace Graph impact
   evidence, Trace Brain decisions, GitHub pull request input, follow-up
-  reviews, file and section selection, and text, Markdown, SARIF 2.1.0 and
-  JSON output.
+  reviews, file and section selection, a `--fail-on` severity gate for CI, and
+  text, Markdown, SARIF 2.1.0 and JSON output.
 - **Trails.** `trace trail create|list|show|update|close|extend` groups recorded
   history under a title, goal and lifecycle status (`open`, `review`, `done`,
   `closed`). `trace trail review <trail>` reuses `trace review` and attaches

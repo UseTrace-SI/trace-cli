@@ -284,3 +284,52 @@ func TestEmptyAnswersAreReported(t *testing.T) {
 		t.Fatalf("judge prompt: %s", p)
 	}
 }
+
+func TestSeverityThresholds(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		severity string
+		minimum  string
+		want     bool
+	}{
+		{"critical meets critical", Critical, Critical, true},
+		{"high meets critical", High, Critical, false},
+		{"medium meets critical", Medium, Critical, false},
+		{"low meets critical", Low, Critical, false},
+		{"info meets critical", Info, Critical, false},
+		{"critical meets high", Critical, High, true},
+		{"high meets high", High, High, true},
+		{"medium meets high", Medium, High, false},
+		{"low meets high", Low, High, false},
+		{"info meets high", Info, High, false},
+		{"critical meets medium", Critical, Medium, true},
+		{"high meets medium", High, Medium, true},
+		{"medium meets medium", Medium, Medium, true},
+		{"low meets medium", Low, Medium, false},
+		{"info meets medium", Info, Medium, false},
+		{"critical meets low", Critical, Low, true},
+		{"high meets low", High, Low, true},
+		{"medium meets low", Medium, Low, true},
+		{"low meets low", Low, Low, true},
+		{"info meets low", Info, Info, true},
+		{"info does not meet low", Info, Low, false},
+		{"unknown severity", "bogus", Low, false},
+		{"unknown minimum", High, "bogus", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := SeverityAtLeast(tc.severity, tc.minimum); got != tc.want {
+				t.Fatalf("SeverityAtLeast(%q, %q) = %v, want %v", tc.severity, tc.minimum, got, tc.want)
+			}
+		})
+	}
+	none := []Finding{}
+	if AnySeverityAtLeast(none, Critical) {
+		t.Fatal("no findings must not meet a threshold")
+	}
+	if !AnySeverityAtLeast([]Finding{{Severity: Info}, {Severity: High}}, High) {
+		t.Fatal("a matching finding anywhere in the list must meet the threshold")
+	}
+	if AnySeverityAtLeast([]Finding{{Severity: Info}, {Severity: Low}}, Medium) {
+		t.Fatal("findings below the threshold must not meet it")
+	}
+}

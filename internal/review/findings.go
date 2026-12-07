@@ -26,6 +26,28 @@ const (
 
 var severityRank = map[string]int{Critical: 0, High: 1, Medium: 2, Low: 3, Info: 4}
 
+// SeverityAtLeast reports whether severity is at least as severe as minimum.
+// Unknown severities never meet a threshold, and Info meets only itself.
+func SeverityAtLeast(severity, minimum string) bool {
+	s, ok := severityRank[severity]
+	if !ok {
+		return false
+	}
+	m, ok := severityRank[minimum]
+	return ok && s <= m
+}
+
+// AnySeverityAtLeast reports whether any finding is at least as severe as
+// minimum.
+func AnySeverityAtLeast(findings []Finding, minimum string) bool {
+	for _, f := range findings {
+		if SeverityAtLeast(f.Severity, minimum) {
+			return true
+		}
+	}
+	return false
+}
+
 // Bounds applied to every parsed finding.
 const (
 	MaxFindings    = 200

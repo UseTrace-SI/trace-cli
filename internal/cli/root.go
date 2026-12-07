@@ -99,11 +99,27 @@ func Execute(version, commit, date string) int {
 	}
 	if err != nil {
 		var agentErr agentExit
-		if errors.As(err, &agentErr) {
-			return agentErr.code
+		var gateErr gateExit
+		if !errors.As(err, &agentErr) && !errors.As(err, &gateErr) {
+			fmt.Fprintln(os.Stderr, err)
 		}
-		fmt.Fprintln(os.Stderr, err)
-		return 1
 	}
-	return 0
+	return exitCode(err)
+}
+
+// exitCode maps a command error to the process exit status: a review gate hit
+// is 2, a wrapped agent's status is preserved, and anything else is 1.
+func exitCode(err error) int {
+	if err == nil {
+		return 0
+	}
+	var gate gateExit
+	if errors.As(err, &gate) {
+		return 2
+	}
+	var agentErr agentExit
+	if errors.As(err, &agentErr) {
+		return agentErr.code
+	}
+	return 1
 }

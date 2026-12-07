@@ -33,6 +33,7 @@ trace review --agents claude-code,codex --format sarif > review.sarif
 trace review --agent codex --with-provenance --format markdown   # PR-comment-ready, with recorded intent
 trace review --rev 'origin/main...HEAD' --agent codex --with-provenance --format markdown
 trace review --rev 'origin/main...HEAD' --agent codex --structured --json > review.json
+trace review --rev 'origin/main...HEAD' --agent codex --fail-on high      # exit 2 on a high or critical finding
 trace review --rev 'origin/main...HEAD' --agent codex --rules REVIEW.md --no-launch
 trace review --rev 'origin/main...HEAD' --agent codex --with-impact --no-launch
 trace review --rev 'origin/main...HEAD' --agent codex --decision-query 'storage migrations' --no-launch
@@ -50,7 +51,9 @@ without calling a provider. Use it to inspect exactly what would be sent.
 
 `--json` returns per-reviewer results and preserves successful results when
 another reviewer fails. The command exits non-zero when any reviewer or the
-judge fails or times out; completed results are still printed.
+judge fails or times out; completed results are still printed. With
+`--fail-on`, it also exits 2 when a finding meets the severity threshold; see
+[Severity gate](#severity-gate).
 
 `trace review --structured --json` with one reviewer exports line-anchored
 findings for an editor. The VS Code review action uses
@@ -173,6 +176,25 @@ on a deleted or binary file) is dropped. At most 200 findings per answer are
 kept. An answer that is not in the schema is kept as raw text and marked
 `unstructured`; an empty answer is reported as "no answer".
 
+### Severity gate
+
+`--fail-on LEVEL` makes consolidated findings a CI gate. LEVEL is `none`
+(the default, which keeps the previous behavior), `critical`, `high`, `medium`
+or `low`. The command exits 2 when at least one consolidated finding is at or
+above LEVEL: a `critical` finding meets every selectable threshold, a `high`
+finding meets `high`, `medium` and `low`, and an `info` finding meets none
+because `info` is not selectable. The gate applies to the findings the report
+consolidated, from the judge or merged locally, and works with text, JSON,
+Markdown and SARIF output. `--fail-on` implies structured findings, so the
+reviewers are asked for the findings schema even without `--structured`,
+`--judge` or a non-text `--format`.
+
+Reviewer and judge failures keep their existing exit status (1) and take
+precedence over the gate, because the findings may be incomplete. A preview
+(`--no-launch`) or a follow-up with no reviewable changes has no findings to
+gate and exits 0. `trace trail review` accepts the same flag: it attaches the
+findings to the trail before reporting the gate status.
+
 ### Judge
 
 `--judge NAME` runs one more sandboxed agent after the reviewers finish. It
@@ -214,8 +236,10 @@ bidirectional overrides from model answers.
 official schema (rule `trace-review/finding`; `critical`/`high` map to `error`,
 `medium` to `warning`, `low`/`info` to `note`; raw answers use
 `trace-review/unstructured`; failed runs set `executionSuccessful: false`).
-Locations are repository-relative URIs under `%SRCROOT%`. Both formats need
-launched reviewers and cannot be combined with `--json` or `--no-launch`.
+Each result also carries its normalized severity in
+`properties.severity`. Locations are repository-relative URIs under
+`%SRCROOT%`. Both formats need launched reviewers and cannot be combined with
+`--json` or `--no-launch`.
 
 When the review runs through `trace trail review`, both formats also carry the
 trail: its id, title, goal, status, step range and stored findings. Markdown adds
@@ -228,7 +252,9 @@ absent when no trail is involved, so ordinary review output is unchanged.
 
 `--json` keeps the existing report and, in structured mode, adds `findings`
 (or `unstructured: true`) to each result, a `judge` result, the consolidated
-`findings` and `findings_source` (`judge` or `merged`). `--no-launch` prints
+`findings` and `findings_source` (`judge` or `merged`). Every finding object
+carries its normalized `severity` (`critical`, `high`, `medium`, `low` or
+`info`). `--no-launch` prints
 the reviewer prompts and, with `--judge`, the judge prompt template.
 `trace trail review --json` instead reports the trail's `trail_id`, `title`,
 `goal`, `status`, `base_step`, `head_step`, `findings_source` and `findings`.

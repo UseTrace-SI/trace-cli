@@ -320,11 +320,14 @@ evidence and Brain decisions:
 ```sh
 trace review --agents claude-code,codex --judge claude-code
 trace review --rev 'origin/main...HEAD' --agent codex --no-launch
+trace review --rev 'origin/main...HEAD' --agent codex --fail-on high
 ```
 
 It is a Preview. [Independent review](review.md) documents every option,
 including GitHub pull request input, follow-up reviews, file and section
-selection, and the Markdown, SARIF and JSON output formats.
+selection, the `--fail-on` severity gate (exit 2 when a finding is at or above
+the selected level; reviewer failures still exit 1), and the Markdown, SARIF
+and JSON output formats.
 
 ## Signing in and sync
 

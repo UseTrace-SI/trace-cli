@@ -2,6 +2,8 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -334,6 +336,43 @@ func TestTrailReviewOutputFormats(t *testing.T) {
 				t.Fatalf("trail review: %v\n%s", err, out)
 			}
 			tc.check(t, out)
+		})
+	}
+}
+
+func TestTrailReviewFailOnGate(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		severity string
+		failOn   string
+		wantGate bool
+	}{
+		{"below threshold", "medium", "high", false},
+		{"at threshold", "high", "high", true},
+		{"above threshold", "critical", "high", true},
+		{"threshold none", "critical", "none", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := trailRepo(t, 2)
+			created := createTrail(t, root)
+			stageTrailFile(t, root, "source.go", "package source\n")
+			installReviewStubs(t, map[string]string{
+				"codex.reviewer": fmt.Sprintf(`{"findings":[{"file":"source.go","start_line":1,"severity":%q,"title":"Hard-coded key"}]}`, tc.severity),
+			})
+			out, err := runTrail(t, root, true, "review", created.ID, "--agent", "codex", "--staged", "--fail-on", tc.failOn)
+			var gate gateExit
+			if got := errors.As(err, &gate); got != tc.wantGate {
+				t.Fatalf("gate = %v, want %v (err %v)\n%s", got, tc.wantGate, err, out)
+			}
+			// Findings are attached before the gate status is reported.
+			findingOut, err := runTrail(t, root, true, "findings", created.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var findings []trailFinding
+			if err := json.Unmarshal([]byte(findingOut), &findings); err != nil || len(findings) != 1 || findings[0].Severity != tc.severity {
+				t.Fatalf("attached findings = %+v, %v", findings, err)
+			}
 		})
 	}
 }

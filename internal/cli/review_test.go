@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -95,7 +96,7 @@ func TestReviewRunsBothProvidersAndReportsFailureWithoutDiscardingSuccess(t *tes
 func TestReviewRejectsInvalidRequestsAndGitErrors(t *testing.T) {
 	root := reviewFixture(t)
 	jsonOutput := false
-	for _, args := range [][]string{{"--agents", "codex,codex"}, {"--agents", "codex", "--agent", "claude-code"}, {"--agent", "unknown"}, {"--timeout", "0s"}} {
+	for _, args := range [][]string{{"--agents", "codex,codex"}, {"--agents", "codex", "--agent", "claude-code"}, {"--agent", "unknown"}, {"--timeout", "0s"}, {"--fail-on", "bogus"}, {"--fail-on", "info"}} {
 		cmd := reviewCommand(&root, &jsonOutput)
 		cmd.SetOut(&bytes.Buffer{})
 		cmd.SetErr(&bytes.Buffer{})
@@ -576,5 +577,250 @@ func TestReviewProvenanceRefersToPromptsAcrossHunksAndRedactsPaths(t *testing.T)
 	}
 	if strings.Contains(got, "ghp_aB3") || !strings.Contains(got, "⟨redacted:github-token:") {
 		t.Fatalf("path not redacted:\n%s", got)
+	}
+}
+
+func TestReviewGateThresholds(t *testing.T) {
+	finding := func(severities ...string) []review.Finding {
+		out := make([]review.Finding, len(severities))
+		for i, s := range severities {
+			out[i] = review.Finding{Severity: s, Title: s}
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		name     string
+		failOn   string
+		findings []review.Finding
+		want     bool
+	}{
+		{"threshold none never triggers", "none", finding(review.Critical), false},
+		{"no findings", "critical", nil, false},
+		{"empty findings", "low", []review.Finding{}, false},
+		{"critical at critical", "critical", finding(review.Critical), true},
+		{"high below critical", "critical", finding(review.High), false},
+		{"critical above high", "high", finding(review.Critical), true},
+		{"high at high", "high", finding(review.High), true},
+		{"medium below high", "high", finding(review.Medium), false},
+		{"medium at medium", "medium", finding(review.Medium), true},
+		{"low below medium", "medium", finding(review.Low), false},
+		{"low at low", "low", finding(review.Low), true},
+		{"info below low", "low", finding(review.Info), false},
+		{"one matching finding is enough", "medium", finding(review.Info, review.Medium, review.Low), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := reviewGateTriggered(tc.findings, tc.failOn); got != tc.want {
+				t.Fatalf("reviewGateTriggered(%+v, %q) = %v, want %v", tc.findings, tc.failOn, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestReviewFailOnGate(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		severity string
+		failOn   string
+		wantGate bool
+	}{
+		{"default is none", review.Critical, "", false},
+		{"explicit none", review.Critical, "none", false},
+		{"below threshold", review.Medium, "high", false},
+		{"at threshold", review.High, "high", true},
+		{"above threshold", review.Critical, "high", true},
+		{"lowest selectable threshold", review.Low, "low", true},
+		{"info is below low", review.Info, "low", false},
+		{"no findings", "", "critical", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := reviewFixture(t)
+			answer := `{"findings":[]}`
+			if tc.severity != "" {
+				answer = fmt.Sprintf(`{"findings":[{"file":"source.go","start_line":1,"severity":%q,"title":"Finding"}]}`, tc.severity)
+			}
+			installReviewStubs(t, map[string]string{"codex.reviewer": answer})
+			args := []string{"--agent", "codex", "--structured"}
+			if tc.failOn != "" {
+				args = append(args, "--fail-on", tc.failOn)
+			}
+			out, err := runReview(t, root, true, args...)
+			var gate gateExit
+			if got := errors.As(err, &gate); got != tc.wantGate {
+				t.Fatalf("gate = %v, want %v (err %v)\n%s", got, tc.wantGate, err, out)
+			}
+			if !tc.wantGate && err != nil {
+				t.Fatalf("unexpected review error: %v\n%s", err, out)
+			}
+		})
+	}
+}
+
+// A reviewer failure keeps its existing exit status (1) even when another
+// reviewer's findings would meet the --fail-on threshold.
+func TestReviewFailOnKeepsReviewerFailureExitCode(t *testing.T) {
+	root := reviewFixture(t)
+	installReviewStubs(t, map[string]string{
+		"claude.reviewer":     `{"findings":[{"file":"source.go","start_line":1,"severity":"critical","title":"Hard-coded key"}]}`,
+		"codex.reviewer":      "partial",
+		"codex.reviewer.exit": "exit 3",
+	})
+	out, err := runReview(t, root, true, "--agents", "claude-code,codex", "--fail-on", "critical")
+	if err == nil || !strings.Contains(err.Error(), "codex review failed") {
+		t.Fatalf("reviewer failure not reported: %v\n%s", err, out)
+	}
+	var gate gateExit
+	if errors.As(err, &gate) {
+		t.Fatal("a reviewer failure must not be reported as the gate")
+	}
+	if code := exitCode(err); code != 1 {
+		t.Fatalf("reviewer failure exit code = %d, want 1", code)
+	}
+}
+
+func TestExitCodeForReviewOutcomes(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want int
+	}{
+		{"success", nil, 0},
+		{"reviewer failure", errors.New("codex review failed"), 1},
+		{"reviewer failure through trail wrap", fmt.Errorf("reviewing trail t: %w", errors.New("codex review failed")), 1},
+		{"wrapped agent status", agentExit{code: 7}, 7},
+		{"agent status through trail wrap", fmt.Errorf("reviewing trail t: %w", agentExit{code: 3}), 3},
+		{"gate", gateExit{}, 2},
+		{"gate through trail wrap", fmt.Errorf("reviewing trail t: %w", gateExit{}), 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := exitCode(tc.err); got != tc.want {
+				t.Fatalf("exitCode(%v) = %d, want %d", tc.err, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestReviewSeverityIsPresentInEveryOutput(t *testing.T) {
+	answer := `{"findings":[{"file":"source.go","start_line":1,"severity":"critical","title":"Hard-coded key"},{"file":"literal[1].go","start_line":1,"severity":"low","title":"Odd name"}]}`
+	for _, tc := range []struct {
+		name       string
+		jsonOutput bool
+		args       []string
+		check      func(*testing.T, string)
+	}{
+		{
+			name:       "json",
+			jsonOutput: true,
+			check: func(t *testing.T, out string) {
+				var report reviewReport
+				if err := json.Unmarshal([]byte(out), &report); err != nil || report.Findings == nil {
+					t.Fatalf("JSON report: %v\n%s", err, out)
+				}
+				got := *report.Findings
+				if len(got) != 2 || got[0].Severity != review.Critical || got[1].Severity != review.Low {
+					t.Fatalf("JSON findings lack severity: %+v", got)
+				}
+			},
+		},
+		{
+			name: "markdown",
+			args: []string{"--format", "markdown"},
+			check: func(t *testing.T, out string) {
+				for _, want := range []string{"| critical |", "| low |"} {
+					if !strings.Contains(out, want) {
+						t.Fatalf("markdown lacks %q:\n%s", want, out)
+					}
+				}
+			},
+		},
+		{
+			name: "sarif",
+			args: []string{"--format", "sarif"},
+			check: func(t *testing.T, out string) {
+				var doc struct {
+					Runs []struct {
+						Results []struct {
+							Level      string `json:"level"`
+							Properties struct {
+								Severity string `json:"severity"`
+							} `json:"properties"`
+						} `json:"results"`
+					} `json:"runs"`
+				}
+				if err := json.Unmarshal([]byte(out), &doc); err != nil {
+					t.Fatalf("SARIF: %v\n%s", err, out)
+				}
+				results := doc.Runs[0].Results
+				if len(results) != 2 || results[0].Properties.Severity != review.Critical || results[0].Level != "error" ||
+					results[1].Properties.Severity != review.Low || results[1].Level != "note" {
+					t.Fatalf("SARIF results lack severity: %+v", results)
+				}
+			},
+		},
+		{
+			name: "text",
+			check: func(t *testing.T, out string) {
+				for _, want := range []string{"[critical] source.go:1 Hard-coded key", "[low] literal[1].go:1 Odd name"} {
+					if !strings.Contains(out, want) {
+						t.Fatalf("text lacks %q:\n%s", want, out)
+					}
+				}
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := reviewFixture(t)
+			installReviewStubs(t, map[string]string{"codex.reviewer": answer})
+			args := append([]string{"--agent", "codex", "--structured"}, tc.args...)
+			out, err := runReview(t, root, tc.jsonOutput, args...)
+			if err != nil {
+				t.Fatalf("review: %v\n%s", err, out)
+			}
+			tc.check(t, out)
+		})
+	}
+}
+
+// The gate's process exit status is checked through the real binary: 2 when a
+// finding meets the threshold, 0 otherwise, and 1 when a reviewer fails.
+func TestReviewFailOnExitStatus(t *testing.T) {
+	bin := buildTrace(t)
+	for _, tc := range []struct {
+		name     string
+		severity string
+		failOn   string
+		exit     string
+		want     int
+	}{
+		{"at threshold", review.High, "high", "", 2},
+		{"above threshold", review.Critical, "high", "", 2},
+		{"below threshold", review.Medium, "high", "", 0},
+		{"none", review.Critical, "none", "", 0},
+		{"reviewer failure keeps exit 1", review.Critical, "critical", "exit 3", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := reviewFixture(t)
+			installReviewStubs(t, map[string]string{
+				"codex.reviewer":      fmt.Sprintf(`{"findings":[{"file":"source.go","start_line":1,"severity":%q,"title":"Finding"}]}`, tc.severity),
+				"codex.reviewer.exit": tc.exit,
+			})
+			cmd := exec.Command(bin, "review", "--repo", root, "--agent", "codex", "--json", "--fail-on", tc.failOn)
+			cmd.Dir = root
+			var stdout, stderr bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
+			err := cmd.Run()
+			code := 0
+			var exit *exec.ExitError
+			if errors.As(err, &exit) {
+				code = exit.ExitCode()
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if code != tc.want {
+				t.Fatalf("exit = %d, want %d (stderr %q, stdout %s)", code, tc.want, stderr.String(), stdout.String())
+			}
+			if code == 2 && stderr.Len() != 0 {
+				t.Fatalf("the gate must exit quietly, stderr = %q", stderr.String())
+			}
+		})
 	}
 }
