@@ -95,6 +95,3 @@ your environment and permissions. Unrelated programs that share the prefix
 also appear in the help output; for example, the Linux tracing tool
 `trace-cmd` is listed as `plugin: cmd`. They are not part of Trace. A built-in
 command always takes precedence over a discovered program of the same name.
-
-Programs named `trace-agent-<name>` are additionally offered as
-`trace agent <name>`, and `trace agent external list` lists them.

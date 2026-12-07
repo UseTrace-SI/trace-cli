@@ -36,7 +36,6 @@ Contents: [commands](#commands) · [search and line lookup](#search-and-line-loo
 | `trace agents` | List user-level integrations with their detected, configured and paused state |
 | `trace agent add NAME [--force]` | Enable one more agent adapter in an initialized repository |
 | `trace agent remove NAME` | Remove one agent adapter and its installed hooks |
-| `trace agent external list` | List external agent programs (`trace-agent-<name>`) found on `PATH` |
 | `trace status` | Show daemon, session and storage status |
 | `trace doctor [--bundle FILE]` | Check setup, store size against `TRACE_MAX_STORE_BYTES` and recently dropped hook events. The bundle contains check results, not daemon log contents |
 | `trace gc [--keep-days N] [--dry-run]` | Remove expired history and unused blobs. The daemon also runs it automatically with the default 30-day retention at most once a day (hourly while `.trace` exceeds `TRACE_MAX_STORE_BYTES`, default 5 GiB), never while sync is configured; `TRACE_AUTO_GC=0` turns that off |
