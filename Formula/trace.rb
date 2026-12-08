@@ -1,28 +1,29 @@
 class Trace < Formula
   desc "Local coding-agent history and rewind"
   homepage "https://usetrace.si"
-  version "1.1.0-solo.4"
+  version "0.0.1"
+  version_scheme 1
   license "Apache-2.0"
 
   on_macos do
     on_arm do
-      url "https://usetrace.si/downloads/v1.1.0-solo.4/trace_1.1.0-solo.4_darwin_arm64.tar.gz"
-      sha256 "9c2c17c46774b9db6b4ab9cb40ca209ca41b3a32d8e3326e02df61fb138e1659"
+      url "https://usetrace.si/downloads/v0.0.1/trace_0.0.1_darwin_arm64.tar.gz"
+      sha256 "39148836950a4d304ec8117fba9f3d06e00e7e97a2a593c06bb72310d60ea16e"
     end
     on_intel do
-      url "https://usetrace.si/downloads/v1.1.0-solo.4/trace_1.1.0-solo.4_darwin_amd64.tar.gz"
-      sha256 "c0868f04fdd487623780ff97674597a6e9ff9adbc5d0949adf9f60b5328ee9c8"
+      url "https://usetrace.si/downloads/v0.0.1/trace_0.0.1_darwin_amd64.tar.gz"
+      sha256 "9dba3352beb1f5f67fdd0d23353f24339b910c4a38656488cd0127bc3e59a662"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://usetrace.si/downloads/v1.1.0-solo.4/trace_1.1.0-solo.4_linux_arm64.tar.gz"
-      sha256 "548e29e213a307c6ebf57c4089505cdbed2954d2487730264ebc446227194ddc"
+      url "https://usetrace.si/downloads/v0.0.1/trace_0.0.1_linux_arm64.tar.gz"
+      sha256 "9f17fe6058c87336448d0da390127c7a3407039e361a817359c1cecdcb4cb87b"
     end
     on_intel do
-      url "https://usetrace.si/downloads/v1.1.0-solo.4/trace_1.1.0-solo.4_linux_amd64.tar.gz"
-      sha256 "23ec1527f1d7e68654a4e3a9ed8231bead1696eefdd70b510048a1ecddaa5ccb"
+      url "https://usetrace.si/downloads/v0.0.1/trace_0.0.1_linux_amd64.tar.gz"
+      sha256 "50303bf60e261746010a8c9130b6877fd5c40d3f2cf6e926783e87b056aa3a2a"
     end
   end
 
