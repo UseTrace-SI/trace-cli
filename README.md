@@ -4,7 +4,7 @@ Trace records every turn of your coding agents in the repository they work in, s
 
 It is a single local program for macOS and Linux, with a [Windows preview](docs/windows.md). History stays in a `.trace/` directory that Git ignores; no account is needed.
 
-> **Project status:** 0.0.1 is the first public version line and is early software. Claude Code (macOS and Linux) and Factory Droid (Linux) are verified against the real agents; every other integration, Codex included, is a Preview. [Status](docs/status.md) lists what has and has not been verified.
+> **Project status:** 0.0.1 is the first public version line and is early software. Claude Code (macOS and Linux), Factory Droid, OpenCode and Antigravity CLI (Linux) are verified against the real agents; every other integration, Codex included, is a Preview. [Status](docs/status.md) lists what has and has not been verified.
 
 ## Contents
 
@@ -159,14 +159,16 @@ A terminal view of the timeline, diffs, line lookups, Brain, Graph, sync and sta
 | --- | --- | --- |
 | Claude Code | Real macOS and Linux capture, file edit, completed turn and keyframe | Interruption and resume with the real agent |
 | Factory Droid | Real Linux capture with `droid exec`, file edit, completed turn and keyframe | Any live run on macOS; interruption, resume and subagents; project and user-wide hooks together |
+| OpenCode | Real Linux capture of OpenCode 2.x with `opencode run` through the per-repository database reader (`trace init --agent opencode`), file edit, completed turn and keyframe | Any live run on macOS; interruption and resume; the user-wide observer plugin (`trace setup --agent opencode`), which records the prompt but does not close the turn |
+| Antigravity CLI | Real Linux capture in an interactive session, file edit, completed turn and keyframe | Any live run on macOS; interruption and resume; print mode (`agy -p`), which exits before the hooks that end a turn |
 
 **Preview** integrations are implemented and covered by offline tests, but not verified against the live agent in this release; expect gaps. Codex (`codex`) passed live macOS capture, interruption and resume with earlier builds and is a Preview in 0.0.1 until that run is repeated.
 
 | Kind | Agents (name) |
 | --- | --- |
-| Hooks, plugins or extensions, per repository or user-wide | Cursor Agent (`cursor`), Windsurf Cascade (`windsurf`), Copilot CLI (`copilot`), Gemini CLI (`gemini`), Qwen Code (`qwen`), Amp (`amp`), Pi (`pi`), Oh My Pi (`omp`), Kilo (`kilo`), OpenCode (`opencode`), OpenClaude (`openclaude`), Kiro (`kiro`), OpenHands CLI (`openhands`), Cline CLI (`cline`) |
+| Hooks, plugins or extensions, per repository or user-wide | Cursor Agent (`cursor`), Windsurf Cascade (`windsurf`), Copilot CLI (`copilot`), Gemini CLI (`gemini`), Qwen Code (`qwen`), Amp (`amp`), Pi (`pi`), Oh My Pi (`omp`), Kilo (`kilo`), OpenClaude (`openclaude`), Kiro (`kiro`), OpenHands CLI (`openhands`), Cline CLI (`cline`) |
 | User-wide only | Kimi Code CLI (`kimi`), Auggie (`auggie`), Poolside (`poolside`), Hermes (`hermes`), Zoo Code (`zoo`) |
-| Per repository only | Antigravity CLI (`agy`), Grok Build (`grok`), Goose (`goose`) |
+| Per repository only | Grok Build (`grok`), Goose (`goose`) |
 | SDK and scripting bridges | LangGraph (`langgraph`), CrewAI (`crewai`), Aider (`aider`), Codebuff (`codebuff`) |
 | Headless launchers (`trace run`) | Continue (`continue`), Mistral Vibe (`vibe`), Crush (`crush`), Aider (`aider`) |
 | Editors speaking the Agent Client Protocol | Any ACP agent through `trace acp -- <agent>`, for example in Zed or a JetBrains IDE |

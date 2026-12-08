@@ -28,7 +28,7 @@ func ownHooks() map[string]any {
 		"SessionStart":  []any{handler("SessionStart")},
 		"PreInvocation": []any{handler("PreInvocation")},
 		"PostToolUse": []any{map[string]any{
-			"matcher": "write_to_file|replace_file_content|multi_replace_file_content|run_command",
+			"matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|run_command",
 			"hooks":   []any{handler("PostToolUse")},
 		}},
 		"Stop": []any{handler("Stop")},

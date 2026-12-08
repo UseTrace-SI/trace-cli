@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -220,5 +221,60 @@ func TestRunWaitsForSchema(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("poller did not stop")
+	}
+}
+
+// OpenCode 2.x: the prompt is on the user message, tools name themselves in
+// "name" with a relative "path", parts are keyed by message and position, and
+// an idle message ends the turn.
+func TestPollOpenCodeV2Layout(t *testing.T) {
+	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "fixture.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, q := range []string{
+		`CREATE TABLE session_v2 (id TEXT PRIMARY KEY, directory TEXT)`,
+		`CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, time_updated INTEGER, data TEXT)`,
+		`CREATE TABLE session_part (message_id TEXT, session_id TEXT, ordinal INTEGER, type TEXT, call_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT)`,
+		`INSERT INTO session_v2 VALUES ('s','/repo'),('other','/other')`,
+		`INSERT INTO session_message VALUES ('u','s','user',1,1,1,'{"text":"fix","files":[]}'),('a','s','assistant',2,2,2,'{"agent":"build"}'),('x','other','user',1,1,1,'{"text":"other"}')`,
+		`INSERT INTO session_part VALUES ('a','s',0,'reasoning',NULL,2,3,'{"type":"reasoning","text":"plan","time":{"start":2,"end":3}}')`,
+		`INSERT INTO session_part VALUES ('a','s',1,'tool','c1',3,4,'{"type":"tool","name":"write","state":{"status":"completed","input":{"path":"main.go","content":"x"}}}')`,
+		`INSERT INTO session_part VALUES ('a','s',2,'tool','c2',4,5,'{"type":"tool","name":"shell","state":{"status":"completed","input":{"command":"go test"}}}')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var cursor pollCursor
+	if err := initializeCursor(context.Background(), db, "/repo", &cursor); err != nil {
+		t.Fatal(err)
+	}
+	if !cursor.v2 {
+		t.Fatal("OpenCode 2.x layout not detected")
+	}
+	cursor = pollCursor{v2: true}
+	var got []event.Event
+	consume := func(ev event.Event) error { got = append(got, ev); return nil }
+	if err := poll(context.Background(), db, "/repo", &cursor, consume); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO session_message VALUES ('i','s','idle',3,6,6,'{"outcome":"succeeded"}')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := poll(context.Background(), db, "/repo", &cursor, consume); err != nil {
+		t.Fatal(err)
+	}
+	var kinds []string
+	for _, ev := range got {
+		kinds = append(kinds, string(ev.Kind))
+	}
+	want := []string{string(event.TurnStart), string(event.TurnContext), string(event.ToolEdit), string(event.ToolEdit), string(event.TurnEnd)}
+	if !slices.Equal(kinds, want) {
+		t.Fatalf("events %v, want %v", kinds, want)
+	}
+	if got[0].Prompt != "fix" || got[2].ToolName != "write" || len(got[2].Paths) != 1 || got[2].Paths[0] != "/repo/main.go" || got[3].ToolName != "bash" {
+		t.Fatalf("events: %+v", got)
 	}
 }

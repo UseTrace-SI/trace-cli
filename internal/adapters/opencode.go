@@ -21,7 +21,7 @@ type opencodeAdapter struct {
 func (opencodeAdapter) Name() string { return "opencode" }
 
 func (opencodeAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "OpenCode", Verification: Preview}
+	return Capabilities{DisplayName: "OpenCode", Verification: Verified}
 }
 
 // opencodeV1Global is the plugin for OpenCode versions before the current

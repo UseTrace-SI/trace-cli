@@ -10,7 +10,7 @@ type agyAdapter struct{ Hooks }
 func (agyAdapter) Name() string { return "agy" }
 
 func (agyAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "Antigravity CLI", Verification: Preview}
+	return Capabilities{DisplayName: "Antigravity CLI", Verification: Verified}
 }
 
 // HookResponse: Antigravity waits for a reply to every hook and an explicit

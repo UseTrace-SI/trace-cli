@@ -16,6 +16,7 @@ type hookPayload struct {
 	ToolCall       struct {
 		Name string `json:"name"`
 		Args struct {
+			Path         string `json:"Path"`
 			TargetFile   string `json:"TargetFile"`
 			AbsolutePath string `json:"AbsolutePath"`
 		} `json:"args"`
@@ -39,13 +40,17 @@ func Parse(name string, body []byte, root string) ([]event.Event, error) {
 		ev.Kind = event.TurnStart
 	case "PostToolUse":
 		switch p.ToolCall.Name {
-		case "write_to_file", "replace_file_content", "multi_replace_file_content", "run_command":
+		// write_file and edit_file are current (1.5); the others are earlier names.
+		case "write_file", "edit_file", "write_to_file", "replace_file_content", "multi_replace_file_content", "run_command":
 		default:
 			return nil, nil
 		}
 		ev.Kind = event.ToolEdit
 		ev.ToolName = p.ToolCall.Name
-		path := p.ToolCall.Args.TargetFile
+		path := p.ToolCall.Args.Path
+		if path == "" {
+			path = p.ToolCall.Args.TargetFile
+		}
 		if path == "" {
 			path = p.ToolCall.Args.AbsolutePath
 		}
