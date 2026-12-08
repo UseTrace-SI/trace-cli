@@ -70,13 +70,13 @@ as a reviewer.
 | Agent | `--agent` name | Status | One repository | Every repository | Other |
 | --- | --- | --- | --- | --- | --- |
 | Claude Code | `claude-code` | Verified | Yes | Yes | Launch, review |
-| Codex | `codex` | Verified | Yes | Yes | Launch, review |
+| Codex | `codex` | Preview | Yes | Yes | Launch, review |
 | Cursor Agent | `cursor` | Preview | Yes | Yes | Launch |
 | Windsurf Cascade | `windsurf` | Preview | Yes | Yes | |
 | Copilot CLI | `copilot` | Preview | Yes | Yes | |
 | Gemini CLI | `gemini` | Preview | Yes | Yes | |
 | Qwen Code | `qwen` | Preview | Yes | Yes | |
-| Factory Droid | `factory` | Preview | Yes | Yes | |
+| Factory Droid | `factory` | Verified | Yes | Yes | |
 | Amp | `amp` | Preview | Yes | Yes | |
 | Pi | `pi` | Preview | Yes | Yes | |
 | Oh My Pi | `omp` | Preview | Yes | Yes | |

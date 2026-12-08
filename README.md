@@ -6,7 +6,7 @@ It is a single local program for macOS and Linux, with a [Windows preview](docs/
 
 The product is six pillars: **Capture** (`trace` records every agent turn), **Memory** (Trace Brain), **Code map** (Trace Graph), **Review** (`trace review` and the Trace VS Code extension), **Skills** (Trace Skills for agents) and **Distribution** (install script, Homebrew, Scoop, dev container feature, `setup-trace`).
 
-> **Project status:** 0.0.1 is the first public version line and is early software. Claude Code and Codex are verified against the real agents on macOS; every other integration is a Preview. [Status](docs/status.md) lists what has and has not been verified.
+> **Project status:** 0.0.1 is the first public version line and is early software. Claude Code (macOS and Linux) and Factory Droid (Linux) are verified against the real agents; every other integration, Codex included, is a Preview. [Status](docs/status.md) lists what has and has not been verified.
 
 ## Contents
 
@@ -159,14 +159,14 @@ A terminal view of the timeline, diffs, line lookups, Brain, Graph, sync and sta
 
 | Integration | Verified coverage | Not yet verified |
 | --- | --- | --- |
-| Claude Code | Real macOS capture, file edit, completed turn and keyframe | Interruption and resume with the real agent; any live run on Linux |
-| Codex | Real macOS rollout capture, active-turn interruption, daemon crash and restart, same-thread resume and exact file restoration | Any live run on Linux; a separate acceptance run in trusted-hook mode |
+| Claude Code | Real macOS and Linux capture, file edit, completed turn and keyframe | Interruption and resume with the real agent |
+| Factory Droid | Real Linux capture with `droid exec`, file edit, completed turn and keyframe | Any live run on macOS; interruption, resume and subagents; project and user-wide hooks together |
 
-**Preview** integrations are implemented and covered by offline tests, but not verified against the live agent; expect gaps.
+**Preview** integrations are implemented and covered by offline tests, but not verified against the live agent in this release; expect gaps. Codex (`codex`) passed live macOS capture, interruption and resume with earlier builds and is a Preview in 0.0.1 until that run is repeated.
 
 | Kind | Agents (name) |
 | --- | --- |
-| Hooks, plugins or extensions, per repository or user-wide | Cursor Agent (`cursor`), Windsurf Cascade (`windsurf`), Copilot CLI (`copilot`), Gemini CLI (`gemini`), Qwen Code (`qwen`), Factory Droid (`factory`), Amp (`amp`), Pi (`pi`), Oh My Pi (`omp`), Kilo (`kilo`), OpenCode (`opencode`), OpenClaude (`openclaude`), Kiro (`kiro`), OpenHands CLI (`openhands`), Cline CLI (`cline`) |
+| Hooks, plugins or extensions, per repository or user-wide | Cursor Agent (`cursor`), Windsurf Cascade (`windsurf`), Copilot CLI (`copilot`), Gemini CLI (`gemini`), Qwen Code (`qwen`), Amp (`amp`), Pi (`pi`), Oh My Pi (`omp`), Kilo (`kilo`), OpenCode (`opencode`), OpenClaude (`openclaude`), Kiro (`kiro`), OpenHands CLI (`openhands`), Cline CLI (`cline`) |
 | User-wide only | Kimi Code CLI (`kimi`), Auggie (`auggie`), Poolside (`poolside`), Hermes (`hermes`), Zoo Code (`zoo`) |
 | Per repository only | Antigravity CLI (`agy`), Grok Build (`grok`), Goose (`goose`) |
 | SDK and scripting bridges | LangGraph (`langgraph`), CrewAI (`crewai`), Aider (`aider`), Codebuff (`codebuff`) |
