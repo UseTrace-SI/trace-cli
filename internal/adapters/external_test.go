@@ -125,8 +125,14 @@ func TestExternalDiscoveryPrefersSignedPlugin(t *testing.T) {
 	}
 	// The plugin manager refuses a parent other users can write to, and
 	// t.TempDir follows the umask, so make a private parent like
-	// internal/plugins' own tests do.
-	safe := filepath.Join(t.TempDir(), "state")
+	// internal/plugins' own tests do. The manager also refuses symlinks in the
+	// state path, and macOS keeps t.TempDir under /var -> /private/var, so
+	// resolve the parent first.
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	safe := filepath.Join(base, "state")
 	if err := os.Mkdir(safe, 0700); err != nil {
 		t.Fatal(err)
 	}
