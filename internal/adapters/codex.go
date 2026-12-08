@@ -21,7 +21,7 @@ type codexAdapter struct {
 func (codexAdapter) Name() string { return "codex" }
 
 func (codexAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "Codex", Verification: Verified}
+	return Capabilities{DisplayName: "Codex", Verification: Preview}
 }
 
 // HookResponse: Codex waits for a JSON reply to Stop.
