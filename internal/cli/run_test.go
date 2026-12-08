@@ -144,7 +144,12 @@ func TestRunStillExecutesWhenRecordingUnavailable(t *testing.T) {
 
 func TestRunInteractiveListSingleAndPicker(t *testing.T) {
 	t.Setenv("TRACE_HOME", t.TempDir())
-	root := t.TempDir()
+	// The launcher receives the resolved repository root. On macOS the temp
+	// directory lives under /var, a symlink to /private/var, so resolve it.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v: %s", err, out)
 	}
