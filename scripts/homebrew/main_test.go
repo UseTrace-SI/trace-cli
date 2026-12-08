@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/UseTrace-SI/trace-cli/internal/release"
 )
 
 func TestFormula(t *testing.T) {
@@ -39,5 +41,22 @@ func TestFormulaRejectsMissingArchiveAndBadVersion(t *testing.T) {
 		if _, err := formula(tc.version, []byte(tc.checksums)); err == nil {
 			t.Fatalf("accepted %+v", tc)
 		}
+	}
+}
+
+func TestFormulaCarriesReleaseEpochAsVersionScheme(t *testing.T) {
+	var checksums strings.Builder
+	for _, osName := range []string{"darwin", "linux"} {
+		for _, arch := range []string{"arm64", "amd64"} {
+			fmt.Fprintf(&checksums, "%064x  trace_0.0.1_%s_%s.tar.gz\n", len(checksums.String())+1, osName, arch)
+		}
+	}
+	got, err := formula("0.0.1", []byte(checksums.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf("  version \"0.0.1\"\n  version_scheme %d\n", release.DefaultEpoch)
+	if !strings.Contains(string(got), want) {
+		t.Fatalf("formula lacks %q right after the version line:\n%s", want, got)
 	}
 }
