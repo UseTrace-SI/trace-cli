@@ -74,7 +74,7 @@ adapter; `trace uninstall` removes all integrations of the repository.
 | `trace timeline` | Show the fine-grained edit timeline |
 | `trace dag` | Show the causal graph of edits |
 | `trace experts [--path PREFIX]` | Rank agents by recorded provenance for code scopes |
-| `trace trail create\|list\|show\|update\|close\|extend\|review\|findings\|finding\|eval\|evals\|gate\|stats\|stack` | Group recorded history under a goal, attach review findings and eval evidence, and inspect their acceptance or stacked pull requests (`show` includes findings; `review [--format text\|markdown\|sarif]`, `findings [--status]`, `findings github --github-pr…`, `finding resolve\|dismiss\|address\|resolve-github`, `eval --name NAME -- CMD`, `evals`, `gate`, `stats [--trail ID]`, `stack [--local]`) |
+| `trace trail create\|list\|show\|update\|close\|extend\|open\|review\|findings\|finding\|eval\|evals\|gate\|stats\|stack` | Group recorded history under a goal, open a trail worktree (`open [--branch] [--dir] [--agent] [--no-launch]`), attach review findings and eval evidence, and inspect their acceptance or stacked pull requests (`show` includes findings; `review [--format text\|markdown\|sarif]`, `findings [--status]`, `findings github --github-pr…`, `finding resolve\|dismiss\|address\|resolve-github`, `eval --name NAME -- CMD`, `evals`, `gate`, `stats [--trail ID]`, `stack [--local]`) |
 | `trace comments add FILE LINE BODY...` / `trace comments list [FILE]` | Manage review comments anchored to lines |
 | `trace context [QUERY] [--path FILE]` | Combine history, memory and code context; see [companions](companions.md) |
 | `trace tui` | Open the [terminal UI](tui.md) |
@@ -93,7 +93,7 @@ adapter; `trace uninstall` removes all integrations of the repository.
 | `trace fork STEP [--agent NAME] [--name SUFFIX] [--no-launch]` | Create a Git worktree at a step |
 | `trace resume STEP\|SESSION [--agent NAME] [--fork [--name SUFFIX]] [--no-rewind] [--no-launch] [--step\|--session] [--max-context-bytes N]` | Continue a recorded session in the same or another agent; see [cross-agent resume](#cross-agent-resume) |
 | `trace review ...` | Review changes with independent headless agents; see [independent review](review.md) |
-| `trace run continue\|vibe\|crush\|aider --prompt TEXT` | Run one headless agent prompt and record it; see [headless launchers](agents.md#preview-headless-launchers) |
+| `trace run [AGENT] [--list] [--prompt TEXT]` | Launch an enabled agent interactively (with an interactive picker when multiple agents are configured), list launchable agents (`--list`), or run one headless agent prompt (`--prompt`); see [headless launchers](agents.md#preview-headless-launchers) |
 | `trace acp -- AGENT [ARGS...]` | Record an Agent Client Protocol agent launched by an editor; see [ACP](acp.md) |
 
 ### Export and import

@@ -38,7 +38,7 @@ func Execute(version, commit, date string) int {
 	root.AddCommand(enableCommand(&jsonOutput))
 	root.AddCommand(agentsCommand(&jsonOutput))
 	root.AddCommand(disableCommand(&jsonOutput))
-	root.AddCommand(runCommand(&repoPath))
+	root.AddCommand(runCommandWithJSON(&repoPath, &jsonOutput, false))
 	root.AddCommand(acpCommand(&repoPath))
 	root.AddCommand(uninstallCommand(&repoPath, &jsonOutput))
 	root.AddCommand(logCommand(&repoPath, &jsonOutput))

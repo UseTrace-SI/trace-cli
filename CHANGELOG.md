@@ -20,6 +20,13 @@ what has been verified and how.
 
 ### Added
 
+- **Interactive `trace run` & `trace trail open`.** `trace run` now discovers
+  enabled launchable agents (`--list`), launches a single enabled agent
+  directly or presents an interactive picker when multiple agents are available,
+  while keeping `--prompt` headless execution unchanged. `trace trail open`
+  creates or reuses a Git worktree on the trail's branch, writes a redacted
+  `.trace/trail-brief-<id>.md` brief with open findings and evals, and launches
+  an agent.
 - **Capture.** A per-repository local daemon records each completed agent turn
   as a keyframe: the prompt, the available reasoning and response, tool names,
   read and edited paths, and a compressed snapshot of the changed files, in

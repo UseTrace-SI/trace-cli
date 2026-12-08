@@ -2,7 +2,9 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -137,5 +139,112 @@ func TestRunStillExecutesWhenRecordingUnavailable(t *testing.T) {
 	cmd.SetArgs([]string{"continue", "--prompt", "hello"})
 	if err := cmd.Execute(); err != nil || output.String() != "ran" {
 		t.Fatalf("agent did not run: %q, %v", output.String(), err)
+	}
+}
+
+func TestRunInteractiveListSingleAndPicker(t *testing.T) {
+	t.Setenv("TRACE_HOME", t.TempDir())
+	root := t.TempDir()
+	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v: %s", err, out)
+	}
+	bin := t.TempDir()
+	gitPath, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatalf("lookpath git: %v", err)
+	}
+	if err := os.Symlink(gitPath, filepath.Join(bin, "git")); err != nil {
+		t.Fatalf("symlink git: %v", err)
+	}
+	for _, b := range []string{"claude", "codex"} {
+		if err := os.WriteFile(filepath.Join(bin, b), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin)
+
+	// Mark only claude-code installed in repo.
+	if err := os.MkdirAll(filepath.Join(root, ".claude"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".claude", "settings.local.json"), []byte(`{"hooks":{"command":"trace hook claude-code Stop"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// --list --json shows both on PATH and selects claude-code as single candidate.
+	cmd := runCommand(&root)
+	var listOut bytes.Buffer
+	cmd.SetOut(&listOut)
+	cmd.SetArgs([]string{"--list", "--json"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("run --list --json: %v", err)
+	}
+	var listed struct {
+		Candidates []launchableAgentInfo `json:"candidates"`
+	}
+	if err := json.Unmarshal(listOut.Bytes(), &listed); err != nil {
+		t.Fatalf("decode list: %v (%s)", err, listOut.String())
+	}
+	if len(listed.Candidates) != 1 || listed.Candidates[0].Name != "claude-code" {
+		t.Fatalf("candidates = %+v", listed.Candidates)
+	}
+
+	var gotAgent, gotDir string
+	origLaunch := launchInteractiveAgent
+	origTTY := inputIsTTY
+	t.Cleanup(func() {
+		launchInteractiveAgent = origLaunch
+		inputIsTTY = origTTY
+	})
+	launchInteractiveAgent = func(agent, dir, _ string) error {
+		gotAgent, gotDir = agent, dir
+		return nil
+	}
+
+	// Zero args launches single repo-installed candidate immediately.
+	cmd = runCommand(&root)
+	cmd.SetArgs(nil)
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("run single candidate: %v", err)
+	}
+	if gotAgent != "claude-code" || gotDir != root {
+		t.Fatalf("launched (%q, %q), want (claude-code, %q)", gotAgent, gotDir, root)
+	}
+
+	// Enable codex marker as well -> multiple candidates.
+	if err := osWriteEnabled(root, "codex.enabled"); err != nil {
+		t.Fatal(err)
+	}
+	// Non-TTY rejects ambiguous launch without arg.
+	inputIsTTY = func(io.Reader) bool { return false }
+	cmd = runCommand(&root)
+	cmd.SetArgs(nil)
+	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "multiple launchable agents") {
+		t.Fatalf("expected ambiguity error, got %v", err)
+	}
+
+	// TTY picker picks option 2 (codex).
+	inputIsTTY = func(io.Reader) bool { return true }
+	cmd = runCommand(&root)
+	var pickerErr bytes.Buffer
+	cmd.SetIn(strings.NewReader("2\n"))
+	cmd.SetErr(&pickerErr)
+	cmd.SetArgs(nil)
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("run picker: %v", err)
+	}
+	if gotAgent != "codex" {
+		t.Fatalf("picker launched %q, want codex (prompt=%q)", gotAgent, pickerErr.String())
+	}
+
+	// Explicit positional agent launches directly without --prompt.
+	gotAgent = ""
+	cmd = runCommand(&root)
+	cmd.SetArgs([]string{"claude-code"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("run explicit interactive: %v", err)
+	}
+	if gotAgent != "claude-code" {
+		t.Fatalf("explicit launched %q, want claude-code", gotAgent)
 	}
 }
