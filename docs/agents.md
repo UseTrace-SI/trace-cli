@@ -70,18 +70,18 @@ as a reviewer.
 | Agent | `--agent` name | Status | One repository | Every repository | Other |
 | --- | --- | --- | --- | --- | --- |
 | Claude Code | `claude-code` | Verified | Yes | Yes | Launch, review |
-| Codex | `codex` | Verified | Yes | Yes | Launch, review |
+| Codex | `codex` | Preview | Yes | Yes | Launch, review |
 | Cursor Agent | `cursor` | Preview | Yes | Yes | Launch |
 | Windsurf Cascade | `windsurf` | Preview | Yes | Yes | |
 | Copilot CLI | `copilot` | Preview | Yes | Yes | |
 | Gemini CLI | `gemini` | Preview | Yes | Yes | |
 | Qwen Code | `qwen` | Preview | Yes | Yes | |
-| Factory Droid | `factory` | Preview | Yes | Yes | |
+| Factory Droid | `factory` | Verified | Yes | Yes | |
 | Amp | `amp` | Preview | Yes | Yes | |
 | Pi | `pi` | Preview | Yes | Yes | |
 | Oh My Pi | `omp` | Preview | Yes | Yes | |
 | Kilo | `kilo` | Preview | Yes | Yes | |
-| OpenCode | `opencode` | Preview | Yes | Yes | |
+| OpenCode | `opencode` | Verified | Yes | Yes | |
 | OpenClaude | `openclaude` | Preview | Yes | Yes | |
 | Kiro | `kiro` | Preview | Yes | Yes | |
 | Kimi Code CLI | `kimi` | Preview | No | Yes | |
@@ -91,7 +91,7 @@ as a reviewer.
 | Poolside | `poolside` | Preview | No | Yes | |
 | Hermes | `hermes` | Preview | No | Yes | |
 | Zoo Code | `zoo` | Preview | No | Yes, as a generated VS Code extension | |
-| Antigravity CLI | `agy` | Preview | Yes | No | Launch |
+| Antigravity CLI | `agy` | Verified | Yes | No | Launch |
 | Grok Build | `grok` | Preview | Yes | No | |
 | Goose | `goose` | Preview | Yes | No | |
 | LangGraph | `langgraph` | Preview | Yes, as a Python callback | No | |
@@ -411,8 +411,11 @@ are asynchronous, so snapshots can lag, delivery can be lost, and bounded
 in-memory tracking may omit inputs when its limits are reached. Remote
 servers, session moves and live turn capture remain unverified.
 
-`trace init --agent opencode` enables the older per-repository database
-poller instead. It is separate, opens the OpenCode database read-only, retries
+`trace init --agent opencode` enables the per-repository database poller
+instead; this is the path verified live. It reads both the OpenCode 1.x tables
+(`session`, `message`, `part`) and the 2.x tables (`session_v2`,
+`session_message`, `session_part`), where the user message carries the prompt
+and an idle message ends the turn. It is separate, opens the OpenCode database read-only, retries
 while the database schema is being created and tolerates updates arriving up
 to one minute out of timestamp order. It may duplicate v2 events; remove that
 project integration with `trace agent remove opencode` before relying on the
@@ -609,7 +612,11 @@ package does not itself uninstall the editor extension.
 
 ### Antigravity CLI
 
-`trace init --agent agy` installs project hooks. The daemon reads newly
+`trace init --agent agy` installs project hooks. They match the current file
+tools (`write_file`, `edit_file`) as well as earlier names. Print mode
+(`agy -p`, 1.5.26) exits before its final `PostInvocation` and `Stop` hooks, so
+a turn started there stays open; interactive sessions end turns normally. The
+daemon reads newly
 appended assistant records from the session transcript at turn end; prompts
 recovered at turn end appear in `trace messages` for newly completed turns.
 There is no user-level setup for Antigravity CLI.

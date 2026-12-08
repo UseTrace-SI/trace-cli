@@ -18,7 +18,7 @@ type factoryAdapter struct {
 func (factoryAdapter) Name() string { return "factory" }
 
 func (factoryAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "Factory Droid", Verification: Preview}
+	return Capabilities{DisplayName: "Factory Droid", Verification: Verified}
 }
 
 func (factoryAdapter) HookAliases() []string { return []string{"factory-global"} }

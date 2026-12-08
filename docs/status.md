@@ -27,8 +27,11 @@ from automated offline checks, so you can judge how much to rely on each part.
 
 | Integration | Verified coverage | Not yet verified |
 | --- | --- | --- |
-| Claude Code | Real macOS capture, file edit, completed turn and keyframe | Interruption and resume with the real agent; any live run on Linux |
-| Codex | Real macOS rollout capture, active-turn interruption, daemon crash and restart, same-thread resume and exact file restoration | Any live run on Linux; a separate acceptance run in trusted-hook mode |
+| Claude Code | Real macOS and Linux capture, file edit, completed turn and keyframe | Interruption and resume with the real agent |
+| Factory Droid | Real Linux capture with `droid exec` (Droid 1.29.0, two self-hosted models), file edit, completed turn and keyframe | Any live run on macOS; interruption, resume and subagents; project and user-wide hooks together |
+| OpenCode | Real Linux capture of OpenCode 2.4.5 through the per-repository database reader, file edit, completed turn and keyframe | Any live run on macOS; interruption and resume; the user-wide observer plugin |
+| Antigravity CLI | Real Linux capture of 1.5.26 in an interactive session, file edit, completed turn and keyframe | Any live run on macOS; interruption and resume; print mode (`agy -p`) |
+| Codex (Preview in 0.0.1) | Earlier builds: real macOS rollout capture, active-turn interruption, daemon crash and restart, same-thread resume and exact file restoration | Not re-run for 0.0.1; any live run on Linux; a separate acceptance run in trusted-hook mode |
 | All other adapters, SDK bridges, headless launchers and the ACP proxy | Preview | The same live lifecycle and delivery checks, required before an integration is labeled Verified |
 
 [Agent integrations](agents.md) lists every adapter with its setup and known
@@ -49,7 +52,13 @@ python3 scripts/live_acceptance.py --agent claude-code \
   --trace /absolute/path/to/trace --receipt /private/path/claude.json
 ```
 
-Use `--agent codex` for Codex. The runner uses existing provider
+Use `--agent codex`, `factory`, `opencode` or `agy` for the other runnable
+agents, `--model` to choose a Droid, OpenCode or agy model (for example a
+self-hosted one), and `--timeout` to allow slower models. Droid runs with
+`--auto low` and OpenCode with `--auto`. agy runs interactively in a
+pseudo-terminal with `--mode auto`: the runner declines every command prompt,
+never answers a folder-trust prompt and quits with `/exit` once the turn is
+recorded. The runner uses existing provider
 authentication without changing global hook configuration or bypassing hook
 trust, so it consumes provider usage. It checks that the agent exited
 successfully, that the expected file bytes were written, and that a completed
@@ -58,6 +67,21 @@ assertions, never prompts or responses. For Codex it uses normal rollout
 persistence and waits for Trace's initial adapter baseline before starting a
 turn; `--ephemeral` sessions omit the rollout file and are outside this capture
 mode.
+
+### Live runs on 8 December 2026 (Linux)
+
+All five runs passed with the same Trace build: Claude Code 2.1.339, Factory
+Droid 1.29.0 with two self-hosted models, OpenCode 2.4.5 with a self-hosted
+model, and Antigravity CLI 1.5.26. Two adapter changes came out of them:
+
+- **OpenCode 2.x** renamed its tables (`session_v2`, `session_message`,
+  `session_part`). The per-repository reader now reads both layouts. The
+  user-wide observer plugin still records the prompt without closing the turn
+  in `opencode run` and stays unverified.
+- **Antigravity CLI 1.5** names its file tools `write_file` and `edit_file` and
+  passes `Path`; the hooks match these now. `agy -p` exits before its final
+  `PostInvocation` and `Stop` hooks, so the runner drives an interactive
+  session, trusting only its fixture through session-only `--settings`.
 
 ### Payload contract checks
 
@@ -75,7 +99,7 @@ Payload contracts were compared with the vendors' public documentation on
 
 | Feature | Status | Basis |
 | --- | --- | --- |
-| Capture of agent turns | Verified live with Claude Code and Codex on macOS, within the coverage above; Preview for every other agent | Live acceptance runs, plus unit, golden and end-to-end tests on Linux and macOS CI |
+| Capture of agent turns | Verified live with Claude Code (macOS and Linux), Factory Droid, OpenCode and Antigravity CLI (Linux), within the coverage above; Preview for every other agent | Live acceptance runs, plus unit, golden and end-to-end tests on Linux and macOS CI |
 | Inspection (`log`, `show`, `diff`, `search`, `messages`, `status`, `doctor`) | Covered by offline tests | Unit, golden and end-to-end tests on Linux and macOS CI |
 | *(after 0.0.1)* Unified search (`trace search --source`, `--compact`, JSON schema; MCP `search`) | Covered by offline tests | Unit tests with stub Brain and Graph binaries; the real companion binaries run in `make test-companions` when the sibling repositories are checked out |
 | `why` and `blame` across Git rewrites and formatting | Covered by offline tests | Amend, rebase with squash, fixup and reordering, cherry-pick, `git merge --squash`, formatter runs, and recovery by bundle import into a fresh clone |
