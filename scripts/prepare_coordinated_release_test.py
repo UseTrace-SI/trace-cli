@@ -23,7 +23,7 @@ class ReleaseTest(unittest.TestCase):
                 name = f'trace_{self.version}_{os}_{arch}.tar.gz'
                 buffer = io.BytesIO()
                 with tarfile.open(fileobj=buffer, mode='w:gz') as archive:
-                    for file in ('trace', 'trace-brain', 'trace-graph', 'stack.json'):
+                    for file in ('trace', 'trace-brain', 'trace-graph', 'stack.json', 'LICENSE', 'THIRD_PARTY_NOTICES'):
                         value = json.dumps(self.stack).encode() if file == 'stack.json' else b'fixture executable'
                         member = tarfile.TarInfo(file);member.size = len(value)
                         archive.addfile(member, io.BytesIO(value))
@@ -99,6 +99,19 @@ class ReleaseTest(unittest.TestCase):
         item = self.stack['artifacts'][0];buffer = io.BytesIO()
         with tarfile.open(fileobj=buffer, mode='w:gz') as archive:
             member = tarfile.TarInfo('trace');member.size = 1;archive.addfile(member, io.BytesIO(b'x'))
+        value = buffer.getvalue();item['bytes'] = len(value)
+        self.contents['/downloads/v' + self.version + '/' + item['name']] = value
+        sums = self.contents[self.sum_path].decode().splitlines();sums[0] = hashlib.sha256(value).hexdigest() + '  ' + item['name'];self.contents[self.sum_path] = ('\n'.join(sums) + '\n').encode()
+        self.contents['/stack.json'] = json.dumps(self.stack).encode()
+        with self.assertRaisesRegex(ValueError, 'incomplete coordinated'):prepare(self.version, self.root / 'release', self.origin)
+        self.assertFalse((self.root / 'release').exists())
+
+    def test_archive_without_licence_notices_is_refused(self):
+        item = self.stack['artifacts'][0];buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode='w:gz') as archive:
+            for file in ('trace', 'trace-brain', 'trace-graph', 'stack.json'):
+                value = json.dumps(self.stack).encode() if file == 'stack.json' else b'fixture executable'
+                member = tarfile.TarInfo(file);member.size = len(value);archive.addfile(member, io.BytesIO(value))
         value = buffer.getvalue();item['bytes'] = len(value)
         self.contents['/downloads/v' + self.version + '/' + item['name']] = value
         sums = self.contents[self.sum_path].decode().splitlines();sums[0] = hashlib.sha256(value).hexdigest() + '  ' + item['name'];self.contents[self.sum_path] = ('\n'.join(sums) + '\n').encode()

@@ -18,6 +18,9 @@ USER_AGENT = 'trace-cli-release/1 (+https://github.com/UseTrace-SI/trace-cli)'
 # Cloudflare Workers serves these downloads as individual static assets.
 MAX_RELEASE_ARCHIVE_BYTES = 25 * 1024 * 1024
 REPOS = {'trace-cli', 'trace-brain', 'trace-graph', 'trace-platform'}
+# The platform's bundle contract (trace-platform scripts/release-archive.mjs):
+# the three programs, the embedded manifest and the licence notices.
+BUNDLE_MEMBERS = {'trace', 'trace-brain', 'trace-graph', 'stack.json', 'LICENSE', 'THIRD_PARTY_NOTICES'}
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -85,12 +88,12 @@ def prepare(version, output, origin=ORIGIN):
             with tarfile.open(path, 'r:gz') as archive:
                 members = []
                 for member in archive:
-                    if len(members) == 4 or not member.isfile() or not 0 <= member.size <= 64 * 1024 * 1024 or member.name not in {'trace', 'trace-brain', 'trace-graph', 'stack.json'}:
+                    if len(members) == len(BUNDLE_MEMBERS) or not member.isfile() or not 0 <= member.size <= 64 * 1024 * 1024 or member.name not in BUNDLE_MEMBERS:
                         raise ValueError('unsafe or incomplete coordinated archive')
                     members.append(member)
                     if sum(m.size for m in members) > 128 * 1024 * 1024:
                         raise ValueError('oversized expanded archive')
-                if len(members) != 4 or {m.name for m in members} != {'trace', 'trace-brain', 'trace-graph', 'stack.json'}:
+                if len(members) != len(BUNDLE_MEMBERS) or {m.name for m in members} != BUNDLE_MEMBERS:
                     raise ValueError('unsafe or incomplete coordinated archive')
                 if archive.getmember('stack.json').size > 65536:
                     raise ValueError('oversized embedded manifest')
