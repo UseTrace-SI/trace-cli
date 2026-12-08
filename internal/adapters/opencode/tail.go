@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -21,6 +22,72 @@ import (
 type pollCursor struct {
 	updated int64
 	seen    map[string]seenPart
+	// v2 is OpenCode 2.x's layout (session_v2, session_message, session_part).
+	v2 bool
+}
+
+// Row queries return id, session, update time, JSON data, directory and role
+// (?1 is the repository root, ?2 the cutoff). OpenCode 2.x keeps the prompt on
+// the user message and ends a turn with an idle message; its parts have no id
+// of their own and are keyed by message and position.
+const (
+	v1Rows = `SELECT p.id, p.session_id, p.time_updated, p.data, s.directory, COALESCE(json_extract(m.data,'$.role'),'')
+        FROM part p JOIN session s ON s.id=p.session_id LEFT JOIN message m ON m.id=p.message_id
+        WHERE p.time_updated >= ?2 AND s.directory = ?1 ORDER BY p.time_updated, p.id`
+	v1Latest = `SELECT COALESCE(MAX(p.time_updated),0) FROM part p JOIN session s ON s.id=p.session_id WHERE s.directory=?1`
+	v2Rows   = `SELECT * FROM (
+        SELECT 'm:'||m.id AS id, m.session_id, m.time_updated, m.data, s.directory, m.type AS role
+          FROM session_message m JOIN session_v2 s ON s.id=m.session_id
+          WHERE m.type IN ('user','idle') AND m.time_updated >= ?2 AND s.directory = ?1
+        UNION ALL
+        SELECT 'p:'||p.message_id||':'||p.ordinal, p.session_id, p.time_updated, p.data, s.directory, ''
+          FROM session_part p JOIN session_v2 s ON s.id=p.session_id
+          WHERE p.time_updated >= ?2 AND s.directory = ?1)
+        ORDER BY time_updated, id`
+	v2Latest = `SELECT MAX(
+        COALESCE((SELECT MAX(m.time_updated) FROM session_message m JOIN session_v2 s ON s.id=m.session_id WHERE s.directory=?1),0),
+        COALESCE((SELECT MAX(p.time_updated) FROM session_part p JOIN session_v2 s ON s.id=p.session_id WHERE s.directory=?1),0))`
+)
+
+func (c *pollCursor) queries() (rows, latest string) {
+	if c.v2 {
+		return v2Rows, v2Latest
+	}
+	return v1Rows, v1Latest
+}
+
+// fromV2 rewrites an OpenCode 2.x record into the 1.x part shape poll reads.
+// Its tool paths may be relative to the repository root.
+func fromV2(id, role, root string, d map[string]any) (map[string]any, string) {
+	if strings.HasPrefix(id, "m:") {
+		switch role {
+		case "user":
+			return map[string]any{"type": "text", "text": d["text"]}, "user"
+		case "idle":
+			return map[string]any{"type": "step-finish", "reason": "stop"}, ""
+		}
+		return map[string]any{}, ""
+	}
+	if d["type"] == "tool" {
+		if _, ok := d["tool"]; !ok {
+			d["tool"] = d["name"]
+		}
+		if d["tool"] == "shell" {
+			d["tool"] = "bash"
+		}
+		if state, ok := d["state"].(map[string]any); ok {
+			if input, ok := state["input"].(map[string]any); ok {
+				if _, ok := input["filePath"]; !ok {
+					if path, ok := input["path"].(string); ok && path != "" && !filepath.IsAbs(path) {
+						input["filePath"] = filepath.Join(root, path)
+					} else {
+						input["filePath"] = input["path"]
+					}
+				}
+			}
+		}
+	}
+	return d, ""
 }
 
 type seenPart struct {
@@ -117,18 +184,24 @@ func initializeCursor(ctx context.Context, db *sql.DB, root string, cursor *poll
 	}
 	defer tx.Rollback()
 	var start pollCursor
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(p.time_updated),0) FROM part p JOIN session s ON s.id=p.session_id WHERE s.directory=?`, root).Scan(&start.updated); err != nil {
+	var tables int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='table' AND name='session_v2'`).Scan(&tables); err != nil {
+		return fmt.Errorf("detecting OpenCode schema: %w", err)
+	}
+	start.v2 = tables > 0
+	rowsQuery, latestQuery := start.queries()
+	if err := tx.QueryRowContext(ctx, latestQuery, root).Scan(&start.updated); err != nil {
 		return fmt.Errorf("finding latest OpenCode part: %w", err)
 	}
 	start.seen = make(map[string]seenPart)
-	rows, err := tx.QueryContext(ctx, `SELECT p.id,p.time_updated,p.data FROM part p JOIN session s ON s.id=p.session_id WHERE s.directory=? AND p.time_updated>=?`, root, start.cutoff())
+	rows, err := tx.QueryContext(ctx, rowsQuery, root, start.cutoff())
 	if err != nil {
 		return fmt.Errorf("reading OpenCode starting cursor: %w", err)
 	}
 	for rows.Next() {
-		var id, data string
+		var id, session, data, dir, role string
 		var updated int64
-		if err := rows.Scan(&id, &updated, &data); err != nil {
+		if err := rows.Scan(&id, &session, &updated, &data, &dir, &role); err != nil {
 			rows.Close()
 			return fmt.Errorf("reading OpenCode starting row: %w", err)
 		}
@@ -149,9 +222,8 @@ func initializeCursor(ctx context.Context, db *sql.DB, root string, cursor *poll
 }
 
 func poll(ctx context.Context, db *sql.DB, root string, cursor *pollCursor, process func(event.Event) error) error {
-	rows, err := db.QueryContext(ctx, `SELECT p.id, p.session_id, p.time_updated, p.data, s.directory, COALESCE(json_extract(m.data,'$.role'),'')
-        FROM part p JOIN session s ON s.id=p.session_id LEFT JOIN message m ON m.id=p.message_id
-        WHERE p.time_updated >= ? AND s.directory = ? ORDER BY p.time_updated, p.id`, cursor.cutoff(), root)
+	rowsQuery, _ := cursor.queries()
+	rows, err := db.QueryContext(ctx, rowsQuery, root, cursor.cutoff())
 	if err != nil {
 		return err
 	}
@@ -188,6 +260,9 @@ func poll(ctx context.Context, db *sql.DB, root string, cursor *pollCursor, proc
 				cursor.updated = r.timeCreated
 			}
 			continue
+		}
+		if cursor.v2 {
+			d, r.role = fromV2(r.id, r.role, root, d)
 		}
 		typ, _ := d["type"].(string)
 		switch typ {

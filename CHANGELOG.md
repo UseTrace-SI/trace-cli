@@ -78,11 +78,11 @@ what has been verified and how.
   read and edited paths, and a compressed snapshot of the changed files, in
   `.trace/` (SQLite and zstd objects). Hooks return immediately and fall back
   to a bounded local spool when the daemon is unavailable.
-- **Agent integrations.** 32 adapters: Claude Code (macOS and Linux) and
-  Factory Droid (Linux) are verified against the real agents; 30 more are
-  Preview, among them Codex, Cursor Agent, Windsurf Cascade, Copilot CLI,
-  Gemini CLI, Qwen Code, Amp, Pi, Oh My Pi, Kilo, OpenCode, OpenClaude, Kiro, Kimi Code CLI, Auggie,
-  OpenHands CLI, Cline CLI, Poolside, Hermes, Zoo Code, Antigravity CLI, Grok
+- **Agent integrations.** 32 adapters: Claude Code (macOS and Linux), Factory
+  Droid, OpenCode and Antigravity CLI (Linux) are verified against the real
+  agents; 28 more are Preview, among them Codex, Cursor Agent, Windsurf
+  Cascade, Copilot CLI, Gemini CLI, Qwen Code, Amp, Pi, Oh My Pi, Kilo, OpenClaude, Kiro, Kimi Code CLI, Auggie,
+  OpenHands CLI, Cline CLI, Poolside, Hermes, Zoo Code, Grok
   Build and Goose, SDK bridges for LangGraph, CrewAI, Aider and Codebuff, and
   headless launchers for Continue, Mistral Vibe, Crush and Aider
   (`trace run`). `trace init`, `trace agent`, `trace setup`, `trace enable`,
@@ -158,10 +158,11 @@ what has been verified and how.
 
 ### Known limitations
 
-- Only Claude Code (macOS and Linux) and Factory Droid (Linux) are verified
-  against the real agents. Codex passed live macOS runs with earlier builds but
-  was not re-run for 0.0.1. OpenCode 2.4.5 and Antigravity CLI 1.5.26 do not
-  yet record completed turns ([status](docs/status.md)).
+- Only Claude Code (macOS and Linux), Factory Droid, OpenCode and Antigravity
+  CLI (Linux) are verified against the real agents. Codex passed live macOS
+  runs with earlier builds but was not re-run for 0.0.1. `agy -p` leaves its
+  turn open, and the user-wide OpenCode observer plugin is unverified
+  ([status](docs/status.md)).
 - `trace review` and `trace resume` into a live agent are Preview.
 - Attribution of merges rewritten by a hosting service, and of commits made
   without Trace's Git hooks, relies on content matching and is not yet

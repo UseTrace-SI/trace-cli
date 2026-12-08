@@ -10,6 +10,8 @@ import hashlib
 import json
 import os
 import pathlib
+import pty
+import select
 import shutil
 import signal
 import sqlite3
@@ -25,7 +27,7 @@ AGENTS={
  'codex':{'binary':'codex','mode':'rollout'},
  'factory':{'binary':'droid','mode':'hooks'},
  'opencode':{'binary':'opencode','mode':'database'},
- 'agy':{'binary':'agy','mode':'hooks'},
+ 'agy':{'binary':'agy','mode':'hooks, interactive'},
 }
 parser.add_argument('--agent',choices=sorted(AGENTS),required=True)
 parser.add_argument('--timeout',type=int,default=180,help='seconds the agent may run')
@@ -54,7 +56,7 @@ with tempfile.TemporaryDirectory(prefix='trace-live-') as directory:
  subprocess.run(['git','init','-q',str(root)],check=True)
  (root/'acceptance.txt').write_text('before\n')
  subprocess.run([str(binary),'--repo',str(root),'init','--agent',args.agent],env=env,check=True,stdout=subprocess.DEVNULL)
- prompt='This is an isolated Trace acceptance fixture. Change only acceptance.txt to exactly "trace acceptance passed" followed by a newline. Do not commit, access the network, inspect credentials, or change any other file. Then reply done.'
+ prompt='This is an isolated Trace acceptance fixture. Change only acceptance.txt to exactly "trace acceptance passed" followed by a newline. Do not commit, run shell commands, access the network, inspect credentials, or change any other file. Then reply done.'
  # The default Codex adapter follows the normal on-disk rollout. Ephemeral
  # sessions deliberately omit that file and cannot verify this capture mode.
  command={
@@ -64,13 +66,58 @@ with tempfile.TemporaryDirectory(prefix='trace-live-') as directory:
   'factory':[agent,'exec','--auto','low','--no-cloud-sync','--cwd',str(root),prompt],
   # --auto approves only permissions that are not explicitly denied.
   'opencode':[agent,'run','--auto','--archived',prompt],
-  'agy':[agent,'--mode','accept-edits','-p',prompt],
+  # agy -p exits before its final PostInvocation and Stop hooks (1.5.26), so
+  # agy runs interactively in a pseudo-terminal. Folder trust for this fixture
+  # alone is passed as session-only settings, which agy never saves.
+  'agy':[agent,'--mode','auto','--settings',json.dumps({'trustedWorkspaces':[str(root)]}),'-i',prompt],
  }[args.agent]
  if args.model:
   if args.agent not in ('factory','opencode','agy'):parser.error('--model applies to factory, opencode and agy')
   # Options follow the subcommand (droid exec, opencode run); agy has none.
   at=1 if args.agent=='agy' else 2
   command[at:at]=['--model' if args.agent=='agy' else '-m',args.model]
+ def recorded():
+  try:
+   with sqlite3.connect(root/'.trace/trace.db') as db:
+    return (db.execute('SELECT count(*) FROM turns WHERE ended_at IS NOT NULL').fetchone()[0],
+            db.execute('SELECT count(*) FROM keyframes WHERE seq>0').fetchone()[0])
+  except sqlite3.Error:return (0,0)
+ def interactive(command):
+  # Declines every command prompt; never answers a trust prompt; quits with
+  # /exit once Trace has recorded the completed turn.
+  pid,fd=pty.fork()
+  if pid==0:
+   os.chdir(root);os.execvpe(command[0],command,dict(env,TERM='xterm-256color'))
+  screen=b'';declined=0;deadline=time.monotonic()+args.timeout;finished=False
+  try:
+   while time.monotonic()<deadline:
+    ready,_,_=select.select([fd],[],[],0.5)
+    if ready:
+     try:chunk=os.read(fd,65536)
+     except OSError:break
+     if not chunk:break
+     screen=(screen+chunk)[-65536:]
+     if b'trust this folder' in screen:
+      receipt['reason']='workspace_trust_prompt';break
+     if b'Run this command?' in screen:
+      screen=b'';declined+=1;time.sleep(.5);os.write(fd,b'4');time.sleep(.3);os.write(fd,b'\r')
+    if not finished and all(recorded()):
+     finished=True;time.sleep(1);os.write(fd,b'/exit\r')
+   if not finished:receipt.setdefault('reason','turn_not_recorded_before_timeout')
+   receipt['checks']['agent_exited_successfully']=False
+   end=time.monotonic()+15
+   while time.monotonic()<end:
+    done,status=os.waitpid(pid,os.WNOHANG)
+    if done:
+     receipt['checks']['agent_exited_successfully']=finished and os.waitstatus_to_exitcode(status)==0;pid=0;break
+    if select.select([fd],[],[],.2)[0]:
+     try:os.read(fd,65536)
+     except OSError:pass
+  finally:
+   if pid:
+    os.kill(pid,signal.SIGKILL);os.waitpid(pid,0)
+   os.close(fd)
+  receipt['commands_declined']=declined
  process=None
  try:
   if args.agent=='codex':
@@ -81,9 +128,12 @@ with tempfile.TemporaryDirectory(prefix='trace-live-') as directory:
    while not ready.is_file() and time.monotonic()<startup_deadline:time.sleep(.1)
    receipt['checks']['adapter_started']=ready.is_file()
    if not ready.is_file():raise subprocess.TimeoutExpired('Codex capture adapter startup',30)
-  process=subprocess.Popen(command,cwd=root,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
-  process.wait(timeout=args.timeout)
-  receipt['checks']['agent_exited_successfully']=process.returncode==0
+  if args.agent=='agy':
+   interactive(command)
+  else:
+   process=subprocess.Popen(command,cwd=root,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+   process.wait(timeout=args.timeout)
+   receipt['checks']['agent_exited_successfully']=process.returncode==0
   receipt['checks']['expected_file_bytes']=(root/'acceptance.txt').read_text()=='trace acceptance passed\n'
   deadline=time.time()+5
   while time.time()<deadline:
