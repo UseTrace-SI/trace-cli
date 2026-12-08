@@ -9,7 +9,60 @@ flags and file formats.
 
 ## Unreleased
 
-Until 0.0.1 is published, changes are recorded in the 0.0.1 section below.
+Changes after the 0.0.1 source (`6e45e96`, pinned in the platform's
+`stack.lock.json` and tagged `v0.0.1`). They are not part of 0.0.1.
+
+### Added
+
+- **Interactive `trace run` and `trace trail open`.** `trace run` discovers
+  enabled launchable agents (`--list`), launches a single enabled agent
+  directly or presents an interactive picker when several are available,
+  while keeping `--prompt` headless execution unchanged. `trace trail open`
+  creates or reuses a Git worktree on the trail's branch, writes a redacted
+  `.trace/trail-brief-<id>.md` brief with open findings and evals, and
+  launches an agent.
+- **Unified search.** `trace search` searches history, memories and the code
+  map together, with `--source`, `--compact` and a stable JSON schema; the
+  MCP server gains a `search` tool.
+- **Trail lifecycle.** `trace trail create|list|show|update|close|extend`
+  groups recorded history under a title, goal and lifecycle status (`open`,
+  `review`, `done`, `closed`). `trace trail review <trail>` reuses
+  `trace review` and attaches its structured findings with stable IDs;
+  `trace trail findings` lists them and `trace trail finding resolve|dismiss`
+  updates their status. Findings can be marked `addressed` only by a
+  confirming follow-up review, mapped to GitHub review threads read-only, and
+  their threads resolved explicitly with a verified `gh` mutation.
+  `trail eval <trail> --name NAME -- COMMAND` appends pass/fail, exit code,
+  duration and the Git head as evidence (no model call), `trail gate` exits 2
+  while a required result is failing or stale for the current head, and
+  `trail stats` groups finding acceptance by rule, agent and severity.
+  `trail stack` is a read-only view of the trail's commits as local branches
+  and chained GitHub pull requests, falling back to the local commit range
+  without `gh`. `trail show` includes the findings, `trail review` renders
+  text, Markdown, SARIF 2.1.0 or JSON with the trail's metadata, and Markdown
+  session exports add a Trails section. Findings and eval evidence travel
+  with exported bundles but are not synced yet.
+- **Review.** Reviewers come from the adapter registry (Claude Code and
+  Codex, plus the `trace run` launchers Continue, Mistral Vibe, Crush and
+  Aider) and from an explicitly configured OpenAI-compatible local endpoint
+  (`--openai-base-url`, disabled by default). Team rules can come from a
+  hierarchical rules directory scoped by path globs, and `--fail-on` adds a
+  severity gate for CI.
+- **Import.** Backfill of Aider and Continue chat histories
+  (`trace import --from aider|continue`).
+- **Operation log.** An append-only local `oplog` records mutating commands
+  (init, config, import, trail lifecycle and eval, sync state, rewind) with a
+  retention limit. `trace op log`, `trace op show`, `trace op restore` and
+  `trace undo` inspect and restore them; reversible commands have tested
+  inverses, irreversible ones are documented, the log is never synced and it
+  never touches Git history.
+
+### Changed
+
+- **MCP server.** `trace mcp` serves 18 read-only tools, up from 14, adding
+  `search` and the trail tools.
+- **Companions.** `trace search` includes Trace Brain and Trace Graph
+  results.
 
 ## 0.0.1 - Not yet released
 
@@ -20,13 +73,6 @@ what has been verified and how.
 
 ### Added
 
-- **Interactive `trace run` & `trace trail open`.** `trace run` now discovers
-  enabled launchable agents (`--list`), launches a single enabled agent
-  directly or presents an interactive picker when multiple agents are available,
-  while keeping `--prompt` headless execution unchanged. `trace trail open`
-  creates or reuses a Git worktree on the trail's branch, writes a redacted
-  `.trace/trail-brief-<id>.md` brief with open findings and evals, and launches
-  an agent.
 - **Capture.** A per-repository local daemon records each completed agent turn
   as a keyframe: the prompt, the available reasoning and response, tool names,
   read and edited paths, and a compressed snapshot of the changed files, in
@@ -43,9 +89,7 @@ what has been verified and how.
   `trace disable` and `trace agents` manage them per repository or per user.
 - **Agent Client Protocol (Preview).** `trace acp -- <agent>` records ACP
   agents launched by Zed, JetBrains IDEs and other ACP editors.
-- **Inspection.** `trace log`, `show`, `diff`, `search` (unified search across
-  history, memories and the code map with `--source`, `--compact` and a stable
-  JSON schema), `messages`,
+- **Inspection.** `trace log`, `show`, `diff`, `search`, `messages`,
   `sessions`, `turns`, `activity`, `dispatch`, `stats`, `tokens`, `timeline`,
   `dag`, `experts`, `trail` and `comments`, each with `--json` where it prints
   a report.
@@ -62,50 +106,22 @@ what has been verified and how.
   continues a session in the same or another agent with a redacted,
   size-capped handoff.
 - **Independent review (Preview).** `trace review` runs sandboxed headless
-  reviewers on unstaged, staged or committed changes. Reviewers come from the
-  adapter registry (Claude Code and Codex, plus the `trace run` launchers
-  Continue, Mistral Vibe, Crush and Aider) and from an explicitly configured
-  OpenAI-compatible local endpoint (`--openai-base-url`, disabled by default).
-  Reviews support an optional judge, recorded intent, team rules from a single
-  file or a hierarchical rules directory scoped by path globs, Trace Graph
-  impact evidence, Trace Brain decisions, GitHub pull request input, follow-up
-  reviews, file and section selection, a `--fail-on` severity gate for CI, and
-  text, Markdown, SARIF 2.1.0 and JSON output.
-- **Trails.** `trace trail create|list|show|update|close|extend` groups recorded
-  history under a title, goal and lifecycle status (`open`, `review`, `done`,
-  `closed`). `trace trail review <trail>` reuses `trace review` and attaches
-  its structured findings with stable IDs; `trace trail findings` lists them
-  and `trace trail finding resolve|dismiss` updates their status. Findings can
-  be marked `addressed` only by a confirming follow-up review, mapped to
-  GitHub review threads read-only, and their threads resolved explicitly with
-  a verified `gh` mutation. `trail eval <trail> --name NAME -- COMMAND` appends
-  pass/fail, exit code, duration and the Git head as evidence (no model call),
-  `trail gate` exits 2 while a required result is failing or stale for the
-  current head, and `trail stats` groups finding acceptance by rule, agent and
-  severity. `trail stack` is a read-only view of the trail's commits as local
-  branches and chained GitHub pull requests, falling back to the local commit
-  range without `gh`. `trail show` includes the findings, `trail review`
-  renders text, Markdown, SARIF 2.1.0 or JSON with the trail's metadata, and
-  Markdown session exports add a Trails section. Findings and eval evidence
-  travel with exported bundles but are not synced yet.
+  reviewers (Claude Code, Codex) on unstaged, staged or committed changes,
+  with an optional judge, recorded intent, team rules, Trace Graph impact
+  evidence, Trace Brain decisions, GitHub pull request input, follow-up
+  reviews, file and section selection, and text, Markdown, SARIF 2.1.0 and
+  JSON output.
 - **Export and import.** Agent Trace records, per-session Markdown, pull
   request provenance Markdown and portable history bundles
   (`trace export`, `trace handoff`, `trace import --bundle`); read-only import
-  of git-ai authorship notes (`trace import --from git-ai`); backfill of Aider
-  and Continue chat histories (`trace import --from aider|continue`); opt-in
+  of git-ai authorship notes (`trace import --from git-ai`); opt-in
   `Trace-Turn:` commit trailers (`trace config set commit-trailer on`).
-- **Operation log.** An append-only local `oplog` records mutating commands
-  (init, config, import, trail lifecycle and eval, sync state, rewind) with a
-  retention limit. `trace op log`, `trace op show`, `trace op restore` and
-  `trace undo` inspect and restore them; reversible commands have tested
-  inverses, irreversible ones are documented, the log is never synced and it
-  never touches Git history.
-- **MCP server.** `trace mcp` serves 18 read-only tools over standard input
+- **MCP server.** `trace mcp` serves 14 read-only tools over standard input
   and output and is registered in `.mcp.json` by `trace init`.
 - **Companions.** Integration with the optional Trace Brain (memory) and Trace
   Graph (code map) programs: automatic refresh after completed turns,
-  `trace context`, `trace companions`, unified `trace search` across their
-  results, and dispatch of `trace brain` and `trace graph`.
+  `trace context`, `trace companions`, and dispatch of `trace brain` and
+  `trace graph`.
 - **Terminal UI and local dashboard.** `trace tui` (also opened by bare
   `trace` in an interactive terminal) and the read-only `trace dashboard` on
   127.0.0.1.

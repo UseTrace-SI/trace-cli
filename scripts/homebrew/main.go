@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/UseTrace-SI/trace-cli/internal/release"
 )
 
 var versionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$`)
@@ -46,6 +48,12 @@ func formula(version string, checksums []byte) ([]byte, error) {
 	b.WriteString("  desc \"Local coding-agent history and rewind\"\n")
 	b.WriteString("  homepage \"https://usetrace.si\"\n")
 	fmt.Fprintf(&b, "  version %q\n", version)
+	// Homebrew compares version_scheme before the version, so the 0.0.1
+	// line (epoch 1) upgrades installs of 1.1.0-solo.N (epoch 0) even
+	// though its number is lower.
+	if release.DefaultEpoch > 0 {
+		fmt.Fprintf(&b, "  version_scheme %d\n", release.DefaultEpoch)
+	}
 	b.WriteString("  license \"Apache-2.0\"\n\n")
 	for _, osName := range []string{"darwin", "linux"} {
 		platform := "macos"
