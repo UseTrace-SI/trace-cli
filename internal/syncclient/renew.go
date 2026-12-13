@@ -157,6 +157,9 @@ func requestPersonalRenewal(ctx context.Context, client *http.Client, endpoint s
 		out.Authenticated = true
 		return out, nil
 	default:
+		if detail := serverErrorCode(resp.Body); detail != "" {
+			return WhoamiResult{}, fmt.Errorf("renewal failed: HTTP %d (%s)", resp.StatusCode, detail)
+		}
 		return WhoamiResult{}, fmt.Errorf("renewal failed: HTTP %d", resp.StatusCode)
 	}
 }

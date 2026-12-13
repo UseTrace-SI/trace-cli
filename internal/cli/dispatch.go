@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
+	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 	"github.com/spf13/cobra"
 )
 
@@ -61,10 +62,7 @@ func dispatchCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			b.WriteString(fmt.Sprintf("## Step %d — %s\n", en.Seq, en.Agent))
 			b.WriteString(fmt.Sprintf("**Prompt:** %s\n\n", en.Prompt))
 			if en.Reasoning != "" {
-				excerpt := en.Reasoning
-				if len(excerpt) > 400 {
-					excerpt = excerpt[:400] + "…"
-				}
+				excerpt := textutil.Truncate(en.Reasoning, 400)
 				b.WriteString(fmt.Sprintf("**Reasoning:** %s\n\n", excerpt))
 			}
 		}

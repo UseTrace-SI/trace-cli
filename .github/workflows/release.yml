@@ -55,4 +55,8 @@ jobs:
         run: |
           set -euo pipefail
           printf 'Coordinated CLI, Brain and Graph release. Archives are byte-identical to the qualified hosted release. Exact source revisions are recorded in stack.json.\n' > dist/coordinated/notes.txt
-          gh release create "$RELEASE_TAG" --verify-tag --latest --title "Trace $RELEASE_TAG" --notes-file dist/coordinated/notes.txt dist/coordinated/*.tar.gz dist/coordinated/checksums.txt dist/coordinated/checksums.sigstore.json dist/coordinated/stack.json dist/coordinated/trace.rb
+          assets=(dist/coordinated/*.tar.gz)
+          shopt -s nullglob
+          assets+=(dist/coordinated/*.zip)
+          shopt -u nullglob
+          gh release create "$RELEASE_TAG" --verify-tag --latest --title "Trace $RELEASE_TAG" --notes-file dist/coordinated/notes.txt "${assets[@]}" dist/coordinated/checksums.txt dist/coordinated/checksums.sigstore.json dist/coordinated/stack.json dist/coordinated/trace.rb

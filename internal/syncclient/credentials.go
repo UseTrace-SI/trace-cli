@@ -178,12 +178,34 @@ func writeFallbackCredentialsMap(entries map[string]Credentials) error {
 	return os.Rename(tmp.Name(), path)
 }
 
+const osCredentialTimeout = 10 * time.Second
+
 func deleteOSCredentials(remote string) {
+	ctx, cancel := context.WithTimeout(context.Background(), osCredentialTimeout)
+	defer cancel()
 	switch runtime.GOOS {
 	case "darwin":
-		_ = exec.Command("security", "delete-generic-password", "-a", remote, "-s", service).Run()
+		_ = exec.CommandContext(ctx, "security", "delete-generic-password", "-a", remote, "-s", service).Run()
 	case "linux":
-		_ = exec.Command("secret-tool", "clear", service, remote).Run()
+		_ = exec.CommandContext(ctx, "secret-tool", "clear", service, remote).Run()
+	}
+}
+
+func pruneFallbackCredential(remote string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	unlock, err := credentialLock(ctx, "credentials-file.lock")
+	if err != nil {
+		return
+	}
+	defer unlock()
+	entries, err := readFallbackCredentialsMap()
+	if err != nil {
+		return
+	}
+	if _, ok := entries[remote]; ok {
+		delete(entries, remote)
+		_ = writeFallbackCredentialsMap(entries)
 	}
 }
 
@@ -192,12 +214,19 @@ func SaveCredentials(remote string, credentials Credentials) error {
 	if remote == "" || err != nil {
 		return errors.New("missing sync credentials")
 	}
-	if cmd, cmdErr := credentialSaveCommand(runtime.GOOS, remote, value); cmdErr == nil {
-		if runErr := cmd.Run(); runErr == nil {
+	saveCtx, saveCancel := context.WithTimeout(context.Background(), osCredentialTimeout)
+	cmd, cmdErr := credentialSaveCommandContext(saveCtx, runtime.GOOS, remote, value)
+	if cmdErr == nil {
+		runErr := cmd.Run()
+		saveCancel()
+		if runErr == nil {
 			if stored, loadErr := loadOSCredentials(remote); loadErr == nil && stored == credentials {
+				pruneFallbackCredential(remote)
 				return nil
 			}
 		}
+	} else {
+		saveCancel()
 	}
 	// Remove any older OS keychain entry so a stale token cannot shadow the
 	// newer fallback credential once the keychain becomes accessible again.
@@ -246,6 +275,10 @@ func DeleteCredentials(remote string) error {
 }
 
 func credentialSaveCommand(goos, remote, value string) (*exec.Cmd, error) {
+	return credentialSaveCommandContext(context.Background(), goos, remote, value)
+}
+
+func credentialSaveCommandContext(ctx context.Context, goos, remote, value string) (*exec.Cmd, error) {
 	var cmd *exec.Cmd
 	switch goos {
 	case "darwin":
@@ -261,10 +294,10 @@ func credentialSaveCommand(goos, remote, value string) (*exec.Cmd, error) {
 		if len(input) >= 4096 {
 			return nil, errors.New("credentials exceed the macOS credential transport limit")
 		}
-		cmd = exec.Command("security", "-i")
+		cmd = exec.CommandContext(ctx, "security", "-i")
 		cmd.Stdin = strings.NewReader(input)
 	case "linux":
-		cmd = exec.Command("secret-tool", "store", "--label=Trace sync", service, remote)
+		cmd = exec.CommandContext(ctx, "secret-tool", "store", "--label=Trace sync", service, remote)
 		cmd.Stdin = strings.NewReader(value)
 	default:
 		return nil, errors.New("OS credential store is not supported")
@@ -281,12 +314,14 @@ func LoadToken(remote string) (string, error) {
 }
 
 func loadOSCredentials(remote string) (Credentials, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), osCredentialTimeout)
+	defer cancel()
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "darwin":
-		cmd = exec.Command("security", "find-generic-password", "-a", remote, "-s", service, "-w")
+		cmd = exec.CommandContext(ctx, "security", "find-generic-password", "-a", remote, "-s", service, "-w")
 	case "linux":
-		cmd = exec.Command("secret-tool", "lookup", service, remote)
+		cmd = exec.CommandContext(ctx, "secret-tool", "lookup", service, remote)
 	default:
 		return Credentials{}, errors.New("OS credential store is not supported")
 	}

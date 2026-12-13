@@ -92,15 +92,24 @@ func apiCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if remote != "" {
 			config := syncclient.Config{Endpoint: endpoint, Remote: strings.ToLower(remote), Mode: "team"}
 			creds, err := syncclient.LoadCredentials(config.CredentialKey())
-			if err != nil && input != "" {
-				return fmt.Errorf("loading GitHub connection for %q: %w", remote, err)
+			if err != nil {
+				return fmt.Errorf("loading connection for %q: %w", remote, err)
 			}
-			if err == nil && creds.AccessToken != "" {
+			if creds.AccessToken != "" {
 				req.Header.Set("Authorization", "Bearer "+creds.AccessToken)
 			}
+		} else if root, err := initializedRoot(*repoPath); err == nil {
+			if cfg, err := readSyncConfig(root); err == nil && strings.TrimRight(cfg.Endpoint, "/") == strings.TrimRight(endpoint, "/") {
+				if provider, err := syncTokenProvider(cfg); err == nil {
+					if tok, err := provider(c.Context()); err == nil && tok != "" {
+						req.Header.Set("Authorization", "Bearer "+tok)
+					}
+				}
+			}
 		}
+		hasAuth := req.Header.Get("Authorization") != ""
 		client := &http.Client{Timeout: 60 * time.Second}
-		if input != "" || remote != "" {
+		if input != "" || remote != "" || hasAuth {
 			client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 		}
 		resp, err := client.Do(req)
@@ -115,7 +124,7 @@ func apiCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if len(b) > apiMaxResponseBytes {
 			return fmt.Errorf("response exceeds %d bytes", apiMaxResponseBytes)
 		}
-		if resp.StatusCode >= 400 || (input != "" && resp.StatusCode >= 300) {
+		if resp.StatusCode >= 400 || ((input != "" || remote != "" || hasAuth) && resp.StatusCode >= 300) {
 			return fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(b))
 		}
 		if _, err := c.OutOrStdout().Write(b); err != nil {

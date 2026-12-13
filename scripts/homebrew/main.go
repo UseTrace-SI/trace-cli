@@ -74,7 +74,7 @@ func formula(version string, checksums []byte) ([]byte, error) {
 		}
 		b.WriteString("  end\n\n")
 	}
-	b.WriteString("  def install\n    bin.install \"trace\", \"trace-brain\", \"trace-graph\"\n    bin.install_symlink bin/\"trace\" => \"trc\"\n  end\n\n")
+	b.WriteString("  def install\n    bin.install \"trace\", \"trace-brain\", \"trace-graph\"\n    bin.install_symlink bin/\"trace\" => \"trc\"\n    generate_completions_from_executable(bin/\"trace\", \"completion\")\n    generate_completions_from_executable(bin/\"trace-brain\", \"completion\")\n    generate_completions_from_executable(bin/\"trace-graph\", \"completion\")\n  end\n\n")
 	b.WriteString("  test do\n    assert_match version.to_s, shell_output(\"#{bin}/trace version\")\n    assert_match version.to_s, shell_output(\"#{bin}/trace-brain version\")\n    assert_match version.to_s, shell_output(\"#{bin}/trace-graph version\")\n  end\n")
 	b.WriteString("end\n")
 	return []byte(b.String()), nil

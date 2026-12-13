@@ -14,8 +14,9 @@ var patterns = []struct {
 	rx   *regexp.Regexp
 }{
 	{"private", regexp.MustCompile(`(?is)<private>.*?</private>`)},
-	{"private-key", regexp.MustCompile(`(?s)(-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----.*?-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|-----BEGIN PGP PRIVATE KEY BLOCK-----.*?-----END PGP PRIVATE KEY BLOCK-----)`)},
+	{"private-key", regexp.MustCompile(`(?s)(-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----.*?(?:-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|\z)|-----BEGIN PGP PRIVATE KEY BLOCK-----.*?(?:-----END PGP PRIVATE KEY BLOCK-----|\z))`)},
 	{"aws-key", token(`(?:AKIA|ASIA)[A-Z0-9]{16}\b`)},
+	{"trace-token", token(`trace_[A-Za-z0-9_-]{43}\b`)},
 	{"github-token", token(`(?:ghp_|gho_|ghu_|ghs_|ghr_|github_pat_)[A-Za-z0-9_]{20,}\b`)},
 	{"slack-token", token(`xox[abeoprs]-[A-Za-z0-9-]{10,}\b|xapp-[0-9]-[A-Za-z0-9-]{10,}\b`)},
 	{"slack-webhook", regexp.MustCompile(`https://hooks\.slack\.com/(?:services|workflows|triggers)/[A-Za-z0-9/_-]{20,}`)},
@@ -66,6 +67,7 @@ var patternHints = map[string][]string{
 	"private":             {"</"},
 	"private-key":         {"PRIVATE KEY-----", "PGP PRIVATE KEY BLOCK-----"},
 	"aws-key":             {"AKIA", "ASIA"},
+	"trace-token":         {"trace_"},
 	"github-token":        {"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"},
 	"slack-token":         {"xox", "xapp-"},
 	"slack-webhook":       {"hooks.slack.com/"},

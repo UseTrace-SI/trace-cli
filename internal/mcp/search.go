@@ -41,8 +41,12 @@ func registerSearchTool(s *mcp.Server, e *engine.Engine) {
 		if search.Contains(sources, search.History) {
 			hits, err := historysearch.Search(e.DB.DB, historysearch.Options{Query: in.Query, Limit: limit})
 			if err != nil {
-				out.Set(search.History, search.Error(err.Error()))
+				out.Set(search.History, search.Error(e.Redactor.Text(err.Error())))
 			} else {
+				for i := range hits {
+					hits[i].Prompt = e.Redactor.Text(hits[i].Prompt)
+					hits[i].Snippet = e.Redactor.Text(hits[i].Snippet)
+				}
 				out.Set(search.History, search.OK(search.FromHistory(hits)))
 			}
 		}

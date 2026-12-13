@@ -37,7 +37,10 @@ func commentsCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			body += args[i]
 		}
 		f, err := repo.RelativePath(root, args[0])
-		if err != nil || manifest.Excluded(f) {
+		if err != nil {
+			return fmt.Errorf("comment file must be a non-excluded repository path")
+		}
+		if excluded, exErr := manifest.CaptureExcluded(root, f); exErr != nil || excluded {
 			return fmt.Errorf("comment file must be a non-excluded repository path")
 		}
 		ln, err := atoi(args[1])
@@ -67,8 +70,15 @@ func commentsCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		q := "SELECT id,file,line,body,at FROM comments"
 		var a []any
 		if len(args) == 1 {
+			f, relErr := repo.RelativePath(root, args[0])
+			if relErr != nil {
+				return fmt.Errorf("comment file must be a non-excluded repository path")
+			}
+			if excluded, exErr := manifest.CaptureExcluded(root, f); exErr != nil || excluded {
+				return fmt.Errorf("comment file must be a non-excluded repository path")
+			}
 			q += " WHERE file=?"
-			a = append(a, args[0])
+			a = append(a, f)
 		}
 		q += " ORDER BY at DESC"
 		rows, err := e.DB.Query(q, a...)
@@ -83,7 +93,7 @@ func commentsCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			Body string `json:"body"`
 			At   int64  `json:"at"`
 		}
-		var out []cmt
+		out := []cmt{}
 		for rows.Next() {
 			var cm cmt
 			if err := rows.Scan(&cm.ID, &cm.File, &cm.Line, &cm.Body, &cm.At); err != nil {

@@ -200,6 +200,11 @@ func StartAsync(root string) {
 	_ = startProcess(root)
 }
 
+// IsRunning reports whether a daemon is currently accepting events for dir.
+func IsRunning(dir string) bool {
+	return SpoolReady(dir) || socketReady(dir)
+}
+
 func SpoolReady(dir string) bool {
 	if _, err := os.Stat(filepath.Join(dir, "spool.ready")); err != nil {
 		return false

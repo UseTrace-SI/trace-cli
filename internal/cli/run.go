@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/adapters"
+	"github.com/UseTrace-SI/trace-cli/internal/daemon"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/event"
 	"github.com/UseTrace-SI/trace-cli/internal/id"
@@ -328,7 +329,7 @@ func runCommandWithJSON(repoPath *string, jsonOutput *bool, registerJSON bool) *
 			}
 			session, idErr := id.New()
 			started := false
-			if rootErr == nil && idErr == nil {
+			if rootErr == nil && idErr == nil && !userstate.DisabledFor(args[0]) {
 				// Trace failures must not prevent the requested agent from running.
 				if addExclude(root) == nil {
 					if e, err := engine.Open(root); err == nil {
@@ -367,6 +368,9 @@ func runCommandWithJSON(repoPath *string, jsonOutput *bool, registerJSON bool) *
 					base.Kind = event.SessionEnd
 					_ = e.Process(base)
 					_ = e.Close()
+					if daemon.IsRunning(filepath.Join(root, ".trace")) {
+						_ = os.WriteFile(filepath.Join(root, ".trace", "force-scan"), []byte("1\n"), 0600)
+					}
 				}
 			}
 			var exit *exec.ExitError

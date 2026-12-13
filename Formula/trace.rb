@@ -30,6 +30,9 @@ class Trace < Formula
   def install
     bin.install "trace", "trace-brain", "trace-graph"
     bin.install_symlink bin/"trace" => "trc"
+    generate_completions_from_executable(bin/"trace", "completion")
+    generate_completions_from_executable(bin/"trace-brain", "completion")
+    generate_completions_from_executable(bin/"trace-graph", "completion")
   end
 
   test do

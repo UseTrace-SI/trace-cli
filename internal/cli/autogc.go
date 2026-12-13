@@ -56,11 +56,18 @@ func autoGCEnabled() bool {
 }
 
 // traceDirSize sums the regular files under dir, skipping entries that
-// vanish or cannot be read mid-walk.
+// vanish or cannot be read mid-walk and excluding checked-out trail worktrees.
 func traceDirSize(dir string) int64 {
 	var size int64
-	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+	worktreesDir := filepath.Join(dir, "worktrees")
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if p == worktreesDir {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		if info, err := d.Info(); err == nil && info.Mode().IsRegular() {

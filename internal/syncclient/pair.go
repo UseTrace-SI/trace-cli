@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 )
@@ -25,6 +26,29 @@ type Pairing struct {
 	Interval        int    `json:"interval"`
 	verifier        string
 	account         bool
+}
+
+func serverErrorCode(body io.Reader) string {
+	var payload struct {
+		Error   string `json:"error"`
+		Message string `json:"message"`
+	}
+	if err := json.NewDecoder(io.LimitReader(body, 4096)).Decode(&payload); err != nil {
+		return ""
+	}
+	code := strings.TrimSpace(payload.Error)
+	if code == "" {
+		code = strings.TrimSpace(payload.Message)
+	}
+	if len(code) > 120 {
+		code = code[:120]
+	}
+	for _, r := range code {
+		if r < 0x20 || r == 0x7f {
+			return ""
+		}
+	}
+	return code
 }
 
 func pairingRequest(ctx context.Context, client *http.Client, endpoint, path string, body any, out any) (int, error) {
@@ -46,6 +70,9 @@ func pairingRequest(ctx context.Context, client *http.Client, endpoint, path str
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode > 299 {
+		if detail := serverErrorCode(response.Body); detail != "" {
+			return response.StatusCode, fmt.Errorf("trace server rejected connection request: %s (%s)", response.Status, detail)
+		}
 		return response.StatusCode, fmt.Errorf("trace server rejected connection request: %s", response.Status)
 	}
 	if err := json.NewDecoder(io.LimitReader(response.Body, 8192)).Decode(out); err != nil {
@@ -92,7 +119,9 @@ func startPairing(ctx context.Context, client *http.Client, cfg Config, device s
 	} else {
 		validTarget = validTarget && verification.Query().Get("request") == out.ID && (out.UserCode == "" || validUserCode(out.UserCode))
 	}
-	if err != nil || verification.Scheme != "https" || verification.Host != expected.Host || verification.User != nil || verification.Fragment != "" || !validTarget || len(out.ID) != 43 || out.ExpiresAt <= time.Now().UnixMilli() || out.ExpiresAt > time.Now().Add(15*time.Minute).UnixMilli() || out.Interval < 1 || out.Interval > 30 {
+	allowLocalHTTP := os.Getenv("TRACE_ALLOW_INSECURE_LOCALHOST") == "1" && err == nil && verification.Scheme == "http" &&
+		(strings.EqualFold(verification.Hostname(), "127.0.0.1") || strings.EqualFold(verification.Hostname(), "localhost"))
+	if err != nil || (verification.Scheme != "https" && !allowLocalHTTP) || verification.Host != expected.Host || verification.User != nil || verification.Fragment != "" || !validTarget || len(out.ID) != 43 || out.ExpiresAt <= time.Now().UnixMilli() || out.ExpiresAt > time.Now().Add(15*time.Minute).UnixMilli() || out.Interval < 1 || out.Interval > 30 {
 		return Pairing{}, errors.New("trace server returned an invalid connection request")
 	}
 	out.verifier = verifier
@@ -180,6 +209,9 @@ func Whoami(ctx context.Context, client *http.Client, endpoint, token string) (W
 		return WhoamiResult{}, ErrPersonalConnectionInactive
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		if detail := serverErrorCode(resp.Body); detail != "" {
+			return WhoamiResult{}, fmt.Errorf("whoami failed: %s (%s)", resp.Status, detail)
+		}
 		return WhoamiResult{}, fmt.Errorf("whoami failed: %s", resp.Status)
 	}
 	var out WhoamiResult
@@ -212,6 +244,9 @@ func RevokeConnection(ctx context.Context, client *http.Client, endpoint, token 
 		return nil
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		if detail := serverErrorCode(resp.Body); detail != "" {
+			return fmt.Errorf("logout failed: %s (%s)", resp.Status, detail)
+		}
 		return fmt.Errorf("logout failed: %s", resp.Status)
 	}
 	return nil
@@ -241,6 +276,9 @@ func RefreshPersonalConnection(ctx context.Context, client *http.Client, endpoin
 		return Credentials{}, errors.New("connection revoked or expired; run trace login again")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		if detail := serverErrorCode(resp.Body); detail != "" {
+			return Credentials{}, fmt.Errorf("refresh failed: %s (%s)", resp.Status, detail)
+		}
 		return Credentials{}, fmt.Errorf("refresh failed: %s", resp.Status)
 	}
 	var out Credentials

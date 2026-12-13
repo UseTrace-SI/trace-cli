@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/oplog"
@@ -12,17 +13,21 @@ import (
 func gcCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var days int
 	var dryRun bool
+	var minBlobAge time.Duration
 	cmd := &cobra.Command{Use: "gc", Short: "Remove expired local history", RunE: func(c *cobra.Command, _ []string) error {
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
 			return err
+		}
+		if minBlobAge < 0 {
+			return fmt.Errorf("min-blob-age must be nonnegative")
 		}
 		e, err := engine.Open(root)
 		if err != nil {
 			return err
 		}
 		defer e.Close()
-		result, err := e.GC(days, dryRun)
+		result, err := e.GCWith(engine.GCOptions{KeepDays: days, DryRun: dryRun, MinBlobAge: minBlobAge})
 		if err != nil {
 			return err
 		}
@@ -39,5 +44,6 @@ func gcCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	}}
 	cmd.Flags().IntVar(&days, "keep-days", 30, "retain history for this many days")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show planned deletion")
+	cmd.Flags().DurationVar(&minBlobAge, "min-blob-age", 10*time.Minute, "protect recently written blobs from concurrent capture")
 	return cmd
 }

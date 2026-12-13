@@ -22,7 +22,7 @@ import (
 
 const (
 	traceModulePath      = "github.com/UseTrace-SI/trace-cli"
-	homebrewFormula      = "usetrace-si/trace/trace"
+	homebrewFormula      = "UseTrace-SI/tap/trace"
 	maxInstallerBytes    = 1 << 20
 	installerDownloadMax = 60 * time.Second
 )
@@ -30,6 +30,7 @@ const (
 // hostedInstallerURL serves scripts/install.sh with the coordinated bundle
 // defaults. Tests point it at a local server.
 var hostedInstallerURL = "https://usetrace.si/install.sh"
+var hostedWindowsInstallerURL = "https://usetrace.si/install.ps1"
 
 // Test seams.
 var (
@@ -145,6 +146,10 @@ func installerArgs(m installMethod, target release.Version) []string {
 // upgradeInstructions returns the exact command for a method, or a note when
 // no command can be given.
 func upgradeInstructions(m installMethod, target release.Version) (command, note string) {
+	return upgradeInstructionsForOS(runtime.GOOS, m, target)
+}
+
+func upgradeInstructionsForOS(goos string, m installMethod, target release.Version) (command, note string) {
 	switch m.Kind {
 	case methodHomebrew:
 		return "brew upgrade " + homebrewFormula, ""
@@ -153,11 +158,19 @@ func upgradeInstructions(m installMethod, target release.Version) (command, note
 	case methodNix:
 		return "", "Trace runs from the Nix store; update the Nix profile, flake or configuration that provides it."
 	case methodInstaller:
+		if goos == "windows" {
+			return fmt.Sprintf("powershell -NoProfile -ExecutionPolicy Bypass -Command \"$env:TRACE_VERSION='%s'; irm %s | iex\"", releaseTag(target), hostedWindowsInstallerURL),
+				"Run in PowerShell to upgrade the Windows installation."
+		}
 		args := installerArgs(m, target)
 		for i := range args {
 			args[i] = shellQuote(args[i])
 		}
 		return "curl -fsSL " + hostedInstallerURL + " | sh -s -- " + strings.Join(args, " "), ""
+	}
+	if goos == "windows" {
+		return fmt.Sprintf("powershell -NoProfile -ExecutionPolicy Bypass -Command \"$env:TRACE_VERSION='%s'; irm %s | iex\"", releaseTag(target), hostedWindowsInstallerURL),
+			fmt.Sprintf("Could not tell how %s was installed. Run in PowerShell to install into your user bin directory.", m.Executable)
 	}
 	return "curl -fsSL " + hostedInstallerURL + " | sh -s -- --version " + releaseTag(target),
 		fmt.Sprintf("Could not tell how %s was installed. The command installs into ~/.local/bin; with Homebrew run `brew upgrade %s` instead.", m.Executable, homebrewFormula)

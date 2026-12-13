@@ -33,20 +33,18 @@ func connectCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if remote == "" {
 			remote, err = discoverRemote(c.Context(), root)
 			if err != nil {
-				remote = "local/" + filepath.Base(root)
+				remote = localProjectName(root)
 			}
 		}
-		if !remoteName.MatchString(remote) {
-			return fmt.Errorf("--remote must be a project name in owner/repo form")
+		if !validRemoteName(remote) {
+			return fmt.Errorf("--remote must be a project name in owner/repo form (at most 200 characters)")
 		}
 		remote = strings.ToLower(remote)
 		cfg := syncclient.Config{Endpoint: endpoint, Remote: remote, Mode: "personal", AutoSync: true}
 		if device == "" {
 			device, _ = os.Hostname()
 		}
-		if device == "" {
-			device = "My computer"
-		}
+		device = sanitizeDeviceName(device)
 		ctx, cancel := context.WithTimeout(c.Context(), 10*time.Minute)
 		defer cancel()
 		flow, err := syncclient.StartPairing(ctx, nil, cfg, device)
@@ -72,11 +70,7 @@ func connectCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if err := syncclient.SaveCredentials(cfg.CredentialKey(), credentials); err != nil {
 			return err
 		}
-		data, err := json.Marshal(cfg)
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(loginPath(root), data, 0600); err != nil {
+		if err := writeSyncConfig(loginPath(root), cfg); err != nil {
 			return fmt.Errorf("saving dashboard connection: %w", err)
 		}
 		report := companions.Refresh(ctx, root)

@@ -19,7 +19,7 @@ func TestFormula(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"on_macos do", "on_linux do", "on_arm do", "on_intel do", "bin.install_symlink bin/\"trace\" => \"trc\"", "https://usetrace.si/downloads/v1.0.0/trace_1.0.0_linux_amd64.tar.gz", "bin.install \"trace\", \"trace-brain\", \"trace-graph\"", "#{bin}/trace-graph version"} {
+	for _, want := range []string{"on_macos do", "on_linux do", "on_arm do", "on_intel do", "bin.install_symlink bin/\"trace\" => \"trc\"", "generate_completions_from_executable(bin/\"trace\", \"completion\")", "generate_completions_from_executable(bin/\"trace-brain\", \"completion\")", "generate_completions_from_executable(bin/\"trace-graph\", \"completion\")", "https://usetrace.si/downloads/v1.0.0/trace_1.0.0_linux_amd64.tar.gz", "bin.install \"trace\", \"trace-brain\", \"trace-graph\"", "#{bin}/trace-graph version"} {
 		if !strings.Contains(string(got), want) {
 			t.Fatalf("missing %q", want)
 		}

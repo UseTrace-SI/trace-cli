@@ -125,7 +125,14 @@ func capLimit(n int) int {
 }
 
 func New(e *engine.Engine) *mcp.Server {
-	s := mcp.NewServer(&mcp.Implementation{Name: "trace", Version: "0.1.0"}, &mcp.ServerOptions{Instructions: serverInstructions})
+	return NewWithVersion(e, "")
+}
+
+func NewWithVersion(e *engine.Engine, version string) *mcp.Server {
+	if version == "" {
+		version = "dev"
+	}
+	s := mcp.NewServer(&mcp.Implementation{Name: "trace", Version: version}, &mcp.ServerOptions{Instructions: serverInstructions})
 	mcp.AddTool(s, &mcp.Tool{Name: "list_checkpoints", Description: "List local Trace checkpoints with each turn's agent and prompt." + untrustedNotice}, func(_ context.Context, _ *mcp.CallToolRequest, in ListInput) (*mcp.CallToolResult, ListOutput, error) {
 		limit := capLimit(in.Limit)
 		cursor := in.Cursor
@@ -147,6 +154,7 @@ func New(e *engine.Engine) *mcp.Server {
 			if err := rows.Scan(&r.Step, &r.Agent, &r.Prompt, &r.FilesChanged); err != nil {
 				return nil, out, err
 			}
+			r.Prompt = e.Redactor.Text(r.Prompt)
 			if len(r.Prompt) > 120 {
 				r.Prompt = textutil.Truncate(r.Prompt, 120)
 			}
@@ -162,6 +170,9 @@ func New(e *engine.Engine) *mcp.Server {
 		if err != nil {
 			return nil, out, err
 		}
+		out.Prompt = e.Redactor.Text(out.Prompt)
+		out.Reasoning = e.Redactor.Text(out.Reasoning)
+		out.ToolCalls = e.Redactor.Text(out.ToolCalls)
 		current, err := e.ManifestAt(in.Step)
 		if err != nil {
 			return nil, out, err
@@ -199,8 +210,11 @@ func New(e *engine.Engine) *mcp.Server {
 		if err != nil {
 			return nil, WhyOutput{}, err
 		}
+		if len(origins) == 0 {
+			return nil, WhyOutput{}, fmt.Errorf("no attribution found for %s:%d", file, in.Line)
+		}
 		origin := origins[0]
-		return nil, WhyOutput{Step: origin.Step, Agent: origin.Agent, Prompt: origin.Prompt, Message: origin.Message,
+		return nil, WhyOutput{Step: origin.Step, Agent: origin.Agent, Prompt: e.Redactor.Text(origin.Prompt), Message: e.Redactor.Text(origin.Message),
 			Commit: origin.Commit, Confidence: string(origin.Confidence), ContentTrust: ContentTrust}, nil
 	})
 	mcp.AddTool(s, &mcp.Tool{Name: "search_history", Description: "Search turn text, messages, and edited paths." + untrustedNotice}, func(_ context.Context, _ *mcp.CallToolRequest, in SearchInput) (*mcp.CallToolResult, SearchOutput, error) {
@@ -212,7 +226,7 @@ func New(e *engine.Engine) *mcp.Server {
 		}
 		out := SearchOutput{Steps: []Step{}, ContentTrust: ContentTrust}
 		for _, hit := range hits {
-			r := Step{Step: hit.Step, Agent: hit.Agent, Prompt: hit.Prompt}
+			r := Step{Step: hit.Step, Agent: hit.Agent, Prompt: e.Redactor.Text(hit.Prompt)}
 			if len(r.Prompt) > 120 {
 				r.Prompt = textutil.Truncate(r.Prompt, 120)
 			}
@@ -234,13 +248,18 @@ func New(e *engine.Engine) *mcp.Server {
 			if err := rows.Scan(&m.Role, &m.Content, &m.At); err != nil {
 				return nil, out, err
 			}
+			m.Content = e.Redactor.Text(m.Content)
 			out.Messages = append(out.Messages, m)
 		}
 		return nil, out, rows.Err()
 	})
 	mcp.AddTool(s, &mcp.Tool{Name: "get_timeline", Description: "Get fine-grained edit timeline with turn and agent attribution." + untrustedNotice}, func(_ context.Context, _ *mcp.CallToolRequest, in ListInput) (*mcp.CallToolResult, ListOutput, error) {
 		limit := capLimit(in.Limit)
-		rows, err := e.DB.Query(`SELECT o.at, COALESCE(o.path,''), o.kind, o.source FROM ops o ORDER BY o.at ASC, o.id ASC LIMIT ?`, limit)
+		rows, err := e.DB.Query(`SELECT o.at, COALESCE(o.path,''), o.kind, o.source
+			FROM ops o LEFT JOIN turns t ON t.id=o.turn_id
+			WHERE (?=0 OR o.at>?) AND (?='' OR COALESCE(t.session_id, o.session_id)=?) AND (?='' OR o.path=?)
+			ORDER BY o.at ASC, o.id ASC LIMIT ?`,
+			in.Cursor, in.Cursor, in.Session, in.Session, in.Path, in.Path, limit)
 		if err != nil {
 			return nil, ListOutput{}, err
 		}
@@ -252,7 +271,8 @@ func New(e *engine.Engine) *mcp.Server {
 			if err := rows.Scan(&at, &path, &kind, &source); err != nil {
 				return nil, out, err
 			}
-			out.Steps = append(out.Steps, Step{Step: at, Agent: source, Prompt: path + " (" + kind + ")"})
+			out.Steps = append(out.Steps, Step{Step: at, Agent: source, Prompt: e.Redactor.Text(path + " (" + kind + ")")})
+			out.Cursor = at
 		}
 		return nil, out, rows.Err()
 	})
@@ -288,6 +308,7 @@ func New(e *engine.Engine) *mcp.Server {
 			if err := rows.Scan(&c.ID, &c.File, &c.Line, &c.Body, &c.At); err != nil {
 				return nil, out, err
 			}
+			c.Body = e.Redactor.Text(c.Body)
 			out.Comments = append(out.Comments, c)
 		}
 		return nil, out, rows.Err()
@@ -320,28 +341,44 @@ func New(e *engine.Engine) *mcp.Server {
 			}
 			return a
 		}
-		if rows, err := e.DB.Query("SELECT agent, COUNT(*) FROM sessions WHERE COALESCE(agent,'')!='' GROUP BY agent"); err == nil {
-			for rows.Next() {
-				var agent string
-				var n int64
-				if err := rows.Scan(&agent, &n); err == nil {
-					ensure(agent).Sessions = n
-				}
-			}
-			rows.Close()
+		sRows, err := e.DB.Query("SELECT agent, COUNT(*) FROM sessions WHERE COALESCE(agent,'')!='' GROUP BY agent")
+		if err != nil {
+			return nil, out, err
 		}
-		if rows, err := e.DB.Query(`SELECT s.agent, COUNT(t.id), COALESCE(SUM(t.tokens_in),0), COALESCE(SUM(t.tokens_out),0)
-			FROM turns t JOIN sessions s ON s.id=t.session_id WHERE COALESCE(s.agent,'')!='' GROUP BY s.agent`); err == nil {
-			for rows.Next() {
-				var agent string
-				var turns, tin, tout int64
-				if err := rows.Scan(&agent, &turns, &tin, &tout); err == nil {
-					a := ensure(agent)
-					a.Turns, a.TokensIn, a.TokensOut = turns, tin, tout
-				}
+		for sRows.Next() {
+			var agent string
+			var n int64
+			if err := sRows.Scan(&agent, &n); err != nil {
+				sRows.Close()
+				return nil, out, err
 			}
-			rows.Close()
+			ensure(agent).Sessions = n
 		}
+		if err := sRows.Err(); err != nil {
+			sRows.Close()
+			return nil, out, err
+		}
+		sRows.Close()
+		tRows, err := e.DB.Query(`SELECT s.agent, COUNT(t.id), COALESCE(SUM(t.tokens_in),0), COALESCE(SUM(t.tokens_out),0)
+			FROM turns t JOIN sessions s ON s.id=t.session_id WHERE COALESCE(s.agent,'')!='' GROUP BY s.agent`)
+		if err != nil {
+			return nil, out, err
+		}
+		for tRows.Next() {
+			var agent string
+			var turns, tin, tout int64
+			if err := tRows.Scan(&agent, &turns, &tin, &tout); err != nil {
+				tRows.Close()
+				return nil, out, err
+			}
+			a := ensure(agent)
+			a.Turns, a.TokensIn, a.TokensOut = turns, tin, tout
+		}
+		if err := tRows.Err(); err != nil {
+			tRows.Close()
+			return nil, out, err
+		}
+		tRows.Close()
 		oRows, err := e.DB.Query(`SELECT COALESCE(s.agent,''), COUNT(o.id), COUNT(DISTINCT CASE WHEN o.path!='' THEN o.path END)
 			FROM ops o LEFT JOIN turns t ON t.id=o.turn_id LEFT JOIN sessions s ON s.id=COALESCE(t.session_id, o.session_id)
 			GROUP BY COALESCE(s.agent,'')`)
@@ -368,10 +405,14 @@ func New(e *engine.Engine) *mcp.Server {
 			return nil, out, err
 		}
 		oRows.Close()
-		_ = e.DB.QueryRow("SELECT COUNT(DISTINCT path) FROM ops WHERE path!=''").Scan(&out.TotalFiles)
-		_ = e.DB.QueryRow(`SELECT COUNT(DISTINCT o.path) FROM ops o LEFT JOIN turns t ON t.id=o.turn_id
+		if err := e.DB.QueryRow("SELECT COUNT(DISTINCT path) FROM ops WHERE path!=''").Scan(&out.TotalFiles); err != nil {
+			return nil, out, err
+		}
+		if err := e.DB.QueryRow(`SELECT COUNT(DISTINCT o.path) FROM ops o LEFT JOIN turns t ON t.id=o.turn_id
 			LEFT JOIN sessions s ON s.id=COALESCE(t.session_id, o.session_id)
-			WHERE o.path!='' AND COALESCE(s.agent,'')!=''`).Scan(&out.AgentFiles)
+			WHERE o.path!='' AND COALESCE(s.agent,'')!=''`).Scan(&out.AgentFiles); err != nil {
+			return nil, out, err
+		}
 		if totalOps := out.AttributedOps + out.UnattributedOps; totalOps > 0 {
 			out.AIPercent = math.Round(float64(out.AttributedOps)*1000/float64(totalOps)) / 10
 		}

@@ -212,6 +212,30 @@ func trailOpenCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if branchFlag != "" {
+				if strings.HasPrefix(branchFlag, "-") {
+					return fmt.Errorf("invalid branch name %q: must not start with '-'", branchFlag)
+				}
+				if err := exec.Command("git", "check-ref-format", "--branch", branchFlag).Run(); err != nil {
+					return fmt.Errorf("invalid branch name %q", branchFlag)
+				}
+			}
+			if strings.HasPrefix(dirFlag, "-") {
+				return fmt.Errorf("invalid worktree directory %q: must not start with '-'", dirFlag)
+			}
+			selectedAgent := agentFlag
+			if selectedAgent == "" && !noLaunch {
+				if candidates := selectLaunchCandidates(discoverLaunchableAgents(root)); len(candidates) > 0 {
+					selectedAgent = candidates[0].Name
+				} else {
+					selectedAgent = "claude-code"
+				}
+			}
+			if !noLaunch {
+				if _, _, err := agentLaunchCommand(selectedAgent, ""); err != nil {
+					return err
+				}
+			}
 			branch, startRef, err := resolveTrailBranchAndStart(c.Context(), e, root, detail.trailRecord, branchFlag)
 			if err != nil {
 				return err
@@ -224,6 +248,10 @@ func trailOpenCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				worktreeDir = filepath.Join(root, worktreeDir)
 			}
 			worktreeDir = filepath.Clean(worktreeDir)
+			canonicalTarget := worktreeDir
+			if resolved, err := filepath.EvalSymlinks(worktreeDir); err == nil {
+				canonicalTarget = resolved
+			}
 
 			existingWorktrees, err := gitx.WorktreeList(root)
 			if err != nil {
@@ -231,7 +259,11 @@ func trailOpenCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			}
 			reused := false
 			for _, wt := range existingWorktrees {
-				if filepath.Clean(wt) == worktreeDir {
+				cleanWT := filepath.Clean(wt)
+				if resolved, err := filepath.EvalSymlinks(cleanWT); err == nil {
+					cleanWT = resolved
+				}
+				if cleanWT == canonicalTarget {
 					reused = true
 					break
 				}
@@ -246,9 +278,9 @@ func trailOpenCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				branchExists := exec.Command("git", "-C", root, "rev-parse", "--verify", "refs/heads/"+branch).Run() == nil
 				var wtArgs []string
 				if branchExists {
-					wtArgs = []string{"-C", root, "worktree", "add", worktreeDir, branch}
+					wtArgs = []string{"-C", root, "worktree", "add", "--", worktreeDir, branch}
 				} else {
-					wtArgs = []string{"-C", root, "worktree", "add", "-b", branch, worktreeDir, startRef}
+					wtArgs = []string{"-C", root, "worktree", "add", "-b", branch, "--", worktreeDir, startRef}
 				}
 				if out, err := exec.Command("git", wtArgs...).CombinedOutput(); err != nil {
 					return fmt.Errorf("creating trail worktree: %s: %w", strings.TrimSpace(string(out)), err)
@@ -265,24 +297,11 @@ func trailOpenCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			if err := os.MkdirAll(briefDir, 0700); err != nil {
 				return fmt.Errorf("creating brief directory: %w", err)
 			}
+			_ = os.WriteFile(filepath.Join(briefDir, "trail-worktree"), []byte(detail.ID+"\n"), 0600)
 			briefPath := filepath.Join(briefDir, "trail-brief-"+slug+".md")
 			briefBody := buildTrailBriefMarkdown(e, detail, evals, branch)
 			if err := os.WriteFile(briefPath, []byte(briefBody), 0600); err != nil {
 				return fmt.Errorf("writing trail brief: %w", err)
-			}
-
-			selectedAgent := agentFlag
-			if selectedAgent == "" && !noLaunch {
-				if candidates := selectLaunchCandidates(discoverLaunchableAgents(root)); len(candidates) > 0 {
-					selectedAgent = candidates[0].Name
-				} else {
-					selectedAgent = "claude-code"
-				}
-			}
-			if !noLaunch {
-				if _, _, err := agentLaunchCommand(selectedAgent, ""); err != nil {
-					return err
-				}
 			}
 
 			result := trailOpenResult{

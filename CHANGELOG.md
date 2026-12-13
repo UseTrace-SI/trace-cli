@@ -7,9 +7,9 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 While the version is below 1.0.0, minor and patch releases may change behavior,
 flags and file formats.
 
-## Unreleased
+## [Unreleased]
 
-Changes after the 0.0.1 source (`6e45e96`, pinned in the platform's
+Changes after the 0.0.1 source (`5e8126a`, pinned in the platform's
 `stack.lock.json` and tagged `v0.0.1`). They are not part of 0.0.1.
 
 ### Added
@@ -64,12 +64,10 @@ Changes after the 0.0.1 source (`6e45e96`, pinned in the platform's
 - **Companions.** `trace search` includes Trace Brain and Trace Graph
   results.
 
-## 0.0.1 - Not yet released
+## [0.0.1] - 2026-12-09
 
-0.0.1 is the first version of the public version line. It has **not been
-released yet**; this section describes what the release is being prepared to
-contain and is updated until it is published. [Status](docs/status.md) states
-what has been verified and how.
+0.0.1 is the first version of the public version line (source `5e8126a`).
+[Status](docs/status.md) states what has been verified and how.
 
 ### Added
 

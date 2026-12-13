@@ -63,6 +63,8 @@ func applyDownloadedUpdate(db historyWriter, row Row, plain []byte) error {
 		fields = []string{"prompt", "reasoning", "tool_calls", "files_read", "ended_at"}
 	case "ops":
 		fields = []string{"turn_id", "session_id"}
+	case "trails":
+		fields = []string{"title", "goal", "status", "head_step", "updated_at"}
 	default:
 		return errors.New("downloaded update names an invalid table")
 	}
@@ -80,7 +82,7 @@ func applyDownloadedUpdate(db historyWriter, row Row, plain []byte) error {
 		if !ok {
 			return fmt.Errorf("downloaded update is missing %s", field)
 		}
-		if text, ok := value.(string); ok && (field == "prompt" || field == "reasoning" || field == "tool_calls" || field == "files_read") {
+		if text, ok := value.(string); ok && (field == "prompt" || field == "reasoning" || field == "tool_calls" || field == "files_read" || field == "title" || field == "goal") {
 			value = (redact.Redactor{}).Text(text)
 			snapshot[field] = value
 		}
@@ -203,7 +205,7 @@ func insertDownloaded(db historyWriter, row Row, plain []byte) error {
 			data["seq"] = next
 		}
 	}
-	for _, field := range []string{"prompt", "reasoning", "tool_calls", "files_read", "detail", "content", "body", "title", "actor"} {
+	for _, field := range []string{"prompt", "reasoning", "tool_calls", "files_read", "detail", "content", "body", "title", "goal", "actor"} {
 		if value, ok := data[field].(string); ok {
 			data[field] = (redact.Redactor{}).Text(value)
 		}

@@ -60,7 +60,7 @@ func Execute(version, commit, date string) int {
 	root.AddCommand(worktreeCommand(&repoPath, &jsonOutput))
 	root.AddCommand(forkCommand(&repoPath, &jsonOutput))
 	root.AddCommand(resumeCommand(&repoPath, &jsonOutput))
-	root.AddCommand(mcpCommand(&repoPath))
+	root.AddCommand(mcpCommand(&repoPath, version))
 	root.AddCommand(gcCommand(&repoPath, &jsonOutput))
 	root.AddCommand(updateCommand(&jsonOutput, version))
 	root.AddCommand(upgradeCommand(&jsonOutput, version))

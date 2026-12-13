@@ -34,6 +34,10 @@ import (
 
 var remoteName = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
+func validRemoteName(s string) bool {
+	return len(s) <= 200 && remoteName.MatchString(s)
+}
+
 const defaultSyncEndpoint = "https://usetrace.si"
 
 func githubRemote(raw string) (string, error) {
@@ -135,7 +139,10 @@ func syncTokenProvider(cfg syncclient.Config) (func(context.Context) (string, er
 			return credentials.AccessToken, nil
 		}, nil
 	}
+	var mu sync.Mutex
 	return func(ctx context.Context) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
 		now := time.Now()
 		if credentials.ExpiresAt == 0 || credentials.ExpiresAt > now.Add(time.Minute).UnixMilli() {
 			return credentials.AccessToken, nil
@@ -503,11 +510,7 @@ func loginCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if err := saveGitHubLogin(repo.TraceDir(root), cfg, credentials); err != nil {
 			return err
 		}
-		b, err := json.Marshal(cfg)
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(loginPath(root), b, 0600); err != nil {
+		if err := writeSyncConfig(loginPath(root), cfg); err != nil {
 			return fmt.Errorf("saving sync configuration: %w", err)
 		}
 		if autoSync {
@@ -569,10 +572,7 @@ func syncCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return err
 		}
 		defer e.Close()
-		client := &syncclient.Client{Config: cfg, Token: token, TraceDir: repo.TraceDir(root), DB: e.DB.DB, Blobs: e.Blobs}
-		if cfg.GitHubApp {
-			client.TokenProvider = tokenProvider
-		}
+		client := &syncclient.Client{Config: cfg, Token: token, TokenProvider: tokenProvider, TraceDir: repo.TraceDir(root), DB: e.DB.DB, Blobs: e.Blobs}
 		if cfg.Mode == "pro" {
 			client.Cipher, err = configuredCipher(client.TraceDir, cfg)
 			if err != nil {
@@ -643,6 +643,9 @@ func syncCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 					return err
 				}
 			}
+			if *jsonOutput {
+				return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"auto_sync": cfg.AutoSync})
+			}
 			_, err = fmt.Fprintf(c.OutOrStdout(), "Automatic sync for this project: %t. Run trace sync to upload immediately.\n", cfg.AutoSync)
 			return err
 		}})
@@ -691,10 +694,7 @@ func syncPushCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				_ = saveCompanionSnapshot(snapCtx, e)
 				cancel()
 			}
-			client := &syncclient.Client{Config: cfg, Token: token, TraceDir: repo.TraceDir(root), DB: e.DB.DB, Blobs: e.Blobs}
-			if cfg.GitHubApp {
-				client.TokenProvider = tokenProvider
-			}
+			client := &syncclient.Client{Config: cfg, Token: token, TokenProvider: tokenProvider, TraceDir: repo.TraceDir(root), DB: e.DB.DB, Blobs: e.Blobs}
 			if cfg.Mode == "pro" {
 				client.Cipher, err = configuredCipher(client.TraceDir, cfg)
 				if err != nil {
@@ -705,6 +705,10 @@ func syncPushCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			defer stop()
 			blobs, rows, err := client.Sync(ctx)
 			if err != nil {
+				return err
+			}
+			if _, err := oplog.Record(ctx, e.DB.DB, oplog.Input{Command: "sync push", Kind: "sync",
+				Summary: fmt.Sprintf("pushed %d blobs and %d rows", blobs, rows)}); err != nil {
 				return err
 			}
 			if *jsonOutput {
@@ -752,10 +756,7 @@ func pullCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if err := addExclude(target); err != nil {
 			return err
 		}
-		client := &syncclient.Client{Config: cfg, Token: token}
-		if cfg.GitHubApp {
-			client.TokenProvider = tokenProvider
-		}
+		client := &syncclient.Client{Config: cfg, Token: token, TokenProvider: tokenProvider}
 		ctx, stop := signal.NotifyContext(c.Context(), os.Interrupt)
 		defer stop()
 		blobs, rows, err := client.Pull(ctx, repo.TraceDir(target), os.Getenv("TRACE_SYNC_PASSPHRASE"))

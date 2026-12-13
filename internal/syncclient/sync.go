@@ -407,7 +407,7 @@ func readRows(db *sql.DB, bs *blob.Store, table, after string, limit int) ([]Row
 				data[col] = values[i]
 			}
 		}
-		for _, field := range []string{"prompt", "reasoning", "tool_calls", "files_read", "detail", "content", "body", "title", "actor"} {
+		for _, field := range []string{"prompt", "reasoning", "tool_calls", "files_read", "detail", "content", "body", "title", "goal", "actor"} {
 			if text, ok := data[field].(string); ok {
 				data[field] = (redact.Redactor{}).Text(text)
 			}
@@ -462,7 +462,11 @@ func readRows(db *sql.DB, bs *blob.Store, table, after string, limit int) ([]Row
 			}
 			for _, field := range []string{"base", "head"} {
 				var key string
-				if err := db.QueryRow("SELECT id FROM keyframes WHERE seq=?", data[field+"_step"]).Scan(&key); err != nil {
+				err := db.QueryRow("SELECT id FROM keyframes WHERE seq=?", data[field+"_step"]).Scan(&key)
+				if errors.Is(err, sql.ErrNoRows) {
+					continue
+				}
+				if err != nil {
 					return nil, nil, fmt.Errorf("resolving trail identity: %w", err)
 				}
 				data[field+"_keyframe_id"] = key

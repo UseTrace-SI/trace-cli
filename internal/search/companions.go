@@ -7,12 +7,14 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/companions"
 	"github.com/UseTrace-SI/trace-cli/internal/platform"
+	"github.com/UseTrace-SI/trace-cli/internal/redact"
 )
 
 const maxCompanionOutput = 1 << 20
@@ -31,14 +33,26 @@ var companionStores = map[string]string{
 	Code:   "graph",
 }
 
-// MemorySource searches saved memories with `trace-brain recall`.
+// MemorySource searches saved memories with `trace-brain context` (structured
+// protocol-1 JSON, safe against leading-dash queries).
 func MemorySource(ctx context.Context, root, query string, limit int) Source {
-	return companionSource(ctx, root, Memory, []string{"recall", query}, limit)
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > 50 {
+		limit = 50
+	}
+	return companionSource(ctx, root, Memory, []string{"context", "--query=" + query, "--limit", strconv.Itoa(limit)}, limit)
 }
 
-// CodeSource searches the code map with `trace-graph query`.
+// CodeSource searches the code map with `trace-graph query --json`.
 func CodeSource(ctx context.Context, root, query string, limit int) Source {
-	return companionSource(ctx, root, Code, []string{"query", query}, limit)
+	args := []string{"query", "--json"}
+	if limit > 0 {
+		args = append(args, "--limit", strconv.Itoa(limit))
+	}
+	args = append(args, "--", query)
+	return companionSource(ctx, root, Code, args, limit)
 }
 
 func companionSource(ctx context.Context, root, source string, args []string, limit int) Source {
@@ -207,13 +221,24 @@ type companionItem struct {
 	CreatedAt int64    `json:"created_at"`
 }
 
+func redactResult(r Result) Result {
+	redactor := redact.Redactor{}
+	r.ID = redactor.Text(r.ID)
+	r.Kind = redactor.Text(r.Kind)
+	r.Text = redactor.Text(r.Text)
+	r.Path = redactor.Text(r.Path)
+	r.Snippet = redactor.Text(r.Snippet)
+	r.Repo = redactor.Text(r.Repo)
+	return r
+}
+
 func convertItems(source string, items []json.RawMessage) []Result {
 	results := make([]Result, 0, len(items))
 	for _, raw := range items {
 		var text string
 		if json.Unmarshal(raw, &text) == nil {
 			if text = strings.TrimSpace(text); text != "" {
-				results = append(results, Result{Kind: defaultKind(source), Text: text})
+				results = append(results, redactResult(Result{Kind: defaultKind(source), Text: text}))
 			}
 			continue
 		}
@@ -221,7 +246,7 @@ func convertItems(source string, items []json.RawMessage) []Result {
 		if json.Unmarshal(raw, &item) != nil {
 			continue
 		}
-		result := item.result(source)
+		result := redactResult(item.result(source))
 		if result.Text == "" && result.Path == "" && result.ID == "" {
 			continue
 		}
@@ -257,7 +282,7 @@ func textResults(source string, raw []byte) []Result {
 	results := []Result{}
 	for _, line := range strings.Split(string(raw), "\n") {
 		if line = strings.TrimSpace(line); line != "" {
-			results = append(results, Result{Kind: defaultKind(source), Text: line})
+			results = append(results, redactResult(Result{Kind: defaultKind(source), Text: line}))
 		}
 	}
 	return results

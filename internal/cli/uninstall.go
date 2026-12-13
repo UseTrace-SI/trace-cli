@@ -68,6 +68,23 @@ func uninstallCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			}
 		}
 		if purge {
+			// Unregister any trail worktrees under .trace/worktrees before deleting
+			// .trace so Git's worktree registry does not retain stale entries.
+			wtPrefix := filepath.Join(root, ".trace", "worktrees")
+			if resolved, err := filepath.EvalSymlinks(wtPrefix); err == nil {
+				wtPrefix = resolved
+			}
+			if wts, err := gitx.WorktreeList(root); err == nil {
+				for _, wt := range wts {
+					cleanWT := filepath.Clean(wt)
+					if resolved, err := filepath.EvalSymlinks(cleanWT); err == nil {
+						cleanWT = resolved
+					}
+					if rel, err := filepath.Rel(wtPrefix, cleanWT); err == nil && rel != "." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && rel != ".." {
+						_ = gitx.WorktreeRemove(root, wt, true)
+					}
+				}
+			}
 			if err := os.RemoveAll(filepath.Join(root, ".trace")); err != nil {
 				return fmt.Errorf("purging Trace data: %w", err)
 			}

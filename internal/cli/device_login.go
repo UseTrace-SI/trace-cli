@@ -19,6 +19,26 @@ import (
 	"github.com/spf13/cobra"
 )
 
+func sanitizeDeviceName(raw string) string {
+	var b strings.Builder
+	count := 0
+	for _, r := range strings.TrimSpace(raw) {
+		if unicode.IsControl(r) {
+			continue
+		}
+		b.WriteRune(r)
+		count++
+		if count >= 80 {
+			break
+		}
+	}
+	out := strings.TrimSpace(b.String())
+	if out == "" {
+		return "My computer"
+	}
+	return out
+}
+
 func runDeviceLogin(c *cobra.Command, endpoint, device string, noBrowser, jsonOutput bool) error {
 	path, err := userstate.Path("device.json")
 	if err != nil {
@@ -31,9 +51,7 @@ func runDeviceLogin(c *cobra.Command, endpoint, device string, noBrowser, jsonOu
 	if device == "" {
 		device, _ = os.Hostname()
 	}
-	if device == "" {
-		device = "My computer"
-	}
+	device = sanitizeDeviceName(device)
 	cfg := syncclient.Config{Endpoint: endpoint, Remote: "device/all-projects", Mode: "personal", Device: true, AutoSync: true}
 	ctx, stop := signal.NotifyContext(c.Context(), os.Interrupt)
 	defer stop()
@@ -396,6 +414,11 @@ func whoamiCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 							liveErr = "server returned a different connection identity"
 						}
 					}
+				}
+			} else if cfg.Mode != "personal" {
+				if _, err := syncclient.LoadConfigCredentials(cfg); err != nil {
+					liveChecked = true
+					liveErr = err.Error()
 				}
 			}
 			localExpired := expiresAt > 0 && expiresAt <= time.Now().UnixMilli()

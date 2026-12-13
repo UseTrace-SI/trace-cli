@@ -58,7 +58,10 @@ type Querier interface {
 // that their contents are never read.
 func ResolvePath(root, path string) (string, error) {
 	file, err := repo.RelativePath(root, path)
-	if err != nil || manifest.Excluded(file) {
+	if err != nil {
+		return "", errors.New("unsafe file path")
+	}
+	if excluded, exErr := manifest.CaptureExcluded(root, file); exErr != nil || excluded {
 		return "", errors.New("unsafe file path")
 	}
 	return file, nil

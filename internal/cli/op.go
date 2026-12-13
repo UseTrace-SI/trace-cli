@@ -92,11 +92,7 @@ func opCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if entry.UndoneBy != "" {
 			return fmt.Errorf("operation %s was already undone by %s", entry.ID, entry.UndoneBy)
 		}
-		summary, err := restoreOperation(c.Context(), e, entry)
-		if err != nil {
-			return err
-		}
-		undoID, err := recordUndo(c.Context(), e, "trace op restore", entry)
+		summary, undoID, err := restoreAndRecordUndo(c.Context(), e, "trace op restore", entry)
 		if err != nil {
 			return err
 		}
@@ -133,11 +129,7 @@ func undoCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			_, err = fmt.Fprintf(c.OutOrStdout(), "Would undo %s: %s\n", entry.ID, entry.Summary)
 			return err
 		}
-		summary, err := restoreOperation(c.Context(), e, entry)
-		if err != nil {
-			return err
-		}
-		undoID, err := recordUndo(c.Context(), e, "trace undo", entry)
+		summary, undoID, err := restoreAndRecordUndo(c.Context(), e, "trace undo", entry)
 		if err != nil {
 			return err
 		}
@@ -172,9 +164,68 @@ func recordChanges(ctx context.Context, tx *sql.Tx, command, summary string, cha
 	return err
 }
 
-func recordUndo(ctx context.Context, e *engine.Engine, command string, entry oplog.Entry) (string, error) {
-	return oplog.Record(ctx, e.DB.DB, oplog.Input{Command: command, Kind: "undo",
+func recordUndo(ctx context.Context, q oplog.Execer, command string, entry oplog.Entry) (string, error) {
+	return oplog.Record(ctx, q, oplog.Input{Command: command, Kind: "undo",
 		Summary: "undo of " + entry.Command + ": " + entry.Summary, TargetID: entry.ID})
+}
+
+// restoreAndRecordUndo applies entry's recipe and records its undo entry.
+// Database recipes execute both steps inside one transaction so a crash cannot
+// leave an operation restored without marking it undone.
+func restoreAndRecordUndo(ctx context.Context, e *engine.Engine, command string, entry oplog.Entry) (string, string, error) {
+	recipe, err := oplog.DecodeRecipe(entry.Recipe)
+	if err != nil {
+		return "", "", err
+	}
+	switch recipe.Type {
+	case oplog.RecipeRows:
+		tx, err := e.DB.Begin()
+		if err != nil {
+			return "", "", err
+		}
+		defer tx.Rollback()
+		if _, err := tx.Exec("PRAGMA defer_foreign_keys=ON"); err != nil {
+			return "", "", err
+		}
+		if err := oplog.RestoreRows(ctx, tx, recipe.Changes); err != nil {
+			return "", "", err
+		}
+		undoID, err := recordUndo(ctx, tx, command, entry)
+		if err != nil {
+			return "", "", err
+		}
+		if err := tx.Commit(); err != nil {
+			return "", "", err
+		}
+		return fmt.Sprintf("restored %d row change(s)", len(recipe.Changes)), undoID, nil
+	case oplog.RecipeDeleteRows:
+		tx, err := e.DB.Begin()
+		if err != nil {
+			return "", "", err
+		}
+		defer tx.Rollback()
+		if err := oplog.DeleteRows(ctx, tx, recipe.Tables); err != nil {
+			return "", "", err
+		}
+		undoID, err := recordUndo(ctx, tx, command, entry)
+		if err != nil {
+			return "", "", err
+		}
+		if err := tx.Commit(); err != nil {
+			return "", "", err
+		}
+		return "removed the imported rows", undoID, nil
+	default:
+		summary, err := restoreOperation(ctx, e, entry)
+		if err != nil {
+			return "", "", err
+		}
+		undoID, err := recordUndo(ctx, e.DB.DB, command, entry)
+		if err != nil {
+			return "", "", err
+		}
+		return summary, undoID, nil
+	}
 }
 
 // restoreOperation applies the recipe stored with a logged operation.

@@ -76,22 +76,22 @@ sh install.sh
 Its source is [`scripts/install.sh`](../scripts/install.sh) in this
 repository. Two more variables exist for release testing:
 `TRACE_RELEASE_BASE_URL` (an HTTPS URL to download from) and
-`TRACE_REQUIRE_COMPANIONS` (any value other than `1` installs the CLI alone).
+`TRACE_REQUIRE_COMPANIONS` (`1` by default installs the full bundle; `0` installs the CLI alone).
 
 ## Homebrew
 
-The formula lives in this repository, so tap it with an explicit URL:
+Install from the official Homebrew tap (`UseTrace-SI/homebrew-tap`):
 
 ```sh
-brew tap usetrace-si/trace https://github.com/UseTrace-SI/trace-cli
-brew install usetrace-si/trace/trace
-brew test usetrace-si/trace/trace
+brew tap UseTrace-SI/tap
+brew install trace
+brew test UseTrace-SI/tap/trace
 ```
 
 It downloads the same hosted archives as the installer script and installs all
-three executables plus `trc`. Use the fully qualified formula name. The former
-`usetrace-si/tap` repository is unavailable; its formula installed only the
-CLI.
+three executables (`trace`, `trace-brain`, `trace-graph`) plus the `trc` alias
+and shell completions. The identical formula is kept in sync at `Formula/trace.rb`
+in this repository.
 
 Use either Homebrew or the installer script, not both: do not overwrite
 Homebrew-managed binaries with the script.
@@ -216,7 +216,7 @@ this repository's release workflow; the second that your archive matches it.
 
 - **Installer script:** run it again. It replaces the installed programs in
   place.
-- **Homebrew:** `brew update`, then `brew upgrade usetrace-si/trace/trace`.
+- **Homebrew:** `brew update`, then `brew upgrade UseTrace-SI/tap/trace`.
 - **Source build:** `git pull`, then `make build`.
 
 `trace update-check`, run in an initialized repository, compares the installed
@@ -261,7 +261,7 @@ Re-run `trace setup` (or `trace setup --agent NAME`) after an upgrade when the
       "$HOME/.local/bin/trace-brain" "$HOME/.local/bin/trace-graph"
    ```
 
-   or, with Homebrew, `brew uninstall usetrace-si/trace/trace`.
+   or, with Homebrew, `brew uninstall UseTrace-SI/tap/trace`.
 
 5. Optionally delete `~/.trace` (or your `TRACE_HOME`), which holds the
    per-install redaction key, login metadata, generated integrations and

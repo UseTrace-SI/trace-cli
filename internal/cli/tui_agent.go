@@ -43,6 +43,10 @@ func tuiLoadRepoFiles(root string) tea.Cmd {
 		if root == "" {
 			return tuiRepoFilesMsg{}
 		}
+		isExcluded, exErr := manifest.PathExclusions(root)
+		if exErr != nil {
+			isExcluded = manifest.Excluded
+		}
 		files := make([]string, 0, 128)
 		_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -54,6 +58,11 @@ func tuiLoadRepoFiles(root string) tea.Cmd {
 				case ".git", ".trace", ".trace-brain", ".trace-graph", "node_modules", "vendor", "dist", "build", ".astro", ".next", "target":
 					return filepath.SkipDir
 				}
+				if rel, rErr := filepath.Rel(root, p); rErr == nil && rel != "." {
+					if isExcluded(filepath.ToSlash(rel)) {
+						return filepath.SkipDir
+					}
+				}
 				return nil
 			}
 			rel, rErr := filepath.Rel(root, p)
@@ -61,7 +70,7 @@ func tuiLoadRepoFiles(root string) tea.Cmd {
 				return nil
 			}
 			rel = filepath.ToSlash(rel)
-			if manifest.Excluded(rel) {
+			if isExcluded(rel) {
 				return nil
 			}
 			files = append(files, rel)

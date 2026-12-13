@@ -218,7 +218,7 @@ Interactive commands may also print one line on standard error, at most once a d
 | Install | Detected by | `trace upgrade` |
 | --- | --- | --- |
 | Hosted installer | `$HOME/.local/bin`, `$TRACE_INSTALL_DIR`, or a directory with the installer's `trc -> trace` link | Downloads `https://usetrace.si/install.sh` over HTTPS and runs it with `--version vVERSION --install-dir DIR` after confirmation; the installer verifies the archive checksum and restores the previous files on failure |
-| Homebrew | a path under `Cellar/trace/` | Prints `brew upgrade usetrace-si/trace/trace` |
+| Homebrew | a path under `Cellar/trace/` | Prints `brew upgrade UseTrace-SI/tap/trace` |
 | `go install` | a module checksum in the build information, `$GOBIN`, or `$GOPATH/bin` (default `~/go/bin`) | Prints `go install github.com/UseTrace-SI/trace-cli/cmd/trace@vVERSION`; pin the version, because `@latest` can select an older release line |
 | Nix | a path under `/nix/store/` | Explains that the Nix profile, flake or configuration providing Trace must be updated |
 | Anything else | | Prints the hosted installer command |

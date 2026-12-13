@@ -66,6 +66,7 @@ func (l *rotatingLog) Write(p []byte) (int, error) {
 	}
 	if l.size+int64(len(p)) > l.limit {
 		_ = l.file.Close()
+		l.file = nil
 		_ = os.Rename(l.path, l.path+".1")
 		f, err := platform.OpenFileNoFollow(l.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 		if err != nil {
@@ -246,14 +247,29 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			wg.Wait()
 			<-gcDone
 		}()
+		wakeSync := func(ev event.Event) {
+			if ev.Kind == event.TurnEnd || ev.Kind == event.SessionEnd {
+				select {
+				case syncWake <- struct{}{}:
+				default:
+				}
+			}
+		}
 		// Agents enabled by a marker are read from their own session files.
 		for _, reader := range adapters.SessionReaders() {
 			if _, err := os.Stat(filepath.Join(dir, reader.EnableMarker().File)); err != nil {
 				continue
 			}
-			send := process
+			baseSend := process
 			if reader.HooksSupersedeSessions() {
-				send = sources.transcript
+				baseSend = sources.transcript
+			}
+			send := func(ev event.Event) error {
+				err := baseSend(ev)
+				if err == nil {
+					wakeSync(ev)
+				}
+				return err
 			}
 			reader.StartSessionReader(ctx, root, logger, send)
 		}
@@ -261,11 +277,8 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			err := sources.hook(ev)
 			if err != nil {
 				logger.Error("processing event", "kind", ev.Kind, "error", err)
-			} else if ev.Kind == event.TurnEnd || ev.Kind == event.SessionEnd {
-				select {
-				case syncWake <- struct{}{}:
-				default:
-				}
+			} else {
+				wakeSync(ev)
 			}
 			return err
 		})
@@ -300,7 +313,7 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if err != nil {
 			return fmt.Errorf("reading daemon pid: %w", err)
 		}
-		pid, err := strconv.Atoi(string(b))
+		pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
 		if err != nil {
 			return fmt.Errorf("parsing daemon pid: %w", err)
 		}
