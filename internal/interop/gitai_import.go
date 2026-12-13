@@ -55,28 +55,50 @@ type notesSource struct {
 	name, ref, label string
 	maxBytes         int64
 	parse            func(commit string, note []byte) ([]Hint, error)
+	// remotes also reads the copies fetched from remotes, after ref.
+	remotes bool
 }
 
 var (
 	gitAINotes = notesSource{name: SourceGitAI, ref: GitAINotesRef, label: "git-ai", maxBytes: maxNoteBytes, parse: ParseGitAINote}
-	traceNotes = notesSource{name: SourceTraceNotes, ref: gitx.NotesRef, label: "Trace", maxBytes: gitx.MaxNoteBytes, parse: ParseTraceNote}
+	traceNotes = notesSource{name: SourceTraceNotes, ref: gitx.NotesRef, label: "Trace", maxBytes: gitx.MaxNoteBytes, parse: ParseTraceNote, remotes: true}
 )
 
-func notesTip(ctx context.Context, root, notesRef string) (string, error) {
-	out, err := readGit(ctx, root, 1<<20, nil, "for-each-ref", "--format=%(objectname) %(refname)", notesRef)
-	if err != nil {
-		return "", err
+// noteRefs returns the tips of src's notes refs in reading order (its own ref
+// first) and a key that changes whenever any of them moves.
+func noteRefs(ctx context.Context, root string, src notesSource) ([]string, string, error) {
+	args := []string{"for-each-ref", "--format=%(objectname) %(refname)", src.ref}
+	if src.remotes {
+		args = append(args, gitx.RemoteNotesPrefix)
 	}
+	out, err := readGit(ctx, root, 1<<20, nil, args...)
+	if err != nil {
+		return nil, "", err
+	}
+	var local, key string
+	var remote []string
+	var remoteKey strings.Builder
 	for line := range strings.SplitSeq(string(out), "\n") {
 		sha, ref, _ := strings.Cut(line, " ")
-		if ref == notesRef {
-			if !gitx.ValidSHA(sha) {
-				return "", errors.New("invalid Git authorship notes ref")
-			}
-			return sha, nil
+		own := ref == src.ref
+		if !own && (!src.remotes || !gitx.IsTraceNotesRef(ref)) {
+			continue
+		}
+		if !gitx.ValidSHA(sha) {
+			return nil, "", errors.New("invalid Git authorship notes ref")
+		}
+		if own {
+			local, key = sha, sha+" "+ref+"\n"
+		} else {
+			remote = append(remote, sha)
+			remoteKey.WriteString(sha + " " + ref + "\n")
 		}
 	}
-	return "", nil
+	var tips []string
+	if local != "" {
+		tips = append(tips, local)
+	}
+	return append(tips, remote...), key + remoteKey.String(), nil
 }
 
 type gitAINote struct{ target, blob string }
@@ -226,28 +248,43 @@ func RefreshTraceNotes(ctx context.Context, db *sql.DB, root string) (Report, bo
 // the notes were read.
 func importNotes(ctx context.Context, db *sql.DB, root string, src notesSource, cached bool) (Report, bool, error) {
 	report := Report{Source: src.name, Ref: src.ref, Skipped: []string{}}
-	tip, err := notesTip(ctx, root, src.ref)
+	tips, key, err := noteRefs(ctx, root, src)
 	if err != nil {
 		return report, false, err
 	}
 	if cached {
 		var last string
 		err := db.QueryRowContext(ctx, `SELECT tip FROM imported_refs WHERE source=?`, src.name).Scan(&last)
-		if err == nil && last == tip {
+		if err == nil && last == key {
 			return report, false, nil
 		}
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return report, false, err
 		}
 	}
-	report, err = readNotes(ctx, db, root, src, tip, report)
+	report, err = readNotes(ctx, db, root, src, tips, key, report)
 	return report, err == nil, err
 }
 
-func readNotes(ctx context.Context, db *sql.DB, root string, src notesSource, tip string, report Report) (Report, error) {
-	notes, err := snapshotNotes(ctx, root, tip)
-	if err != nil {
-		return report, err
+func readNotes(ctx context.Context, db *sql.DB, root string, src notesSource, tips []string, key string, report Report) (Report, error) {
+	// A commit's note from an earlier ref (the local one) wins over a
+	// fetched copy.
+	var notes []gitAINote
+	seen := map[string]bool{}
+	for _, tip := range tips {
+		snapshot, err := snapshotNotes(ctx, root, tip)
+		if err != nil {
+			return report, err
+		}
+		for _, n := range snapshot {
+			if !seen[n.target] {
+				seen[n.target] = true
+				notes = append(notes, n)
+			}
+		}
+		if len(notes) > maxNotes {
+			return report, fmt.Errorf("more than %d notes", maxNotes)
+		}
 	}
 	report.Notes = len(notes)
 	conn, err := db.Conn(ctx)
@@ -275,14 +312,14 @@ func readNotes(ctx context.Context, db *sql.DB, root string, src notesSource, ti
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO imported_refs(source,tip,imported_at) VALUES(?,?,?)
 		ON CONFLICT(source) DO UPDATE SET tip=excluded.tip, imported_at=excluded.imported_at`,
-		src.name, tip, time.Now().UnixMilli()); err != nil {
+		src.name, key, time.Now().UnixMilli()); err != nil {
 		return report, err
 	}
-	current, err := notesTip(ctx, root, src.ref)
+	_, current, err := noteRefs(ctx, root, src)
 	if err != nil {
 		return report, err
 	}
-	if current != tip {
+	if current != key {
 		return report, fmt.Errorf("%s notes changed during import. Run the import again", src.label)
 	}
 	return report, tx.Commit()

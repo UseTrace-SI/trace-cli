@@ -178,3 +178,55 @@ func TestBlameAndWhyReadNotesInACloneWithoutHistory(t *testing.T) {
 	}
 
 }
+
+func TestNotesPushSetupAndPlainFetchReachAReviewer(t *testing.T) {
+	root, sha := notesRepo(t)
+	jsonOut := false
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %s: %v", args, out, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	dir := t.TempDir()
+	bare := filepath.Join(dir, "remote.git")
+	git(dir, "init", "-q", "--bare", "-b", "main", bare)
+	git(root, "remote", "add", "origin", bare)
+	git(root, "push", "-q", "origin", "HEAD:refs/heads/main")
+	if _, err := runTestCommand(t, notesCommand(&root, &jsonOut), "write"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runTestCommand(t, notesCommand(&root, &jsonOut), "push")
+	if err != nil || !strings.Contains(out, "pushed refs/notes/trace to origin") {
+		t.Fatalf("push: %v\n%s", err, out)
+	}
+
+	reviewer := filepath.Join(dir, "reviewer")
+	git(dir, "clone", "-q", bare, reviewer)
+	out, err = runTestCommand(t, notesCommand(&reviewer, &jsonOut), "setup", "--dry-run")
+	if err != nil || !strings.Contains(out, "would add remote.origin.fetch = +refs/notes/trace:refs/notes/remotes/origin/trace") {
+		t.Fatalf("setup dry run: %v\n%s", err, out)
+	}
+	if out, err = runTestCommand(t, notesCommand(&reviewer, &jsonOut), "setup"); err != nil || !strings.Contains(out, "added notes.rewriteRef = refs/notes/trace") {
+		t.Fatalf("setup: %v\n%s", err, out)
+	}
+	git(reviewer, "fetch", "-q")
+	jsonOut = true
+	out, err = runTestCommand(t, blameCommand(&reviewer, &jsonOut), "f.txt")
+	if err != nil || !strings.Contains(out, `"source":"trace-notes"`) || !strings.Contains(out, sha) {
+		t.Fatalf("blame from fetched notes: %v\n%s", err, out)
+	}
+	out, err = runTestCommand(t, notesCommand(&reviewer, &jsonOut), "fetch")
+	if err != nil || !strings.Contains(out, `"status":"created"`) {
+		t.Fatalf("notes fetch: %v\n%s", err, out)
+	}
+	jsonOut = false
+	if _, err := runTestCommand(t, uninstallCommand(&reviewer, &jsonOut)); err != nil {
+		t.Fatal(err)
+	}
+	if fetch := git(reviewer, "config", "--get-all", "remote.origin.fetch"); strings.Contains(fetch, "notes") {
+		t.Fatalf("uninstall left the notes refspec: %s", fetch)
+	}
+}

@@ -58,8 +58,9 @@ Changes after the 0.0.1 source (`5e8126a`, pinned in the platform's
   `trace config set notes on` makes the daemon write a note for every
   recorded commit. `trace why` and `trace blame` read notes for lines Trace
   has no record of, and answer from notes alone in a clone without
-  `.trace/`. Trace never pushes or fetches notes itself. See
-  `docs/notes-design.md`.
+  `.trace/`. `trace notes push` and `trace notes fetch` share notes with a
+  remote without forcing or losing unpushed notes, and `trace notes setup`
+  makes a plain `git fetch` bring them in. See `docs/notes-design.md`.
 - **Model per turn.** Trace records the model an agent reports for each turn:
   Claude Code from its transcript and Codex from its rollout. `trace show`,
   `trace why`, `trace blame --json` and the Agent Trace export

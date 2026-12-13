@@ -101,11 +101,17 @@ func WriteNote(root, sha string, body []byte, force bool) error {
 	return nil
 }
 
-// HasNotes reports whether the repository has a Trace notes ref.
+// HasNotes reports whether the repository has Trace notes, its own or
+// fetched from a remote.
 func HasNotes(root string) (bool, error) {
-	out, err := gitCommand(root, "for-each-ref", "--format=%(refname)", NotesRef).Output()
+	out, err := gitCommand(root, "for-each-ref", "--format=%(refname)", NotesRef, RemoteNotesPrefix).Output()
 	if err != nil {
 		return false, fmt.Errorf("checking %s: %w", NotesRef, err)
 	}
-	return strings.TrimSpace(string(out)) == NotesRef, nil
+	for ref := range strings.SplitSeq(string(out), "\n") {
+		if IsTraceNotesRef(ref) {
+			return true, nil
+		}
+	}
+	return false, nil
 }

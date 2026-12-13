@@ -2,8 +2,8 @@
 
 Status: Phases 0 and 1 implemented (per-turn model; `trace notes write`,
 `trace notes show`, `trace config set notes`). Phase 2 reading in `why` and
-`blame` is implemented, including clones without `.trace/`; `notes fetch`,
-`push` and `setup` are not. Phases 3-4 are proposed.
+`blame` is implemented, including clones without `.trace/`, and so are
+`notes fetch`, `push` and `setup`. Phases 3-4 are proposed.
 
 ## Problem
 
@@ -99,8 +99,8 @@ silently.
 - `trace notes setup [REMOTE]` adds
   `+refs/notes/trace:refs/notes/remotes/REMOTE/trace` to the remote's fetch
   refspecs, after showing the change, so a plain `git fetch` brings notes in
-  without touching local ones; `why` and `blame` then merge them before
-  reading. It never adds `+refs/notes/trace:refs/notes/trace`, which would
+  without touching local ones; `why` and `blame` read the fetched copies after
+  the local ref, so no read command writes a ref. It never adds `+refs/notes/trace:refs/notes/trace`, which would
   discard unpushed local notes on every fetch. `trace uninstall` removes the
   refspec.
 

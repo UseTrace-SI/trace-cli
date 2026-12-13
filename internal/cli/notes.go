@@ -16,7 +16,8 @@ func notesCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	cmd := &cobra.Command{Use: "notes", Short: "Write and read attribution in Git notes (refs/notes/trace)",
 		Long: "Trace notes attach each commit's line attribution to the commit as a Git note under " + gitx.NotesRef +
 			", in Agent Trace format. A note names agents, models and turn IDs for the lines a commit introduced; it never " +
-			"contains prompt or response text. Trace does not push or fetch notes by itself. Turn on automatic notes with " +
+			"contains prompt or response text. Trace pushes and fetches notes only when you run `trace notes push` or " +
+			"`trace notes fetch`; `trace notes setup` makes a plain `git fetch` bring them in. Turn on automatic notes with " +
 			"`trace config set notes on`."}
 
 	var rev string
@@ -99,6 +100,133 @@ func notesCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return err
 		}}
 
-	cmd.AddCommand(write, show)
+	cmd.AddCommand(write, show, notesFetchCommand(repoPath, jsonOutput), notesPushCommand(repoPath, jsonOutput),
+		notesSetupCommand(repoPath, jsonOutput))
+	return cmd
+}
+
+func notesRemote(args []string) string {
+	if len(args) == 1 {
+		return args[0]
+	}
+	return "origin"
+}
+
+func notesFetchCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
+	return &cobra.Command{Use: "fetch [REMOTE]", Short: "Fetch a remote's Trace notes and merge them into yours", Args: cobra.MaximumNArgs(1),
+		RunE: func(c *cobra.Command, args []string) error {
+			root, err := rootFromFlag(*repoPath)
+			if err != nil {
+				return err
+			}
+			remote := notesRemote(args)
+			status, err := gitx.FetchNotes(c.Context(), root, remote)
+			if err != nil {
+				return err
+			}
+			if *jsonOutput {
+				return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"remote": remote, "status": status})
+			}
+			_, err = fmt.Fprintln(c.OutOrStdout(), fetchMessage(remote, status))
+			return err
+		}}
+}
+
+func fetchMessage(remote string, status gitx.FetchStatus) string {
+	switch status {
+	case gitx.NoRemoteNotes:
+		return remote + " has no Trace notes"
+	case gitx.NotesCreated:
+		return "fetched Trace notes from " + remote
+	case gitx.NotesUpToDate:
+		return "Trace notes already include " + remote + "'s"
+	}
+	return "merged Trace notes from " + remote + " (a local note wins on conflict)"
+}
+
+func notesPushCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
+	var dryRun bool
+	cmd := &cobra.Command{Use: "push [REMOTE]", Short: "Merge a remote's Trace notes, then push yours to it", Args: cobra.MaximumNArgs(1),
+		RunE: func(c *cobra.Command, args []string) error {
+			root, err := rootFromFlag(*repoPath)
+			if err != nil {
+				return err
+			}
+			remote := notesRemote(args)
+			status, err := gitx.PushNotes(c.Context(), root, remote, dryRun)
+			if err != nil {
+				return err
+			}
+			if *jsonOutput {
+				return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"remote": remote, "fetch": status, "dry_run": dryRun, "pushed": !dryRun})
+			}
+			if dryRun {
+				_, err = fmt.Fprintf(c.OutOrStdout(), "would push %s to %s (nothing fetched or sent)\n", gitx.NotesRef, remote)
+				return err
+			}
+			if status != gitx.NoRemoteNotes {
+				if _, err := fmt.Fprintln(c.OutOrStdout(), fetchMessage(remote, status)); err != nil {
+					return err
+				}
+			}
+			_, err = fmt.Fprintf(c.OutOrStdout(), "pushed %s to %s\n", gitx.NotesRef, remote)
+			return err
+		}}
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "check the push without fetching, merging or sending anything")
+	return cmd
+}
+
+func notesSetupCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
+	var dryRun, remove bool
+	cmd := &cobra.Command{Use: "setup [REMOTE]", Short: "Make git fetch bring in a remote's Trace notes and keep notes across rewrites",
+		Long: "Adds " + gitx.NotesRefspec("REMOTE") + " to the remote's fetch refspecs, so `git fetch` copies its notes next to, " +
+			"never over, yours, and adds " + gitx.NotesRef + " to notes.rewriteRef, so Git copies notes on amend and rebase. " +
+			"`trace why` and `trace blame` read fetched notes too. --remove (or `trace uninstall`) takes both out.",
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(c *cobra.Command, args []string) error {
+			if remove && (dryRun || len(args) > 0) {
+				return errors.New("--remove takes no remote and cannot be combined with --dry-run")
+			}
+			root, err := rootFromFlag(*repoPath)
+			if err != nil {
+				return err
+			}
+			var changes []gitx.SetupChange
+			verb := "added"
+			if remove {
+				changes, err = gitx.RemoveNotesSetup(c.Context(), root)
+				verb = "removed"
+			} else {
+				changes, err = gitx.NotesSetup(c.Context(), root, notesRemote(args), dryRun)
+				if dryRun {
+					verb = "would add"
+				}
+			}
+			if err != nil {
+				return err
+			}
+			if *jsonOutput {
+				if changes == nil {
+					changes = []gitx.SetupChange{}
+				}
+				return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"dry_run": dryRun, "removed": remove, "changes": changes})
+			}
+			if len(changes) == 0 {
+				_, err = fmt.Fprintln(c.OutOrStdout(), "no Trace notes setup to remove")
+				return err
+			}
+			for _, ch := range changes {
+				line := fmt.Sprintf("%s %s = %s", verb, ch.Key, ch.Value)
+				if !ch.Applied {
+					line = fmt.Sprintf("already set %s = %s", ch.Key, ch.Value)
+				}
+				if _, err := fmt.Fprintln(c.OutOrStdout(), line); err != nil {
+					return err
+				}
+			}
+			return nil
+		}}
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show the Git config changes without making them")
+	cmd.Flags().BoolVar(&remove, "remove", false, "remove the Trace notes fetch refspecs of every remote and the notes.rewriteRef value setup added")
 	return cmd
 }

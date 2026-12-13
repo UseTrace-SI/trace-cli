@@ -34,6 +34,9 @@ func uninstallCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if err := gitx.UninstallHook(root); err != nil {
 			return err
 		}
+		if _, err := gitx.RemoveNotesSetup(c.Context(), root); err != nil {
+			return fmt.Errorf("removing Trace notes setup: %w", err)
+		}
 		for _, agent := range adapters.Markers() {
 			if marker := agent.EnableMarker(); marker.RemovedByUninstall {
 				_ = os.Remove(filepath.Join(root, ".trace", marker.File))

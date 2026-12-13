@@ -84,3 +84,37 @@ func TestRefreshTraceNotesReadsOnlyAfterTheRefMoves(t *testing.T) {
 		t.Fatalf("refresh after removing the note: any=%v %v", any, err)
 	}
 }
+
+func TestRefreshTraceNotesReadsFetchedNotesAfterLocalOnes(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init", "-q", "-b", "main")
+	git(t, root, "commit", "-q", "--allow-empty", "-m", "first")
+	first := strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
+	git(t, root, "commit", "-q", "--allow-empty", "-m", "second")
+	second := strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
+	fetched := "refs/notes/remotes/origin/trace"
+	other := strings.Replace(traceNoteFor(first), `"agent":"claude-code"`, `"agent":"codex"`, 1)
+	git(t, root, "notes", "--ref="+fetched, "add", "-m", other, first)
+	git(t, root, "notes", "--ref="+fetched, "add", "-m", traceNoteFor(second), second)
+	git(t, root, "notes", "--ref=trace", "add", "-m", traceNoteFor(first), first)
+	git(t, root, "notes", "--ref=refs/notes/remotes/origin/other", "add", "-m", traceNoteFor(second), first)
+	db, err := store.Open(filepath.Join(t.TempDir(), "trace.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	report, any, err := RefreshTraceNotes(t.Context(), db.DB, root)
+	if err != nil || !any || report.Notes != 2 {
+		t.Fatalf("refresh: %+v any=%v %v", report, any, err)
+	}
+	if hints, err := SourceHintsFor(db, SourceTraceNotes, first, "f.txt"); err != nil || len(hints) != 3 || hints[1].Tool != "claude-code" {
+		t.Fatalf("the local note did not win over the fetched copy: %+v %v", hints, err)
+	}
+	if hints, err := SourceHintsFor(db, SourceTraceNotes, second, "f.txt"); err != nil || len(hints) != 3 {
+		t.Fatalf("a fetched-only note was not read: %+v %v", hints, err)
+	}
+	git(t, root, "update-ref", "-d", fetched)
+	if report, _, err := RefreshTraceNotes(t.Context(), db.DB, root); err != nil || report.Notes != 1 {
+		t.Fatalf("deleting the fetched ref was not noticed: %+v %v", report, err)
+	}
+}
