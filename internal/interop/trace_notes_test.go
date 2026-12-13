@@ -68,7 +68,7 @@ func TestRefreshTraceNotesReadsOnlyAfterTheRefMoves(t *testing.T) {
 	if report, any, err := RefreshTraceNotes(t.Context(), db.DB, root); err != nil || !any || report.Notes != 1 {
 		t.Fatalf("refresh after a note: %+v any=%v %v", report, any, err)
 	}
-	if _, read, err := importNotes(t.Context(), db.DB, root, traceNotes, true); err != nil || read {
+	if _, read, err := importNotes(t.Context(), db.DB, root, traceNotesFor(root), true); err != nil || read {
 		t.Fatalf("an unchanged ref was read again: read=%v %v", read, err)
 	}
 	hints, err := SourceHintsFor(db, SourceTraceNotes, target, "f.txt")

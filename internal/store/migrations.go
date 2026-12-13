@@ -573,5 +573,24 @@ INSERT OR IGNORE INTO schema_version(version) VALUES(24);`); err != nil {
 	}); err != nil {
 		return fmt.Errorf("creating imported ref tips: %w", err)
 	}
+	// The signature status and signer of the Trace note a hint came from.
+	if err := migrateVersion(db, 27, func(tx *sql.Tx) error {
+		for _, column := range []string{"signature", "signer"} {
+			present, err := hasColumn(tx, "imported_attributions", column)
+			if err != nil {
+				return err
+			}
+			if !present {
+				if _, err := tx.Exec("ALTER TABLE imported_attributions ADD COLUMN " + column + " TEXT NOT NULL DEFAULT ''"); err != nil {
+					return err
+				}
+			}
+		}
+		// Hints imported before signatures were checked are read again.
+		_, err := tx.Exec(`DELETE FROM imported_refs WHERE source='trace-notes'`)
+		return err
+	}); err != nil {
+		return fmt.Errorf("adding imported note signatures: %w", err)
+	}
 	return nil
 }

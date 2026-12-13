@@ -11,6 +11,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/export"
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
 	"github.com/UseTrace-SI/trace-cli/internal/interop"
+	"github.com/UseTrace-SI/trace-cli/internal/notesig"
 )
 
 // Schema names the note format inside metadata["dev.usetrace"].
@@ -38,6 +39,10 @@ type Result struct {
 	Commit string         `json:"commit"`
 	Status Status         `json:"status"`
 	Record *export.Record `json:"record,omitempty"`
+	// Body is the signed note as written, or as it would be written.
+	Body []byte `json:"-"`
+	// KeyID names the key that signed the note.
+	KeyID string `json:"key_id,omitempty"`
 }
 
 // Build returns the note record for commit sha: the Agent Trace record of
@@ -85,6 +90,26 @@ func withinLimits(rec export.Record) bool {
 	return total <= MaxRanges
 }
 
+// sign signs body with this install's key, creating the key unless dryRun.
+func sign(body []byte, dryRun bool) ([]byte, *notesig.Signature, error) {
+	key, ok, err := notesig.LoadKey()
+	if err == nil && !ok && !dryRun {
+		key, err = notesig.LoadOrCreateKey()
+		ok = err == nil
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("loading the note signing key: %w", err)
+	}
+	if !ok {
+		return body, nil, nil
+	}
+	signed, sig, err := notesig.Sign(body, key)
+	if err != nil {
+		return nil, nil, err
+	}
+	return signed, &sig, nil
+}
+
 // Encode returns the note body: one line of JSON.
 func Encode(rec export.Record) ([]byte, error) {
 	b, err := json.Marshal(rec)
@@ -94,9 +119,10 @@ func Encode(rec export.Record) ([]byte, error) {
 	return append(b, '\n'), nil
 }
 
-// Write builds and attaches the note for commit sha. An existing note is
-// left alone unless force is set. With dryRun nothing is written and the
-// record is returned with status WouldWrite.
+// Write builds, signs and attaches the note for commit sha. An existing note
+// is left alone unless force is set. With dryRun nothing is written, the
+// record is returned with status WouldWrite, and it is signed only if this
+// install already has a signing key, so a dry run creates no files.
 func Write(db attribution.Querier, blobs *blob.Store, root, sha string, force, dryRun bool) (Result, error) {
 	res := Result{Commit: sha}
 	rec, ok, err := Build(db, blobs, root, sha)
@@ -110,6 +136,16 @@ func Write(db attribution.Querier, blobs *blob.Store, root, sha string, force, d
 	body, err := Encode(rec)
 	if err != nil {
 		return res, err
+	}
+	if withinLimits(rec) && len(body) <= gitx.MaxNoteBytes {
+		var sig *notesig.Signature
+		if body, sig, err = sign(body, dryRun); err != nil {
+			return res, err
+		}
+		if sig != nil {
+			res.KeyID = sig.KeyID
+			rec.Metadata["dev.usetrace"].(map[string]any)["signature"] = *sig
+		}
 	}
 	if !withinLimits(rec) || len(body) > gitx.MaxNoteBytes {
 		res.Status = TooLarge
@@ -125,7 +161,7 @@ func Write(db attribution.Querier, blobs *blob.Store, root, sha string, force, d
 			return res, nil
 		}
 	}
-	res.Record = &rec
+	res.Record, res.Body = &rec, body
 	if dryRun {
 		res.Status = WouldWrite
 		return res, nil

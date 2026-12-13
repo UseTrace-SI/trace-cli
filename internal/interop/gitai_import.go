@@ -13,6 +13,7 @@ import (
 
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
+	"github.com/UseTrace-SI/trace-cli/internal/notesig"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 )
 
@@ -57,6 +58,9 @@ type notesSource struct {
 	parse            func(commit string, note []byte) ([]Hint, error)
 	// remotes also reads the copies fetched from remotes, after ref.
 	remotes bool
+	// keySuffix is added to the refresh key: whatever else, besides the
+	// refs, changes what the notes mean.
+	keySuffix string
 }
 
 var (
@@ -187,7 +191,7 @@ func stageNotes(ctx context.Context, conn *sql.Conn, root string, src notesSourc
 		return err
 	}
 	insert, err := conn.PrepareContext(ctx, `INSERT OR IGNORE INTO temp.notes_import
-		(commit_sha,path,start_line,end_line,contributor,tool,model,conversation) VALUES(?,?,?,?,?,?,?,?)`)
+		(commit_sha,path,start_line,end_line,contributor,tool,model,conversation,signature,signer) VALUES(?,?,?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		return err
 	}
@@ -207,7 +211,11 @@ func stageNotes(ctx context.Context, conn *sql.Conn, root string, src notesSourc
 		}
 		hints, err := src.parse(note.target, data)
 		if err != nil {
-			report.Skipped = append(report.Skipped, note.target+": invalid or unsupported authorship note")
+			reason := "invalid or unsupported authorship note"
+			if src.name == SourceTraceNotes {
+				reason = err.Error()
+			}
+			report.Skipped = append(report.Skipped, note.target+": "+reason)
 			continue
 		}
 		for _, h := range hints {
@@ -215,7 +223,7 @@ func stageNotes(ctx context.Context, conn *sql.Conn, root string, src notesSourc
 				continue
 			}
 			if _, err := insert.ExecContext(ctx, h.Commit, h.Path, h.StartLine, h.EndLine,
-				h.Contributor, safeNoteLabel(h.Tool), safeNoteLabel(h.Model), h.Session); err != nil {
+				h.Contributor, safeNoteLabel(h.Tool), safeNoteLabel(h.Model), h.Session, h.Signature, h.Signer); err != nil {
 				return err
 			}
 		}
@@ -234,13 +242,24 @@ func ImportGitAI(ctx context.Context, db *sql.DB, root string) (Report, error) {
 // It reads the notes only when the ref has moved since the last refresh and
 // reports whether any Trace note hints are available afterwards.
 func RefreshTraceNotes(ctx context.Context, db *sql.DB, root string) (Report, bool, error) {
-	report, _, err := importNotes(ctx, db, root, traceNotes, true)
+	report, _, err := importNotes(ctx, db, root, traceNotesFor(root), true)
 	if err != nil {
 		return report, false, err
 	}
 	var any int
 	err = db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM imported_attributions WHERE source=?)`, SourceTraceNotes).Scan(&any)
 	return report, any == 1, err
+}
+
+// traceNotesFor reads Trace notes verified against root's trusted keys.
+// Problems in the trust file are reported by `trace notes verify`; the keys
+// that could be read still count.
+func traceNotesFor(root string) notesSource {
+	trust, _ := notesig.RepositoryTrust(root)
+	src := traceNotes
+	src.parse = func(commit string, note []byte) ([]Hint, error) { return ParseVerifiedTraceNote(commit, note, trust) }
+	src.keySuffix = "trust " + trust.Fingerprint() + "\n"
+	return src
 }
 
 // importNotes replaces src's hints with those of the notes at its ref. With
@@ -252,6 +271,7 @@ func importNotes(ctx context.Context, db *sql.DB, root string, src notesSource, 
 	if err != nil {
 		return report, false, err
 	}
+	key += src.keySuffix
 	if cached {
 		var last string
 		err := db.QueryRowContext(ctx, `SELECT tip FROM imported_refs WHERE source=?`, src.name).Scan(&last)
@@ -295,7 +315,7 @@ func readNotes(ctx context.Context, db *sql.DB, root string, src notesSource, ti
 	if _, err := conn.ExecContext(ctx, `CREATE TEMP TABLE notes_import (
 		commit_sha TEXT NOT NULL, path TEXT NOT NULL, start_line INTEGER NOT NULL, end_line INTEGER NOT NULL,
 		contributor TEXT NOT NULL, tool TEXT NOT NULL, model TEXT NOT NULL, conversation TEXT NOT NULL,
-		PRIMARY KEY(commit_sha,path,start_line,end_line,conversation)) WITHOUT ROWID`); err != nil {
+		signature TEXT NOT NULL, signer TEXT NOT NULL, PRIMARY KEY(commit_sha,path,start_line,end_line,conversation)) WITHOUT ROWID`); err != nil {
 		return report, err
 	}
 	defer conn.ExecContext(context.Background(), `DROP TABLE temp.notes_import`)
@@ -319,7 +339,7 @@ func readNotes(ctx context.Context, db *sql.DB, root string, src notesSource, ti
 	if err != nil {
 		return report, err
 	}
-	if current != key {
+	if current+src.keySuffix != key {
 		return report, fmt.Errorf("%s notes changed during import. Run the import again", src.label)
 	}
 	return report, tx.Commit()
@@ -335,12 +355,14 @@ func replaceNotes(ctx context.Context, tx *sql.Tx, source string, report *Report
 		return err
 	}
 	saved, err := tx.ExecContext(ctx, `INSERT INTO imported_attributions
-		(source,commit_sha,path,start_line,end_line,contributor,tool,model,conversation,imported_at)
-		SELECT ?,commit_sha,path,start_line,end_line,contributor,tool,model,conversation,? FROM temp.notes_import WHERE true
+		(source,commit_sha,path,start_line,end_line,contributor,tool,model,conversation,signature,signer,imported_at)
+		SELECT ?,commit_sha,path,start_line,end_line,contributor,tool,model,conversation,signature,signer,? FROM temp.notes_import WHERE true
 		ON CONFLICT(source,commit_sha,path,start_line,end_line,conversation) DO UPDATE SET
-		contributor=excluded.contributor, tool=excluded.tool, model=excluded.model, imported_at=excluded.imported_at
-		WHERE (imported_attributions.contributor,imported_attributions.tool,imported_attributions.model)
-			IS NOT (excluded.contributor,excluded.tool,excluded.model)`, source, time.Now().UnixMilli())
+		contributor=excluded.contributor, tool=excluded.tool, model=excluded.model,
+		signature=excluded.signature, signer=excluded.signer, imported_at=excluded.imported_at
+		WHERE (imported_attributions.contributor,imported_attributions.tool,imported_attributions.model,
+		       imported_attributions.signature,imported_attributions.signer)
+			IS NOT (excluded.contributor,excluded.tool,excluded.model,excluded.signature,excluded.signer)`, source, time.Now().UnixMilli())
 	if err != nil {
 		return err
 	}

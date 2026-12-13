@@ -3,7 +3,8 @@
 Status: Phases 0 and 1 implemented (per-turn model; `trace notes write`,
 `trace notes show`, `trace config set notes`). Phase 2 reading in `why` and
 `blame` is implemented, including clones without `.trace/`, and so are
-`notes fetch`, `push` and `setup`. Phases 3-4 are proposed.
+`notes fetch`, `push` and `setup`. Phase 3 signing (`keys export`,
+`notes verify`, `.trace-keys`) is implemented. Phase 4 is proposed.
 
 ## Problem
 
@@ -143,9 +144,15 @@ this machine's history or from a note, and from which signer.
   without that field.
 - `trace keys export` prints the public key. A repository can list trusted
   keys in a committed `.trace-keys` file.
-- `trace notes verify [--rev RANGE]` reports valid, invalid, unknown-key and
-  unsigned notes. A note with an invalid signature is ignored by `why` and
-  `blame` and reported by `trace doctor`.
+- `trace notes verify [--rev RANGE] [--strict]` reports valid, invalid,
+  unknown-key and unsigned notes. A note with an invalid signature is ignored
+  by `why` and `blame` and makes `verify` fail; `--strict` also fails on
+  unsigned and unknown-key notes. (`trace doctor` does not scan notes.)
+- Signing proves who wrote a note, not that a note is present: anyone who can
+  push notes can strip a signature. Readers therefore label unsigned and
+  unknown-key notes, and CI uses `verify --strict`.
+- The key is per install, so its key ID links the notes one install writes
+  across repositories.
 
 ## Privacy review checklist
 

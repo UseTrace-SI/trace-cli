@@ -48,11 +48,37 @@ func DisableNotes(root string) error {
 // ReadNote returns the Trace note attached to commit sha. ok is false when
 // the commit has none.
 func ReadNote(root, sha string) (note []byte, ok bool, err error) {
+	return readNoteFrom(root, NotesRef, sha)
+}
+
+// ReadAnyNote returns commit sha's note from NotesRef or, when it has none
+// there, from the first fetched copy (by ref name) that has one. ref names
+// where the note was found.
+func ReadAnyNote(root, sha string) (note []byte, ref string, ok bool, err error) {
+	if note, ok, err = readNoteFrom(root, NotesRef, sha); err != nil || ok {
+		return note, NotesRef, ok, err
+	}
+	out, err := gitCommand(root, "for-each-ref", "--format=%(refname)", RemoteNotesPrefix).Output()
+	if err != nil {
+		return nil, "", false, fmt.Errorf("listing fetched notes: %w", err)
+	}
+	for ref := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
+		if !IsTraceNotesRef(ref) {
+			continue
+		}
+		if note, ok, err = readNoteFrom(root, ref, sha); err != nil || ok {
+			return note, ref, ok, err
+		}
+	}
+	return nil, "", false, nil
+}
+
+func readNoteFrom(root, notesRef, sha string) (note []byte, ok bool, err error) {
 	if !ValidSHA(sha) {
 		return nil, false, errors.New("invalid commit")
 	}
 	// `git notes list` resolves fan-out note trees and names the note blob.
-	cmd := gitCommand(root, "notes", "--ref="+NotesRef, "list", sha)
+	cmd := gitCommand(root, "notes", "--ref="+notesRef, "list", sha)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

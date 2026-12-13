@@ -140,8 +140,12 @@ func whyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				return err
 			}
 			if h := r.Imported; h != nil {
+				name := importedSourceName(h.Source)
+				if sig := signatureLabel(h); sig != "" {
+					name += " (" + sig + ")"
+				}
 				if _, err := fmt.Fprintf(c.OutOrStdout(), "Imported %s: %s · %q:%d at %s · session %s\n",
-					importedSourceName(h.Source), importedLabel(h), h.Path, h.Line, shortSHA(h.Commit), h.Session); err != nil {
+					name, importedLabel(h), h.Path, h.Line, shortSHA(h.Commit), h.Session); err != nil {
 					return err
 				}
 			}

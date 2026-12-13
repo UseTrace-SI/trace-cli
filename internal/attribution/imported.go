@@ -38,6 +38,10 @@ type ImportedOrigin struct {
 	Tool        string `json:"tool,omitempty"`
 	Model       string `json:"model,omitempty"`
 	Session     string `json:"session"`
+	// Signature is a Trace note's signature status: valid (a trusted key
+	// signed it), unknown-key or unsigned. Signer is the signing key's ID.
+	Signature string `json:"signature,omitempty"`
+	Signer    string `json:"signer,omitempty"`
 }
 
 func canUseImported(v verdict) bool {
@@ -46,7 +50,7 @@ func canUseImported(v verdict) bool {
 
 func importedOrigin(h *interop.Hint, line int) *ImportedOrigin {
 	return &ImportedOrigin{Source: h.Source, Commit: h.Commit, Path: h.Path, Line: line,
-		Contributor: h.Contributor, Tool: h.Tool, Model: h.Model, Session: h.Session}
+		Contributor: h.Contributor, Tool: h.Tool, Model: h.Model, Session: h.Session, Signature: h.Signature, Signer: h.Signer}
 }
 
 func (r *resolver) importedAt(file commitFile, lines []int) ([]interop.LineHint, error) {

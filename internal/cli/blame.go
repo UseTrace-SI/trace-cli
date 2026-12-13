@@ -106,12 +106,19 @@ func blameCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				evidence = "git-ai note"
 				if line.Imported.Source == interop.SourceTraceNotes {
 					// The model is in --json and `trace why`; the agent fits the column.
+					// Only a note a trusted key signed reads as a plain note.
 					label, evidence = line.Imported.Contributor, "trace note"
+					if line.Imported.Signature != "valid" {
+						evidence = "unverified"
+					}
 					if line.Imported.Tool != "" {
 						label = line.Imported.Tool
 					}
 				}
 				spokenEvidence = "source " + importedSourceName(line.Imported.Source)
+				if sig := signatureLabel(line.Imported); sig != "" {
+					spokenEvidence += ", " + sig
+				}
 			}
 			commit := "working"
 			if line.Commit != "" {

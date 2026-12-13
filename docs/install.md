@@ -264,5 +264,6 @@ Re-run `trace setup` (or `trace setup --agent NAME`) after an upgrade when the
    or, with Homebrew, `brew uninstall UseTrace-SI/tap/trace`.
 
 5. Optionally delete `~/.trace` (or your `TRACE_HOME`), which holds the
-   per-install redaction key, login metadata, generated integrations and
-   installed plugins.
+   per-install redaction key and note signing key, login metadata, generated
+   integrations and installed plugins. Deleting the signing key means notes
+   you write later carry a new key ID, which repositories must trust again.

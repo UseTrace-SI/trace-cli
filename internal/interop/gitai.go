@@ -36,6 +36,10 @@ type Hint struct {
 	StartLine, EndLine   int
 	Contributor          string // "ai" or "human"
 	Tool, Model, Session string
+	// Signature is the Trace note's signature status (valid, unknown-key or
+	// unsigned) and Signer the key ID that signed it; both are empty for
+	// git-ai notes.
+	Signature, Signer string
 }
 
 // Report summarizes an import.
@@ -187,7 +191,7 @@ func SourceHintsFor(db querier, source, commit, path string) ([]Hint, error) {
 	if !safeNoteText(path) {
 		return nil, nil
 	}
-	rows, err := db.Query(`SELECT start_line,end_line,contributor,tool,model,conversation FROM imported_attributions
+	rows, err := db.Query(`SELECT start_line,end_line,contributor,tool,model,conversation,signature,signer FROM imported_attributions
 		WHERE source=? AND commit_sha=? AND path=? ORDER BY start_line,end_line LIMIT ?`, source, commit, path, MaxHintsPerPath+1)
 	if err != nil {
 		return nil, fmt.Errorf("reading hints: %w", err)
@@ -195,11 +199,12 @@ func SourceHintsFor(db querier, source, commit, path string) ([]Hint, error) {
 	var out []Hint
 	for rows.Next() {
 		h := Hint{Source: source, Commit: commit, Path: path}
-		if err := rows.Scan(&h.StartLine, &h.EndLine, &h.Contributor, &h.Tool, &h.Model, &h.Session); err != nil {
+		if err := rows.Scan(&h.StartLine, &h.EndLine, &h.Contributor, &h.Tool, &h.Model, &h.Session, &h.Signature, &h.Signer); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		h.Tool, h.Model, h.Session = safeNoteLabel(h.Tool), safeNoteLabel(h.Model), safeNoteLabel(h.Session)
+		h.Signature, h.Signer = safeNoteLabel(h.Signature), safeNoteLabel(h.Signer)
 		out = append(out, h)
 	}
 	return out, errors.Join(rows.Err(), rows.Close())

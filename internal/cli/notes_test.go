@@ -169,7 +169,8 @@ func TestBlameAndWhyReadNotesInACloneWithoutHistory(t *testing.T) {
 	}
 	jsonOut = false
 	out, err = runTestCommand(t, whyCommand(&clone, &jsonOut), "f.txt:2")
-	if err != nil || !strings.Contains(out, "Imported Trace note: ai · claude-code · anthropic/claude-opus-5-5") || strings.Contains(out, "secret plan") {
+	if err != nil || !strings.Contains(out, "Imported Trace note (signed by trusted key ed25519:") ||
+		!strings.Contains(out, "): ai · claude-code · anthropic/claude-opus-5-5") || strings.Contains(out, "secret plan") {
 		t.Fatalf("clone why: %v\n%s", err, out)
 	}
 	out, err = runTestCommand(t, blameCommand(&clone, &jsonOut), "f.txt")
@@ -213,6 +214,14 @@ func TestNotesPushSetupAndPlainFetchReachAReviewer(t *testing.T) {
 		t.Fatalf("setup: %v\n%s", err, out)
 	}
 	git(reviewer, "fetch", "-q")
+	// Only the fetched copy has the note: show and verify must find it there.
+	out, err = runTestCommand(t, notesCommand(&reviewer, &jsonOut), "verify")
+	if err != nil || !strings.Contains(out, "from refs/notes/remotes/origin/trace") || strings.Contains(out, " none") {
+		t.Fatalf("verify after a plain fetch: %v\n%s", err, out)
+	}
+	if out, err = runTestCommand(t, notesCommand(&reviewer, &jsonOut), "show"); err != nil || !strings.Contains(out, `"schema":"trace.notes/v1"`) {
+		t.Fatalf("show after a plain fetch: %v\n%s", err, out)
+	}
 	jsonOut = true
 	out, err = runTestCommand(t, blameCommand(&reviewer, &jsonOut), "f.txt")
 	if err != nil || !strings.Contains(out, `"source":"trace-notes"`) || !strings.Contains(out, sha) {
@@ -229,4 +238,82 @@ func TestNotesPushSetupAndPlainFetchReachAReviewer(t *testing.T) {
 	if fetch := git(reviewer, "config", "--get-all", "remote.origin.fetch"); strings.Contains(fetch, "notes") {
 		t.Fatalf("uninstall left the notes refspec: %s", fetch)
 	}
+}
+
+func TestSignedNotesAreTrustedOnlyThroughTraceKeys(t *testing.T) {
+	root, sha := notesRepo(t)
+	authorHome := os.Getenv("TRACE_HOME")
+	jsonOut := false
+	if _, err := runTestCommand(t, notesCommand(&root, &jsonOut), "write"); err != nil {
+		t.Fatal(err)
+	}
+	authorLine, err := runTestCommand(t, keysCommand(&jsonOut), "export")
+	if err != nil || !strings.HasPrefix(authorLine, "ed25519 ") {
+		t.Fatalf("keys export: %v %q", err, authorLine)
+	}
+	if out, err := runTestCommand(t, notesCommand(&root, &jsonOut), "verify"); err != nil || !strings.Contains(out, " valid ed25519:") {
+		t.Fatalf("the author's own note: %v\n%s", err, out)
+	}
+
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %s: %v", args, out, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	reviewer := filepath.Join(t.TempDir(), "reviewer")
+	git(filepath.Dir(reviewer), "clone", "-q", root, reviewer)
+	git(reviewer, "fetch", "-q", "origin", gitx.NotesRef+":"+gitx.NotesRef)
+	t.Setenv("TRACE_HOME", t.TempDir()) // the reviewer's own install
+
+	blameLine2 := func() string {
+		t.Helper()
+		out, err := runTestCommand(t, blameCommand(&reviewer, &jsonOut), "f.txt")
+		if err != nil {
+			t.Fatalf("blame: %v\n%s", err, out)
+		}
+		return strings.Split(strings.TrimSpace(out), "\n")[1]
+	}
+	if line := blameLine2(); !strings.Contains(line, "unverified") {
+		t.Fatalf("a note from an untrusted key read as verified: %s", line)
+	}
+	out, err := runTestCommand(t, notesCommand(&reviewer, &jsonOut), "verify")
+	if err != nil || !strings.Contains(out, "unknown-key") {
+		t.Fatalf("verify with an unknown key: %v\n%s", err, out)
+	}
+	if _, err := runTestCommand(t, notesCommand(&reviewer, &jsonOut), "verify", "--strict"); err == nil {
+		t.Fatal("--strict accepted an untrusted key")
+	}
+
+	if err := os.WriteFile(filepath.Join(reviewer, ".trace-keys"), []byte("# author\n"+authorLine), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if line := blameLine2(); !strings.Contains(line, "trace note") {
+		t.Fatalf("a note from a listed key was not trusted: %s", line)
+	}
+	if out, err := runTestCommand(t, notesCommand(&reviewer, &jsonOut), "verify", "--strict"); err != nil || !strings.Contains(out, " valid ") {
+		t.Fatalf("strict verify of a trusted note: %v\n%s", err, out)
+	}
+
+	// Someone rewrites the note's model but keeps the signature.
+	body, _, err := gitx.ReadNote(reviewer, sha)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forged := strings.Replace(string(body), "anthropic/claude-opus-5-5", "openai/gpt-5", 1)
+	if err := gitx.WriteNote(reviewer, sha, []byte(forged), true); err != nil {
+		t.Fatal(err)
+	}
+	out, err = runTestCommand(t, notesCommand(&reviewer, &jsonOut), "verify")
+	if err == nil || !strings.Contains(out, "invalid") {
+		t.Fatalf("verify accepted a forged note: %v\n%s", err, out)
+	}
+	jsonOut = true
+	out, err = runTestCommand(t, blameCommand(&reviewer, &jsonOut), "f.txt")
+	if err != nil || strings.Contains(out, "gpt-5") || strings.Contains(out, `"source":"trace-notes"`) {
+		t.Fatalf("blame used a forged note: %v\n%s", err, out)
+	}
+	t.Setenv("TRACE_HOME", authorHome)
 }

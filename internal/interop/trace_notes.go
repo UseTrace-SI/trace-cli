@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/UseTrace-SI/trace-cli/internal/notesig"
 )
 
 // SourceTraceNotes names hints read from Trace's own notes (refs/notes/trace)
@@ -51,6 +53,22 @@ type traceNote struct {
 			} `json:"turns"`
 		} `json:"dev.usetrace"`
 	} `json:"metadata"`
+}
+
+// ParseVerifiedTraceNote is ParseTraceNote for a note whose signature is
+// checked against trust first. A note whose signature does not match is
+// rejected; an unsigned note or one signed by an unknown key is accepted,
+// and every hint records that.
+func ParseVerifiedTraceNote(commit string, note []byte, trust notesig.Trust) ([]Hint, error) {
+	v := notesig.Verify(note, trust)
+	if v.Status == notesig.Invalid {
+		return nil, fmt.Errorf("invalid signature: %s", v.Reason)
+	}
+	hints, err := ParseTraceNote(commit, note)
+	for i := range hints {
+		hints[i].Signature, hints[i].Signer = string(v.Status), v.KeyID
+	}
+	return hints, err
 }
 
 // ParseTraceNote parses one Trace note (an Agent Trace record) attached to

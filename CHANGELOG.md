@@ -60,7 +60,11 @@ Changes after the 0.0.1 source (`5e8126a`, pinned in the platform's
   has no record of, and answer from notes alone in a clone without
   `.trace/`. `trace notes push` and `trace notes fetch` share notes with a
   remote without forcing or losing unpushed notes, and `trace notes setup`
-  makes a plain `git fetch` bring them in. See `docs/notes-design.md`.
+  makes a plain `git fetch` bring them in. Notes are signed with a
+  per-install Ed25519 key: `trace keys export` prints the line to commit in a
+  repository's `.trace-keys`, `trace notes verify [--strict]` checks
+  signatures, and `why` and `blame` drop forged notes and label unsigned or
+  untrusted ones. See `docs/notes-design.md`.
 - **Model per turn.** Trace records the model an agent reports for each turn:
   Claude Code from its transcript and Codex from its rollout. `trace show`,
   `trace why`, `trace blame --json` and the Agent Trace export

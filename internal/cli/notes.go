@@ -9,6 +9,7 @@ import (
 	traceexport "github.com/UseTrace-SI/trace-cli/internal/export"
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
 	"github.com/UseTrace-SI/trace-cli/internal/notes"
+	"github.com/UseTrace-SI/trace-cli/internal/notesig"
 	"github.com/spf13/cobra"
 )
 
@@ -53,11 +54,7 @@ func notesCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			}
 			for _, res := range results {
 				if dryRun && res.Record != nil {
-					body, err := notes.Encode(*res.Record)
-					if err != nil {
-						return err
-					}
-					if _, err := fmt.Fprintf(c.OutOrStdout(), "%s %s\n%s", shortSHA(res.Commit), res.Status, body); err != nil {
+					if _, err := fmt.Fprintf(c.OutOrStdout(), "%s %s\n%s", shortSHA(res.Commit), res.Status, res.Body); err != nil {
 						return err
 					}
 					continue
@@ -74,7 +71,7 @@ func notesCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 
 	show := &cobra.Command{Use: "show [COMMIT]", Short: "Print a commit's Trace note", Args: cobra.MaximumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
-			root, err := initializedRoot(*repoPath)
+			root, err := rootFromFlag(*repoPath)
 			if err != nil {
 				return err
 			}
@@ -89,7 +86,7 @@ func notesCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			if len(shas) != 1 {
 				return errors.New("show takes one commit")
 			}
-			body, ok, err := gitx.ReadNote(root, shas[0])
+			body, _, ok, err := gitx.ReadAnyNote(root, shas[0])
 			if err != nil {
 				return err
 			}
@@ -101,7 +98,94 @@ func notesCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}}
 
 	cmd.AddCommand(write, show, notesFetchCommand(repoPath, jsonOutput), notesPushCommand(repoPath, jsonOutput),
-		notesSetupCommand(repoPath, jsonOutput))
+		notesSetupCommand(repoPath, jsonOutput), notesVerifyCommand(repoPath, jsonOutput))
+	return cmd
+}
+
+type verifiedNote struct {
+	Commit string `json:"commit"`
+	// Status is a notesig status, or "none" when the commit has no note.
+	Status string `json:"status"`
+	KeyID  string `json:"key_id,omitempty"`
+	Reason string `json:"reason,omitempty"`
+	// Ref names the fetched copy the note was read from, when it is not
+	// refs/notes/trace.
+	Ref string `json:"ref,omitempty"`
+}
+
+func notesVerifyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
+	var rev string
+	var strict bool
+	cmd := &cobra.Command{Use: "verify", Short: "Check the signatures of commits' Trace notes", Args: cobra.NoArgs,
+		Long: "Reports each commit's note as valid (signed by a key in " + notesig.TrustFile + " or this install's own key), " +
+			"unknown-key, unsigned, invalid or none. It fails when a note is invalid, and with --strict also when one is " +
+			"unsigned or signed by an untrusted key.",
+		RunE: func(c *cobra.Command, _ []string) error {
+			root, err := rootFromFlag(*repoPath)
+			if err != nil {
+				return err
+			}
+			shas, err := traceexport.Commits(root, rev)
+			if err != nil {
+				return err
+			}
+			trust, problems := notesig.RepositoryTrust(root)
+			results := make([]verifiedNote, 0, len(shas))
+			failed := 0
+			for _, sha := range shas {
+				body, ref, ok, err := gitx.ReadAnyNote(root, sha)
+				if err != nil {
+					return err
+				}
+				r := verifiedNote{Commit: sha, Status: "none"}
+				if ok {
+					if ref != gitx.NotesRef {
+						r.Ref = ref
+					}
+					v := notesig.Verify(body, trust)
+					r.Status, r.KeyID, r.Reason = string(v.Status), v.KeyID, v.Reason
+					if v.Status == notesig.Invalid || (strict && v.Status != notesig.Valid) {
+						failed++
+					}
+				}
+				results = append(results, r)
+			}
+			messages := make([]string, len(problems))
+			for i, p := range problems {
+				messages[i] = p.Error()
+			}
+			if *jsonOutput {
+				if err := json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"trust_problems": messages, "commits": results}); err != nil {
+					return err
+				}
+			} else {
+				for _, m := range messages {
+					fmt.Fprintf(c.ErrOrStderr(), "warning: %s\n", m)
+				}
+				for _, r := range results {
+					line := shortSHA(r.Commit) + " " + r.Status
+					if r.KeyID != "" {
+						line += " " + r.KeyID
+					}
+					if r.Reason != "" {
+						line += " (" + r.Reason + ")"
+					}
+					if r.Ref != "" {
+						line += " from " + r.Ref
+					}
+					if _, err := fmt.Fprintln(c.OutOrStdout(), line); err != nil {
+						return err
+					}
+				}
+			}
+			if failed > 0 {
+				c.SilenceUsage = true
+				return fmt.Errorf("%d of %d notes failed verification", failed, len(shas))
+			}
+			return nil
+		}}
+	cmd.Flags().StringVar(&rev, "rev", "HEAD", "commit or A..B range to verify (merge commits are skipped)")
+	cmd.Flags().BoolVar(&strict, "strict", false, "also fail on unsigned notes and notes signed by untrusted keys")
 	return cmd
 }
 

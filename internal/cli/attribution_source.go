@@ -106,6 +106,19 @@ func (s *attributionSource) origin(o attribution.Origin) attribution.Origin {
 		Confidence: attribution.Uncertain, Message: message, Imported: o.Imported}
 }
 
+// signatureLabel describes a Trace note's signature for people.
+func signatureLabel(h *attribution.ImportedOrigin) string {
+	switch h.Signature {
+	case "valid":
+		return "signed by trusted key " + h.Signer
+	case "unknown-key":
+		return "signed by untrusted key " + h.Signer
+	case "unsigned":
+		return "unsigned"
+	}
+	return ""
+}
+
 // importedSourceName names a note source for people.
 func importedSourceName(source string) string {
 	if source == interop.SourceTraceNotes {
