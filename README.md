@@ -4,7 +4,7 @@ Trace records every turn of your coding agents in the repository they work in, s
 
 It is a single local program for macOS and Linux, with a [Windows preview](docs/windows.md). History stays in a `.trace/` directory that Git ignores; no account is needed.
 
-The product is six pillars: **Capture** (`trace` records every agent turn), **Memory** (Trace Brain), **Code map** (Trace Graph), **Review** (`trace review` and the Trace VS Code extension), **Skills** (Trace Skills for agents) and **Distribution** (install script, Homebrew, Scoop, dev container feature, `setup-trace`).
+The product is six pillars: **Capture** (`trace` records every agent turn), **Memory** (Trace Brain), **Code map** (Trace Graph), **Review** (`trace review`), **Skills** (Trace Skills for agents) and **Distribution** (the install script and the Homebrew tap).
 
 > **Project status:** 0.0.1 is the first public version line and is early software. Claude Code (macOS and Linux), Factory Droid, OpenCode and Antigravity CLI (Linux) are verified against the real agents; every other integration, Codex included, is a Preview. [Status](docs/status.md) lists what has and has not been verified.
 
@@ -18,7 +18,7 @@ The product is six pillars: **Capture** (`trace` records every agent turn), **Me
 - **Rewind and fork per turn.** Every completed turn is a restorable snapshot. Rewind the working tree to any turn (with an undo), or fork a turn into a separate Git worktree.
 - **Resume in a different agent.** Continue a Claude Code session in Codex, or the other way round, with a redacted handoff of the goal, the turns so far, the changed files and the open items.
 - **Local context for agents over MCP.** A read-only MCP server gives agents the recorded history. Two optional local companions add memory (Trace Brain) and a code map (Trace Graph).
-- **Many agents, one history.** 32 integrations share one timeline: 2 verified and 30 in Preview, plus any Agent Client Protocol agent.
+- **Many agents, one history.** 32 integrations share one timeline: 4 verified against the real agent and 28 in Preview, plus any Agent Client Protocol agent.
 - **Local-first and open source.** No telemetry and no uploads unless you sign in to the optional hosted dashboard. Known secret formats are redacted before text is stored. Apache-2.0.
 
 ## Install
