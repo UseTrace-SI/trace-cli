@@ -59,3 +59,69 @@ func TestClaudeTurnPersistsOnlyNewTranscriptContext(t *testing.T) {
 		t.Fatalf("reasoning=%q calls=%q files=%q", reasoning, calls, files)
 	}
 }
+
+func TestTurnRecordsModelFromTranscriptOrEvent(t *testing.T) {
+	root := t.TempDir()
+	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %s: %v", out, err)
+	}
+	e, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	if err := e.Baseline(); err != nil {
+		t.Fatal(err)
+	}
+	transcript := filepath.Join(root, "session.jsonl")
+	if err := os.WriteFile(transcript, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().UnixMilli()
+	ev := event.Event{Kind: event.TurnStart, Agent: "claude-code", AgentSessionID: "s", Worktree: root, At: at, Prompt: "one", TranscriptPath: transcript}
+	if err := e.Process(ev); err != nil {
+		t.Fatal(err)
+	}
+	line := `{"type":"assistant","message":{"model":"claude-opus-5-5","content":[{"type":"text","text":"done"}]}}` + "\n"
+	if err := os.WriteFile(transcript, []byte(line), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ev.Kind, ev.At, ev.Model = event.TurnEnd, at+1, "ignored-when-transcript-names-one"
+	if err := e.Process(ev); err != nil {
+		t.Fatal(err)
+	}
+	// A turn without a transcript keeps the model its end event reports.
+	codex := event.Event{Kind: event.TurnStart, Agent: "codex", AgentSessionID: "c", Worktree: root, At: at + 2, Prompt: "two"}
+	if err := e.Process(codex); err != nil {
+		t.Fatal(err)
+	}
+	codex.Kind, codex.At, codex.Model = event.TurnEnd, at+3, "gpt-5.2-codex"
+	if err := e.Process(codex); err != nil {
+		t.Fatal(err)
+	}
+	// A turn whose agent reports nothing stays empty.
+	plain := event.Event{Kind: event.TurnStart, Agent: "codex", AgentSessionID: "d", Worktree: root, At: at + 4, Prompt: "three"}
+	if err := e.Process(plain); err != nil {
+		t.Fatal(err)
+	}
+	plain.Kind, plain.At = event.TurnEnd, at+5
+	if err := e.Process(plain); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := e.DB.Query("SELECT COALESCE(model,'') FROM turns ORDER BY seq")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var m string
+		if err := rows.Scan(&m); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, m)
+	}
+	if strings.Join(got, ",") != "claude-opus-5-5,gpt-5.2-codex," {
+		t.Fatalf("models = %q", got)
+	}
+}

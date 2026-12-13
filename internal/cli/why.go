@@ -23,6 +23,7 @@ type whyResult struct {
 	Revision  string `json:"revision,omitempty"`
 	Step      int64  `json:"step,omitempty"`
 	Agent     string `json:"agent"`
+	Model     string `json:"model,omitempty"`
 	Time      int64  `json:"time"`
 	Prompt    string `json:"prompt,omitempty"`
 	Reasoning string `json:"reasoning,omitempty"`
@@ -42,7 +43,7 @@ type whyResult struct {
 }
 
 func newWhyResult(origin attribution.Origin) whyResult {
-	return whyResult{Step: origin.Step, Agent: origin.Agent, Time: origin.Time, Prompt: origin.Prompt,
+	return whyResult{Step: origin.Step, Agent: origin.Agent, Model: origin.Model, Time: origin.Time, Prompt: origin.Prompt,
 		Reasoning: origin.Reasoning, Commit: origin.Commit, OriginCommit: origin.OriginCommit, Symbol: origin.Symbol,
 		Message: origin.Message, Confidence: string(origin.Confidence), RewriteChain: origin.Rewrites, Imported: origin.Imported}
 }
@@ -257,6 +258,11 @@ func whyMessages(e *engine.Engine, step int64) ([]whyMessage, bool, error) {
 // written: its commit, the rewrites that carried it there and how closely it
 // matched.
 func printProvenance(out io.Writer, r whyResult) error {
+	if r.Model != "" {
+		if _, err := fmt.Fprintf(out, "Model: %s\n", r.Model); err != nil {
+			return err
+		}
+	}
 	if r.Commit != "" {
 		line := "Commit: " + shortSHA(r.Commit)
 		if len(r.RewriteChain) > 0 {

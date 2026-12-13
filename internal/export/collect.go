@@ -74,7 +74,7 @@ func exportable(root, path string) bool {
 func toLines(origins []attribution.Origin) []Line {
 	out := make([]Line, len(origins))
 	for i, o := range origins {
-		out[i] = Line{Agent: o.Agent, TurnID: o.TurnID, Step: o.Step}
+		out[i] = Line{Agent: o.Agent, TurnID: o.TurnID, Step: o.Step, ModelID: ModelID(o.Model)}
 	}
 	return out
 }

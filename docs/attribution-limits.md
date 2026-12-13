@@ -85,7 +85,12 @@ into a fresh clone.
 - **History can expire.** `trace gc` removes history older than its retention
   (30 days by default); steps linked to commits, comments or trails and the
   baseline are kept.
-- **Model names are not recorded.** Attribution names the agent, not the model.
+- **Model names are recorded only where the agent reports them.** Claude Code
+  (from its transcript) and Codex (from its rollout's `turn_context`; checked
+  with offline fixtures only, like the rest of the Codex Preview) report the
+  model of each turn; `why`, `blame --json`, `show` and the Agent Trace
+  export then name it. Other agents leave it empty, and Trace never guesses a
+  model.
 
 ## Where attribution is stored
 

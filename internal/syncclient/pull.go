@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
+	"github.com/UseTrace-SI/trace-cli/internal/event"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 	"github.com/UseTrace-SI/trace-cli/internal/store"
@@ -70,7 +71,7 @@ func applyDownloadedUpdate(db historyWriter, row Row, plain []byte) error {
 	}
 	// Older correction rows omit newer nullable metadata. Preserve existing
 	// values when absent, and restore values explicitly present in newer rows.
-	for _, field := range map[string][]string{"turns": {"tokens_in", "tokens_out", "cost_usd"}, "ops": {"actor", "parent_op_id"}}[update.TableName] {
+	for _, field := range map[string][]string{"turns": {"tokens_in", "tokens_out", "cost_usd", "model"}, "ops": {"actor", "parent_op_id"}}[update.TableName] {
 		if _, ok := snapshot[field]; ok {
 			fields = append(fields, field)
 		}
@@ -84,6 +85,10 @@ func applyDownloadedUpdate(db historyWriter, row Row, plain []byte) error {
 		}
 		if text, ok := value.(string); ok && (field == "prompt" || field == "reasoning" || field == "tool_calls" || field == "files_read" || field == "title" || field == "goal") {
 			value = (redact.Redactor{}).Text(text)
+			snapshot[field] = value
+		}
+		if field == "model" {
+			value = downloadedModel(value)
 			snapshot[field] = value
 		}
 		assignments = append(assignments, field+"=?")
@@ -209,6 +214,9 @@ func insertDownloaded(db historyWriter, row Row, plain []byte) error {
 		if value, ok := data[field].(string); ok {
 			data[field] = (redact.Redactor{}).Text(value)
 		}
+	}
+	if row.Table == "turns" {
+		data["model"] = downloadedModel(data["model"])
 	}
 	if row.Table == "context_snapshots" {
 		payload, ok := data["payload"].(string)
@@ -512,6 +520,19 @@ func checkRecoveredPaths(db *sql.DB, bs *blob.Store) error {
 				return errors.New("recovered history contains an unsafe path")
 			}
 		}
+	}
+	return nil
+}
+
+// downloadedModel keeps a downloaded turn model only when it is a plausible
+// model identifier; anything else is stored as NULL.
+func downloadedModel(value any) any {
+	text, ok := value.(string)
+	if !ok {
+		return nil
+	}
+	if model := event.CleanModel(text); model != "" {
+		return model
 	}
 	return nil
 }

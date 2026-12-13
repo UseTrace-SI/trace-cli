@@ -50,6 +50,12 @@ Changes after the 0.0.1 source (`5e8126a`, pinned in the platform's
   severity gate for CI.
 - **Import.** Backfill of Aider and Continue chat histories
   (`trace import --from aider|continue`).
+- **Model per turn.** Trace records the model an agent reports for each turn:
+  Claude Code from its transcript and Codex from its rollout. `trace show`,
+  `trace why`, `trace blame --json` and the Agent Trace export
+  (`contributor.model_id`) name it; agents that report no model leave it
+  empty. The store adds a nullable `turns.model` column (schema version 25),
+  which sync and history bundles carry.
 - **Operation log.** An append-only local `oplog` records mutating commands
   (init, config, import, trail lifecycle and eval, sync state, rewind) with a
   retention limit. `trace op log`, `trace op show`, `trace op restore` and

@@ -218,6 +218,8 @@ type TranscriptTurn struct {
 	HasCommand bool
 	TokensIn   int64
 	TokensOut  int64
+	// Model is the model the transcript names for the turn, or "".
+	Model string
 }
 
 // TranscriptReader is an agent whose hook events carry a transcript path

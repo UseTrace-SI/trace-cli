@@ -541,5 +541,28 @@ CREATE INDEX IF NOT EXISTS oplog_target ON oplog(target_id);
 INSERT OR IGNORE INTO schema_version(version) VALUES(24);`); err != nil {
 		return fmt.Errorf("creating operation log: %w", err)
 	}
+	var n25 int
+	if err := db.QueryRow("SELECT COUNT(*) FROM schema_version WHERE version=25").Scan(&n25); err != nil {
+		return fmt.Errorf("checking turn model migration: %w", err)
+	}
+	if n25 == 0 {
+		// The model an agent reported for a turn. Empty when the agent does
+		// not report one; the column is additive for sync and bundles.
+		if err := migrateVersion(db, 25, func(tx *sql.Tx) error {
+			present, err := hasColumn(tx, "turns", "model")
+			if err != nil {
+				return err
+			}
+			if present {
+				return nil
+			}
+			if _, err := tx.Exec("ALTER TABLE turns ADD COLUMN model TEXT"); err != nil {
+				return fmt.Errorf("adding turn model: %w", err)
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
 	return nil
 }

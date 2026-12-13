@@ -14,6 +14,9 @@ import (
 type Parser struct {
 	Root, SessionID string
 	Active          bool
+	// Model is the model named by the latest turn_context record; Codex
+	// writes one before each turn.
+	Model string
 }
 type record struct {
 	Timestamp string          `json:"timestamp"`
@@ -43,7 +46,8 @@ func (p *Parser) Feed(line []byte) ([]event.Event, error) {
 		Summary []struct {
 			Text string `json:"text"`
 		} `json:"summary"`
-		Name string `json:"name"`
+		Name  string `json:"name"`
+		Model string `json:"model"`
 	}
 	if err := json.Unmarshal(r.Payload, &x); err != nil {
 		return nil, fmt.Errorf("parsing Codex payload: %w", err)
@@ -65,6 +69,12 @@ func (p *Parser) Feed(line []byte) ([]event.Event, error) {
 		return nil, nil
 	}
 	if !p.Active || p.SessionID == "" {
+		return nil, nil
+	}
+	if r.Type == "turn_context" {
+		if model := event.CleanModel(x.Model); model != "" {
+			p.Model = model
+		}
 		return nil, nil
 	}
 	ev := event.Event{Agent: "codex", AgentSessionID: p.SessionID, Worktree: p.Root, At: at}
@@ -110,6 +120,7 @@ func (p *Parser) Feed(line []byte) ([]event.Event, error) {
 		}
 	case r.Type == "event_msg" && (x.Type == "task_complete" || x.Type == "turn_aborted"):
 		ev.Kind = event.TurnEnd
+		ev.Model = p.Model
 	default:
 		return nil, nil
 	}

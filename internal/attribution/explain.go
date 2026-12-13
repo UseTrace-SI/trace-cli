@@ -23,15 +23,17 @@ const MaxTextBytes = 1 << 20
 
 // Origin describes one recorded edit, or the reason no edit can be named.
 type Origin struct {
-	Step       int64
-	Agent      string
-	Time       int64
-	Prompt     string
-	Reasoning  string
-	Commit     string
-	Symbol     string
-	Message    string
-	TurnID     string
+	Step      int64
+	Agent     string
+	Time      int64
+	Prompt    string
+	Reasoning string
+	Commit    string
+	Symbol    string
+	Message   string
+	TurnID    string
+	// Model is the model the agent reported for the turn, or "".
+	Model      string
 	Confidence Confidence
 	// OriginCommit is the commit in which the line was first committed when it
 	// differs from Commit; Rewrites lead from OriginCommit to Commit.
@@ -152,7 +154,7 @@ func (w *walker) origin(v verdict) (Origin, error) {
 		o.Confidence = Uncertain
 	case "turn":
 		t, err := w.turn(v.turnID)
-		o.Step, o.Agent, o.Prompt, o.Reasoning = t.step, t.agent, t.prompt, t.reasoning
+		o.Step, o.Agent, o.Prompt, o.Reasoning, o.Model = t.step, t.agent, t.prompt, t.reasoning, t.model
 		commit := t.commit
 		if err == sql.ErrNoRows {
 			o.Agent = v.agent
@@ -195,9 +197,9 @@ func textLimited(bs *blob.Store, h blob.Hash) (string, bool, error) {
 }
 
 type turnDetails struct {
-	step                             int64
-	agent, prompt, reasoning, commit string
-	err                              error
+	step                                    int64
+	agent, prompt, reasoning, commit, model string
+	err                                     error
 }
 
 func (w *walker) turn(id string) (turnDetails, error) {
@@ -208,9 +210,9 @@ func (w *walker) turn(id string) (turnDetails, error) {
 		return t, t.err
 	}
 	var t turnDetails
-	t.err = w.db.QueryRow(`SELECT COALESCE(k.seq,0),s.agent,COALESCE(t.prompt,''),COALESCE(t.reasoning,''),COALESCE(c.sha,'')
+	t.err = w.db.QueryRow(`SELECT COALESCE(k.seq,0),s.agent,COALESCE(t.prompt,''),COALESCE(t.reasoning,''),COALESCE(c.sha,''),COALESCE(t.model,'')
 		FROM turns t JOIN sessions s ON s.id=t.session_id LEFT JOIN keyframes k ON k.turn_id=t.id
-		LEFT JOIN commits c ON c.keyframe_id=k.id WHERE t.id=?`, id).Scan(&t.step, &t.agent, &t.prompt, &t.reasoning, &t.commit)
+		LEFT JOIN commits c ON c.keyframe_id=k.id WHERE t.id=?`, id).Scan(&t.step, &t.agent, &t.prompt, &t.reasoning, &t.commit, &t.model)
 	w.turns[id] = t
 	return t, t.err
 }

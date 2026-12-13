@@ -352,3 +352,24 @@ func TestModelID(t *testing.T) {
 		}
 	}
 }
+
+func TestCommitRecordNamesRecordedTurnModel(t *testing.T) {
+	root, db, bs := fixture(t)
+	if _, err := db.Exec(`UPDATE turns SET model='claude-opus-5-5' WHERE id='t1'`); err != nil {
+		t.Fatal(err)
+	}
+	run(t, root, "git", "add", "f.txt")
+	run(t, root, "git", "commit", "-q", "-m", "work")
+	sha := run(t, root, "git", "rev-parse", "HEAD")
+	r, err := CommitRecord(db, bs, root, sha)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(r)
+	if err := validate(b); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"url":"trace://turn/t1","contributor":{"type":"ai","model_id":"anthropic/claude-opus-5-5"},"ranges":[{"start_line":2,"end_line":3}]`) {
+		t.Fatalf("record: %s", b)
+	}
+}

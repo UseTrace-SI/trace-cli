@@ -54,3 +54,21 @@ func TestReadTranscriptSkipsSecretFilePath(t *testing.T) {
 		t.Fatalf("context=%+v err=%v", ctx, err)
 	}
 }
+
+func TestReadTranscriptRecordsLastReportedModel(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "session.jsonl")
+	lines := `{"type":"assistant","message":{"model":"claude-sonnet-5-5","content":[{"type":"text","text":"first"}]}}` + "\n" +
+		`{"type":"assistant","message":{"model":"claude-opus-5-5","content":[{"type":"text","text":"second"}]}}` + "\n" +
+		`{"type":"assistant","message":{"model":"<synthetic>","content":[{"type":"text","text":"interrupted"}]}}` + "\n"
+	if err := os.WriteFile(path, []byte(lines), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, _, err := ReadTranscript(path, 0, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ctx.Model != "claude-opus-5-5" {
+		t.Fatalf("model = %q", ctx.Model)
+	}
+}

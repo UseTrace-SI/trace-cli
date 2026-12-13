@@ -105,7 +105,7 @@ func (claudeCode) ReadTranscript(path string, offset int64, root string) (Transc
 	if err != nil {
 		return TranscriptTurn{}, offset
 	}
-	return TranscriptTurn{Reasoning: context.Reasoning, ToolCalls: context.ToolCalls, FilesRead: context.FilesRead, TokensIn: context.TokensIn, TokensOut: context.TokensOut}, next
+	return TranscriptTurn{Reasoning: context.Reasoning, ToolCalls: context.ToolCalls, FilesRead: context.FilesRead, TokensIn: context.TokensIn, TokensOut: context.TokensOut, Model: context.Model}, next
 }
 
 // ResponseInReasoning: the Stop hook carries the final assistant message.

@@ -570,6 +570,7 @@ func (e *Engine) turnEnd(ev event.Event) error {
 	var transcriptOffset int64
 	var transcriptPath string
 	var tokensIn, tokensOut int64
+	model := event.CleanModel(ev.Model)
 	// The transcript is a best-effort source. A missing or unreadable file never
 	// prevents a turn from receiving its keyframe.
 	if transcript, ok := transcriptReader(ev); ok {
@@ -586,6 +587,9 @@ func (e *Engine) turnEnd(ev event.Event) error {
 		turn, transcriptOffset = transcript.ReadTranscript(transcriptPath, transcriptOffset, e.Root)
 		reasoning, toolCalls, filesRead, transcriptPrompt = turn.Reasoning, turn.ToolCalls, turn.FilesRead, turn.Prompt
 		writtenPaths, hasCommand, tokensIn, tokensOut = turn.WrittenPaths, turn.HasCommand, turn.TokensIn, turn.TokensOut
+		if m := event.CleanModel(turn.Model); m != "" {
+			model = m
+		}
 	}
 	if transcript, ok := transcriptAdapter(ev.Agent); ok && transcript.ResponseInReasoning() && ev.Text != "" {
 		redactedText := e.Redactor.Text(ev.Text)
@@ -678,8 +682,9 @@ func (e *Engine) turnEnd(ev event.Event) error {
 		reasoning=COALESCE(NULLIF(?,''),reasoning),tool_calls=COALESCE(NULLIF(?,''),tool_calls),
 		files_read=COALESCE(NULLIF(?,''),files_read),
 		tokens_in=COALESCE(tokens_in,0)+?,
-		tokens_out=COALESCE(tokens_out,0)+? WHERE id=?`,
-		ev.At, e.Redactor.Text(transcriptPrompt), reasoning, toolCalls, filesRead, tokensIn, tokensOut, tid); err != nil {
+		tokens_out=COALESCE(tokens_out,0)+?,
+		model=COALESCE(NULLIF(?,''),model) WHERE id=?`,
+		ev.At, e.Redactor.Text(transcriptPrompt), reasoning, toolCalls, filesRead, tokensIn, tokensOut, model, tid); err != nil {
 		return fmt.Errorf("finishing turn: %w", err)
 	}
 	if transcriptPath != "" {
