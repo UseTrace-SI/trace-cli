@@ -100,3 +100,12 @@ func WriteNote(root, sha string, body []byte, force bool) error {
 	}
 	return nil
 }
+
+// HasNotes reports whether the repository has a Trace notes ref.
+func HasNotes(root string) (bool, error) {
+	out, err := gitCommand(root, "for-each-ref", "--format=%(refname)", NotesRef).Output()
+	if err != nil {
+		return false, fmt.Errorf("checking %s: %w", NotesRef, err)
+	}
+	return strings.TrimSpace(string(out)) == NotesRef, nil
+}

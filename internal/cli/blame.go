@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/UseTrace-SI/trace-cli/internal/attribution"
-	"github.com/UseTrace-SI/trace-cli/internal/engine"
+	"github.com/UseTrace-SI/trace-cli/internal/interop"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	"github.com/spf13/cobra"
 )
@@ -38,10 +38,12 @@ type blameReport struct {
 func blameCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var imported bool
 	cmd := &cobra.Command{Use: "blame <file>", Short: "Show who wrote each line of a file", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
-		root, err := initializedRoot(*repoPath)
+		src, err := openAttribution(c.Context(), *repoPath, c.ErrOrStderr())
 		if err != nil {
 			return err
 		}
+		defer src.Close()
+		root, e := src.root, src.engine
 		file, err := attribution.ResolvePath(root, args[0])
 		if err != nil {
 			return err
@@ -69,26 +71,21 @@ func blameCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if current != "" {
 			text = strings.Split(strings.TrimSuffix(current, "\n"), "\n")
 		}
-		e, err := engine.Open(root)
-		if err != nil {
-			return err
-		}
-		defer e.Close()
 		lines := make([]int, len(text))
 		for i := range lines {
 			lines[i] = i + 1
 		}
-		lookup := attribution.ExplainLines
+		notes := src.notes
 		if imported {
-			lookup = attribution.ExplainLinesWithImported
+			notes |= attribution.GitAINotes
 		}
-		origins, err := lookup(e.DB, e.Blobs, root, file, current, lines, false)
+		origins, err := attribution.ExplainLinesFrom(e.DB, e.Blobs, root, file, current, lines, false, notes)
 		if err != nil {
 			return err
 		}
 		report := blameReport{File: file, Lines: make([]blameLine, 0, len(lines)), Summary: map[string]int{}}
 		for i, line := range origins {
-			origin := line[len(line)-1]
+			origin := src.origin(line[len(line)-1])
 			report.Lines = append(report.Lines, blameLine{Line: i + 1, Agent: origin.Agent, Model: origin.Model, Step: origin.Step, Time: origin.Time,
 				Commit: origin.Commit, OriginCommit: origin.OriginCommit, Confidence: string(origin.Confidence),
 				RewriteChain: origin.Rewrites, Message: origin.Message, Imported: origin.Imported})
@@ -107,7 +104,14 @@ func blameCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			if line.Imported != nil {
 				label = importedLabel(line.Imported)
 				evidence = "git-ai note"
-				spokenEvidence = "source Git AI note"
+				if line.Imported.Source == interop.SourceTraceNotes {
+					// The model is in --json and `trace why`; the agent fits the column.
+					label, evidence = line.Imported.Contributor, "trace note"
+					if line.Imported.Tool != "" {
+						label = line.Imported.Tool
+					}
+				}
+				spokenEvidence = "source " + importedSourceName(line.Imported.Source)
 			}
 			commit := "working"
 			if line.Commit != "" {

@@ -1,7 +1,9 @@
 # Trace notes design
 
 Status: Phases 0 and 1 implemented (per-turn model; `trace notes write`,
-`trace notes show`, `trace config set notes`). Phases 2-4 are proposed.
+`trace notes show`, `trace config set notes`). Phase 2 reading in `why` and
+`blame` is implemented, including clones without `.trace/`; `notes fetch`,
+`push` and `setup` are not. Phases 3-4 are proposed.
 
 ## Problem
 
@@ -84,14 +86,23 @@ already *reads* git-ai notes (`trace import --from git-ai`).
 Git does not push or fetch notes by default, and Trace does not change that
 silently.
 
-- `trace notes push [REMOTE]` pushes `refs/notes/trace`. It refuses a
-  non-fast-forward update; `--merge` fetches first and merges with
-  `git notes merge -s cat_sort_uniq`. That strategy is safe because each
-  commit's note has one writer, the machine that made the commit.
-- `trace notes fetch [REMOTE]` fetches it into `refs/notes/trace`.
-- `trace notes setup [REMOTE]` adds `+refs/notes/trace:refs/notes/trace` to
-  the remote's fetch refspecs, after showing the change. `trace uninstall`
-  removes it.
+- `trace notes fetch [REMOTE]` fetches the remote's notes into
+  `refs/notes/remotes/REMOTE/trace`, then merges them into `refs/notes/trace`
+  with `git notes merge -s ours`. Fetching never replaces the local ref
+  directly, so notes written here and not yet pushed survive.
+- `trace notes push [REMOTE]` runs `fetch` first, then pushes
+  `refs/notes/trace` as a fast-forward. It never force-pushes.
+- On a conflict (two notes for one commit, which happens only when a note was
+  rewritten with `--force` or written on two machines), the local note wins.
+  `cat_sort_uniq` is not used: it would join two records into one note, and
+  the reader rejects a note with more than one record.
+- `trace notes setup [REMOTE]` adds
+  `+refs/notes/trace:refs/notes/remotes/REMOTE/trace` to the remote's fetch
+  refspecs, after showing the change, so a plain `git fetch` brings notes in
+  without touching local ones; `why` and `blame` then merge them before
+  reading. It never adds `+refs/notes/trace:refs/notes/trace`, which would
+  discard unpushed local notes on every fetch. `trace uninstall` removes the
+  refspec.
 
 ## Reading
 

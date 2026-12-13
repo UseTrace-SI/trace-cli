@@ -114,3 +114,67 @@ func TestNotesShowWithoutNote(t *testing.T) {
 		t.Fatalf("show without a note: %v\n%s", err, out)
 	}
 }
+
+func TestBlameAndWhyReadNotesInACloneWithoutHistory(t *testing.T) {
+	root, sha := notesRepo(t)
+	jsonOut := false
+	if _, err := runTestCommand(t, notesCommand(&root, &jsonOut), "write"); err != nil {
+		t.Fatal(err)
+	}
+	git := func(dir string, args ...string) {
+		t.Helper()
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %s: %v", args, out, err)
+		}
+	}
+	type blameJSON struct {
+		Lines []struct {
+			Agent      string `json:"agent"`
+			Confidence string `json:"confidence"`
+			Imported   *struct {
+				Source, Commit, Contributor, Tool, Model string
+			} `json:"imported"`
+		} `json:"lines"`
+	}
+
+	// The recording machine keeps answering from its own history.
+	jsonOut = true
+	out, err := runTestCommand(t, blameCommand(&root, &jsonOut), "f.txt")
+	var local blameJSON
+	if err != nil || json.Unmarshal([]byte(out), &local) != nil || len(local.Lines) != 2 ||
+		local.Lines[1].Agent != "claude-code" || local.Lines[1].Imported != nil {
+		t.Fatalf("local blame: %v\n%s", err, out)
+	}
+
+	clone := filepath.Join(t.TempDir(), "clone")
+	git(filepath.Dir(clone), "clone", "-q", root, clone)
+	if _, err := runTestCommand(t, blameCommand(&clone, &jsonOut), "f.txt"); err == nil || !strings.Contains(err.Error(), "fetch Trace notes") {
+		t.Fatalf("a clone without notes or history: %v", err)
+	}
+	git(clone, "fetch", "-q", "origin", gitx.NotesRef+":"+gitx.NotesRef)
+	out, err = runTestCommand(t, blameCommand(&clone, &jsonOut), "f.txt")
+	var cloned blameJSON
+	if err != nil || json.Unmarshal([]byte(out), &cloned) != nil || len(cloned.Lines) != 2 {
+		t.Fatalf("clone blame: %v\n%s", err, out)
+	}
+	if l := cloned.Lines[0]; l.Agent != "unknown" || l.Confidence != "uncertain" || l.Imported != nil {
+		t.Fatalf("a line no note covers must be uncertain in a clone: %s", out)
+	}
+	h := cloned.Lines[1].Imported
+	if h == nil || h.Source != "trace-notes" || h.Commit != sha || h.Contributor != "ai" || h.Tool != "claude-code" || h.Model != "anthropic/claude-opus-5-5" {
+		t.Fatalf("clone blame did not use the note: %s", out)
+	}
+	if _, err := os.Stat(filepath.Join(clone, ".trace")); !os.IsNotExist(err) {
+		t.Fatalf("reading notes created .trace in the clone: %v", err)
+	}
+	jsonOut = false
+	out, err = runTestCommand(t, whyCommand(&clone, &jsonOut), "f.txt:2")
+	if err != nil || !strings.Contains(out, "Imported Trace note: ai · claude-code · anthropic/claude-opus-5-5") || strings.Contains(out, "secret plan") {
+		t.Fatalf("clone why: %v\n%s", err, out)
+	}
+	out, err = runTestCommand(t, blameCommand(&clone, &jsonOut), "f.txt")
+	if err != nil || !strings.Contains(out, "trace note") {
+		t.Fatalf("clone blame text: %v\n%s", err, out)
+	}
+
+}

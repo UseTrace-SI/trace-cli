@@ -50,14 +50,26 @@ func readGit(ctx context.Context, root string, limit int64, input io.Reader, arg
 	return b, nil
 }
 
-func notesTip(ctx context.Context, root string) (string, error) {
-	out, err := readGit(ctx, root, 1<<20, nil, "for-each-ref", "--format=%(objectname) %(refname)", GitAINotesRef)
+// notesSource describes one notes ref Trace reads attribution hints from.
+type notesSource struct {
+	name, ref, label string
+	maxBytes         int64
+	parse            func(commit string, note []byte) ([]Hint, error)
+}
+
+var (
+	gitAINotes = notesSource{name: SourceGitAI, ref: GitAINotesRef, label: "git-ai", maxBytes: maxNoteBytes, parse: ParseGitAINote}
+	traceNotes = notesSource{name: SourceTraceNotes, ref: gitx.NotesRef, label: "Trace", maxBytes: gitx.MaxNoteBytes, parse: ParseTraceNote}
+)
+
+func notesTip(ctx context.Context, root, notesRef string) (string, error) {
+	out, err := readGit(ctx, root, 1<<20, nil, "for-each-ref", "--format=%(objectname) %(refname)", notesRef)
 	if err != nil {
 		return "", err
 	}
 	for line := range strings.SplitSeq(string(out), "\n") {
 		sha, ref, _ := strings.Cut(line, " ")
-		if ref == GitAINotesRef {
+		if ref == notesRef {
 			if !gitx.ValidSHA(sha) {
 				return "", errors.New("invalid Git authorship notes ref")
 			}
@@ -144,7 +156,7 @@ func safeNoteText(value string) bool {
 	return !strings.ContainsFunc(value, unicode.IsControl) && (redact.Redactor{}).Text(value) == value
 }
 
-func stageNotes(ctx context.Context, conn *sql.Conn, root string, notes []gitAINote, report *Report) error {
+func stageNotes(ctx context.Context, conn *sql.Conn, root string, src notesSource, notes []gitAINote, report *Report) error {
 	if len(notes) == 0 {
 		return nil
 	}
@@ -152,7 +164,7 @@ func stageNotes(ctx context.Context, conn *sql.Conn, root string, notes []gitAIN
 	if err != nil {
 		return err
 	}
-	insert, err := conn.PrepareContext(ctx, `INSERT OR IGNORE INTO temp.git_ai_import
+	insert, err := conn.PrepareContext(ctx, `INSERT OR IGNORE INTO temp.notes_import
 		(commit_sha,path,start_line,end_line,contributor,tool,model,conversation) VALUES(?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		return err
@@ -163,15 +175,15 @@ func stageNotes(ctx context.Context, conn *sql.Conn, root string, notes []gitAIN
 			report.Skipped = append(report.Skipped, note.target+": target is not a local commit")
 			continue
 		}
-		data, err := readGit(ctx, root, maxNoteBytes, nil, "cat-file", "blob", note.blob)
+		data, err := readGit(ctx, root, src.maxBytes, nil, "cat-file", "blob", note.blob)
 		if errors.Is(err, errGitOutputLimit) {
-			report.Skipped = append(report.Skipped, note.target+": note exceeds 4 MiB")
+			report.Skipped = append(report.Skipped, fmt.Sprintf("%s: note exceeds %d MiB", note.target, src.maxBytes>>20))
 			continue
 		}
 		if err != nil {
-			return fmt.Errorf("reading Git authorship note for %s: %w", note.target, err)
+			return fmt.Errorf("reading %s note for %s: %w", src.label, note.target, err)
 		}
-		hints, err := ParseGitAINote(note.target, data)
+		hints, err := src.parse(note.target, data)
 		if err != nil {
 			report.Skipped = append(report.Skipped, note.target+": invalid or unsupported authorship note")
 			continue
@@ -192,11 +204,47 @@ func stageNotes(ctx context.Context, conn *sql.Conn, root string, notes []gitAIN
 // ImportGitAI refreshes local hints from the Git notes currently available.
 // Git objects and refs are only read. One transaction replaces stale hints.
 func ImportGitAI(ctx context.Context, db *sql.DB, root string) (Report, error) {
-	report := Report{Source: SourceGitAI, Ref: GitAINotesRef, Skipped: []string{}}
-	tip, err := notesTip(ctx, root)
+	report, _, err := importNotes(ctx, db, root, gitAINotes, false)
+	return report, err
+}
+
+// RefreshTraceNotes brings the local hints from refs/notes/trace up to date.
+// It reads the notes only when the ref has moved since the last refresh and
+// reports whether any Trace note hints are available afterwards.
+func RefreshTraceNotes(ctx context.Context, db *sql.DB, root string) (Report, bool, error) {
+	report, _, err := importNotes(ctx, db, root, traceNotes, true)
 	if err != nil {
-		return report, err
+		return report, false, err
 	}
+	var any int
+	err = db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM imported_attributions WHERE source=?)`, SourceTraceNotes).Scan(&any)
+	return report, any == 1, err
+}
+
+// importNotes replaces src's hints with those of the notes at its ref. With
+// cached, an unchanged ref is not read again; the second result says whether
+// the notes were read.
+func importNotes(ctx context.Context, db *sql.DB, root string, src notesSource, cached bool) (Report, bool, error) {
+	report := Report{Source: src.name, Ref: src.ref, Skipped: []string{}}
+	tip, err := notesTip(ctx, root, src.ref)
+	if err != nil {
+		return report, false, err
+	}
+	if cached {
+		var last string
+		err := db.QueryRowContext(ctx, `SELECT tip FROM imported_refs WHERE source=?`, src.name).Scan(&last)
+		if err == nil && last == tip {
+			return report, false, nil
+		}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return report, false, err
+		}
+	}
+	report, err = readNotes(ctx, db, root, src, tip, report)
+	return report, err == nil, err
+}
+
+func readNotes(ctx context.Context, db *sql.DB, root string, src notesSource, tip string, report Report) (Report, error) {
 	notes, err := snapshotNotes(ctx, root, tip)
 	if err != nil {
 		return report, err
@@ -207,14 +255,14 @@ func ImportGitAI(ctx context.Context, db *sql.DB, root string) (Report, error) {
 		return report, err
 	}
 	defer conn.Close()
-	if _, err := conn.ExecContext(ctx, `CREATE TEMP TABLE git_ai_import (
+	if _, err := conn.ExecContext(ctx, `CREATE TEMP TABLE notes_import (
 		commit_sha TEXT NOT NULL, path TEXT NOT NULL, start_line INTEGER NOT NULL, end_line INTEGER NOT NULL,
 		contributor TEXT NOT NULL, tool TEXT NOT NULL, model TEXT NOT NULL, conversation TEXT NOT NULL,
 		PRIMARY KEY(commit_sha,path,start_line,end_line,conversation)) WITHOUT ROWID`); err != nil {
 		return report, err
 	}
-	defer conn.ExecContext(context.Background(), `DROP TABLE temp.git_ai_import`)
-	if err := stageNotes(ctx, conn, root, notes, &report); err != nil {
+	defer conn.ExecContext(context.Background(), `DROP TABLE temp.notes_import`)
+	if err := stageNotes(ctx, conn, root, src, notes, &report); err != nil {
 		return report, err
 	}
 	tx, err := conn.BeginTx(ctx, nil)
@@ -222,40 +270,45 @@ func ImportGitAI(ctx context.Context, db *sql.DB, root string) (Report, error) {
 		return report, err
 	}
 	defer tx.Rollback()
-	if err := replaceNotes(ctx, tx, &report); err != nil {
+	if err := replaceNotes(ctx, tx, src.name, &report); err != nil {
 		return report, err
 	}
-	current, err := notesTip(ctx, root)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO imported_refs(source,tip,imported_at) VALUES(?,?,?)
+		ON CONFLICT(source) DO UPDATE SET tip=excluded.tip, imported_at=excluded.imported_at`,
+		src.name, tip, time.Now().UnixMilli()); err != nil {
+		return report, err
+	}
+	current, err := notesTip(ctx, root, src.ref)
 	if err != nil {
 		return report, err
 	}
 	if current != tip {
-		return report, errors.New("git-ai notes changed during import. Run the import again")
+		return report, fmt.Errorf("%s notes changed during import. Run the import again", src.label)
 	}
 	return report, tx.Commit()
 }
 
-func replaceNotes(ctx context.Context, tx *sql.Tx, report *Report) error {
+func replaceNotes(ctx context.Context, tx *sql.Tx, source string, report *Report) error {
 	removed, err := tx.ExecContext(ctx, `DELETE FROM imported_attributions WHERE source=? AND NOT EXISTS (
-		SELECT 1 FROM temp.git_ai_import AS hint WHERE
+		SELECT 1 FROM temp.notes_import AS hint WHERE
 		(hint.commit_sha,hint.path,hint.start_line,hint.end_line,hint.conversation) =
 		(imported_attributions.commit_sha,imported_attributions.path,imported_attributions.start_line,
-		 imported_attributions.end_line,imported_attributions.conversation))`, SourceGitAI)
+		 imported_attributions.end_line,imported_attributions.conversation))`, source)
 	if err != nil {
 		return err
 	}
 	saved, err := tx.ExecContext(ctx, `INSERT INTO imported_attributions
 		(source,commit_sha,path,start_line,end_line,contributor,tool,model,conversation,imported_at)
-		SELECT ?,commit_sha,path,start_line,end_line,contributor,tool,model,conversation,? FROM temp.git_ai_import WHERE true
+		SELECT ?,commit_sha,path,start_line,end_line,contributor,tool,model,conversation,? FROM temp.notes_import WHERE true
 		ON CONFLICT(source,commit_sha,path,start_line,end_line,conversation) DO UPDATE SET
 		contributor=excluded.contributor, tool=excluded.tool, model=excluded.model, imported_at=excluded.imported_at
 		WHERE (imported_attributions.contributor,imported_attributions.tool,imported_attributions.model)
-			IS NOT (excluded.contributor,excluded.tool,excluded.model)`, SourceGitAI, time.Now().UnixMilli())
+			IS NOT (excluded.contributor,excluded.tool,excluded.model)`, source, time.Now().UnixMilli())
 	if err != nil {
 		return err
 	}
 	var total int64
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM temp.git_ai_import`).Scan(&total); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM temp.notes_import`).Scan(&total); err != nil {
 		return err
 	}
 	changed, savedErr := saved.RowsAffected()

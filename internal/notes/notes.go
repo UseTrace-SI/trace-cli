@@ -10,10 +10,11 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
 	"github.com/UseTrace-SI/trace-cli/internal/export"
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
+	"github.com/UseTrace-SI/trace-cli/internal/interop"
 )
 
 // Schema names the note format inside metadata["dev.usetrace"].
-const Schema = "trace.notes/v1"
+const Schema = interop.TraceNotesSchema
 
 // Range limits per note, the same as the git-ai notes reader accepts.
 const (

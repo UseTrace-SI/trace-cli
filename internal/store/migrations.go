@@ -564,5 +564,14 @@ INSERT OR IGNORE INTO schema_version(version) VALUES(24);`); err != nil {
 			return err
 		}
 	}
+	// The notes ref tip each imported source was last read at, so a refresh
+	// reads the notes again only after the ref moves. Local and not synced.
+	if err := migrateVersion(db, 26, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`CREATE TABLE IF NOT EXISTS imported_refs (source TEXT PRIMARY KEY,
+  tip TEXT NOT NULL, imported_at INTEGER NOT NULL)`)
+		return err
+	}); err != nil {
+		return fmt.Errorf("creating imported ref tips: %w", err)
+	}
 	return nil
 }

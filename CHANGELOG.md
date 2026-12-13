@@ -56,7 +56,9 @@ Changes after the 0.0.1 source (`5e8126a`, pinned in the platform's
   `git push`. Notes name agents, models and turn IDs and never contain
   prompt or response text. `trace notes show` prints a note, and
   `trace config set notes on` makes the daemon write a note for every
-  recorded commit. Trace never pushes or fetches notes itself. See
+  recorded commit. `trace why` and `trace blame` read notes for lines Trace
+  has no record of, and answer from notes alone in a clone without
+  `.trace/`. Trace never pushes or fetches notes itself. See
   `docs/notes-design.md`.
 - **Model per turn.** Trace records the model an agent reports for each turn:
   Claude Code from its transcript and Codex from its rollout. `trace show`,
