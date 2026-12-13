@@ -1,0 +1,116 @@
+package cli
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/UseTrace-SI/trace-cli/internal/gitx"
+)
+
+// notesRepo commits two lines that a recorded claude-code turn wrote.
+func notesRepo(t *testing.T) (root, sha string) {
+	t.Helper()
+	for _, kv := range [][2]string{{"GIT_AUTHOR_NAME", "t"}, {"GIT_AUTHOR_EMAIL", "t@example.invalid"},
+		{"GIT_COMMITTER_NAME", "t"}, {"GIT_COMMITTER_EMAIL", "t@example.invalid"}, {"GIT_CONFIG_GLOBAL", os.DevNull}} {
+		t.Setenv(kv[0], kv[1])
+	}
+	root, db, bs := initTestRepoWithTrace(t)
+	before, err := bs.PutBytes([]byte("header\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := bs.PutBytes([]byte("header\nagent line\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		"INSERT INTO sessions(id,agent,worktree,started_at) VALUES('s1','claude-code','.',1)",
+		"INSERT INTO turns(id,session_id,seq,prompt,started_at,model) VALUES('t1','s1',1,'secret plan',1,'claude-opus-5-5')",
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec("INSERT INTO ops(id,turn_id,session_id,path,kind,before_hash,after_hash,source,at) VALUES('o1','t1','s1','f.txt','modify',?,?,'tool',2)", string(before), string(after)); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "f.txt"), []byte("header\nagent line\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"add", "f.txt"}, {"commit", "-q", "-m", "work"}} {
+		if out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %s: %v", args, out, err)
+		}
+	}
+	out, err := exec.Command("git", "-C", root, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root, strings.TrimSpace(string(out))
+}
+
+func TestNotesWriteShowAndConfig(t *testing.T) {
+	root, sha := notesRepo(t)
+	jsonOut := false
+
+	out, err := runTestCommand(t, notesCommand(&root, &jsonOut), "write", "--dry-run")
+	if err != nil || !strings.Contains(out, "would-write") || !strings.Contains(out, `"model_id":"anthropic/claude-opus-5-5"`) {
+		t.Fatalf("dry run: %v\n%s", err, out)
+	}
+	if _, ok, _ := gitx.ReadNote(root, sha); ok {
+		t.Fatal("dry run wrote a note")
+	}
+
+	if out, err = runTestCommand(t, notesCommand(&root, &jsonOut), "write"); err != nil || !strings.Contains(out, "written") {
+		t.Fatalf("write: %v\n%s", err, out)
+	}
+	if out, err = runTestCommand(t, notesCommand(&root, &jsonOut), "write"); err != nil || !strings.Contains(out, "exists") {
+		t.Fatalf("second write: %v\n%s", err, out)
+	}
+	out, err = runTestCommand(t, notesCommand(&root, &jsonOut), "show")
+	if err != nil || !strings.Contains(out, `"schema":"trace.notes/v1"`) || strings.Contains(out, "secret plan") {
+		t.Fatalf("show: %v\n%s", err, out)
+	}
+
+	jsonOut = true
+	out, err = runTestCommand(t, notesCommand(&root, &jsonOut), "write", "--force")
+	var report struct {
+		Ref     string `json:"ref"`
+		Commits []struct {
+			Commit, Status string
+		} `json:"commits"`
+	}
+	if err != nil || json.Unmarshal([]byte(out), &report) != nil || report.Ref != gitx.NotesRef ||
+		len(report.Commits) != 1 || report.Commits[0].Commit != sha || report.Commits[0].Status != "written" {
+		t.Fatalf("json write: %v\n%s", err, out)
+	}
+	jsonOut = false
+
+	if _, err := runTestCommand(t, configCommand(&root, &jsonOut), "set", "notes", "on"); err != nil || !gitx.NotesEnabled(root) {
+		t.Fatalf("config set notes on: %v", err)
+	}
+	if out, err := runTestCommand(t, configCommand(&root, &jsonOut), "get", "notes"); err != nil || strings.TrimSpace(out) != "notes on" {
+		t.Fatalf("config get notes: %v %q", err, out)
+	}
+	if _, err := runTestCommand(t, undoCommand(&root, &jsonOut)); err != nil || gitx.NotesEnabled(root) {
+		t.Fatalf("undo did not turn notes off: %v", err)
+	}
+	if _, err := runTestCommand(t, configCommand(&root, &jsonOut), "set", "nope", "on"); err == nil {
+		t.Fatal("unknown setting accepted")
+	}
+}
+
+func TestNotesShowWithoutNote(t *testing.T) {
+	root, _ := notesRepo(t)
+	jsonOut := false
+	if out, err := runTestCommand(t, notesCommand(&root, &jsonOut), "show"); err == nil || !strings.Contains(err.Error(), "has no Trace note") {
+		t.Fatalf("show without a note: %v\n%s", err, out)
+	}
+}

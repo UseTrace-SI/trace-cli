@@ -25,9 +25,10 @@ func configCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if *jsonOutput {
 			return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{
 				"commit_trailer": gitx.TrailerEnabled(root),
+				"notes":          gitx.NotesEnabled(root),
 			})
 		}
-		_, err = fmt.Fprintf(c.OutOrStdout(), "commit-trailer %s\n", onOff(gitx.TrailerEnabled(root)))
+		_, err = fmt.Fprintf(c.OutOrStdout(), "commit-trailer %s\nnotes %s\n", onOff(gitx.TrailerEnabled(root)), onOff(gitx.NotesEnabled(root)))
 		return err
 	}}
 	report := func(c *cobra.Command, key string, on bool) error {
@@ -37,34 +38,46 @@ func configCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		_, err := fmt.Fprintf(c.OutOrStdout(), "%s %s\n", key, onOff(on))
 		return err
 	}
-	cmd.AddCommand(&cobra.Command{Use: "get commit-trailer", Short: "Show a setting", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
+	cmd.AddCommand(&cobra.Command{Use: "get commit-trailer|notes", Short: "Show a setting", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
 			return err
 		}
-		if args[0] != "commit-trailer" {
-			return fmt.Errorf("unknown setting %q (known: commit-trailer)", args[0])
+		switch args[0] {
+		case "commit-trailer":
+			return report(c, args[0], gitx.TrailerEnabled(root))
+		case "notes":
+			return report(c, args[0], gitx.NotesEnabled(root))
 		}
-		return report(c, args[0], gitx.TrailerEnabled(root))
+		return fmt.Errorf("unknown setting %q (known: commit-trailer, notes)", args[0])
 	}})
-	cmd.AddCommand(&cobra.Command{Use: "set commit-trailer on|off", Short: "Change a setting", Args: cobra.ExactArgs(2), RunE: func(c *cobra.Command, args []string) error {
+	cmd.AddCommand(&cobra.Command{Use: "set commit-trailer|notes on|off", Short: "Change a setting", Args: cobra.ExactArgs(2), RunE: func(c *cobra.Command, args []string) error {
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
 			return err
 		}
-		if args[0] != "commit-trailer" {
-			return fmt.Errorf("unknown setting %q (known: commit-trailer)", args[0])
+		if args[0] != "commit-trailer" && args[0] != "notes" {
+			return fmt.Errorf("unknown setting %q (known: commit-trailer, notes)", args[0])
 		}
-		previous := gitx.TrailerEnabled(root)
 		var on bool
 		switch strings.ToLower(args[1]) {
 		case "on", "true", "1":
 			on = true
-			err = gitx.EnableTrailer(root)
 		case "off", "false", "0":
-			err = gitx.DisableTrailer(root)
 		default:
 			return fmt.Errorf("value must be on or off")
+		}
+		var previous bool
+		if args[0] == "notes" {
+			previous = gitx.NotesEnabled(root)
+			err = setNotes(root, on)
+		} else {
+			previous = gitx.TrailerEnabled(root)
+			if on {
+				err = gitx.EnableTrailer(root)
+			} else {
+				err = gitx.DisableTrailer(root)
+			}
 		}
 		var manual *gitx.ManualHookError
 		if errors.As(err, &manual) {
@@ -85,16 +98,24 @@ func configCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				return err
 			}
 			defer e.Close()
-			if _, err := oplog.Record(c.Context(), e.DB.DB, oplog.Input{Command: "config set commit-trailer", Kind: "config",
-				Summary:    "commit-trailer " + onOff(previous) + " -> " + onOff(on),
+			if _, err := oplog.Record(c.Context(), e.DB.DB, oplog.Input{Command: "config set " + args[0], Kind: "config",
+				Summary:    args[0] + " " + onOff(previous) + " -> " + onOff(on),
 				Reversible: true,
-				Recipe:     oplog.Recipe{Type: oplog.RecipeConfig, Key: "commit-trailer", Before: onOff(previous)}}); err != nil {
+				Recipe:     oplog.Recipe{Type: oplog.RecipeConfig, Key: args[0], Before: onOff(previous)}}); err != nil {
 				return err
 			}
 		}
 		return report(c, args[0], on)
 	}})
 	return cmd
+}
+
+// setNotes turns automatic commit notes on or off.
+func setNotes(root string, on bool) error {
+	if on {
+		return gitx.EnableNotes(root)
+	}
+	return gitx.DisableNotes(root)
 }
 
 func onOff(on bool) string {

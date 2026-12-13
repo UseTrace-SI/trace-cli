@@ -50,6 +50,14 @@ Changes after the 0.0.1 source (`5e8126a`, pinned in the platform's
   severity gate for CI.
 - **Import.** Backfill of Aider and Continue chat histories
   (`trace import --from aider|continue`).
+- **Commit notes.** `trace notes write [--rev RANGE] [--dry-run] [--force]`
+  attaches each commit's attribution, as one Agent Trace record, to the
+  commit as a Git note under `refs/notes/trace`, so it can travel with
+  `git push`. Notes name agents, models and turn IDs and never contain
+  prompt or response text. `trace notes show` prints a note, and
+  `trace config set notes on` makes the daemon write a note for every
+  recorded commit. Trace never pushes or fetches notes itself. See
+  `docs/notes-design.md`.
 - **Model per turn.** Trace records the model an agent reports for each turn:
   Claude Code from its transcript and Codex from its rollout. `trace show`,
   `trace why`, `trace blame --json` and the Agent Trace export

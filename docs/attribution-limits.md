@@ -96,6 +96,7 @@ into a fresh clone.
 
 Attribution and rewrite sources are stored in `.trace/` and in the commit
 records that bundles and sync carry. Trace writes no Git notes, trailers or
-branches for attribution. The only exception is the opt-in
-[`Trace-Turn` commit trailer](cli.md#commit-trailers), which is off by default.
+branches for attribution unless you opt in: [commit notes](cli.md#commit-notes)
+(`trace config set notes on` or `trace notes write`) and the
+[`Trace-Turn` commit trailer](cli.md#commit-trailers) are both off by default.
 [Privacy](privacy.md) describes what stays local and what an upload contains.

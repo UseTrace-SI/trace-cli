@@ -21,6 +21,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/event"
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
+	"github.com/UseTrace-SI/trace-cli/internal/notes"
 	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 	"github.com/UseTrace-SI/trace-cli/internal/userstate"
@@ -194,6 +195,15 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				return nil
 			}
 			err := e.Process(ev)
+			if err == nil && ev.Kind == event.GitCommit && ev.GitSHA != "" && gitx.NotesEnabled(root) {
+				// Best effort: a note that cannot be written never blocks
+				// capture. `trace notes write --rev SHA` retries it.
+				if res, nerr := notes.Write(e.DB, e.Blobs, root, ev.GitSHA, false, false); nerr != nil {
+					logger.Error("writing commit note", "commit", ev.GitSHA, "error", nerr)
+				} else if res.Status == notes.TooLarge {
+					logger.Warn("commit note too large; not written", "commit", ev.GitSHA)
+				}
+			}
 			if err == nil && (ev.Kind == event.TurnEnd || ev.Kind == event.SessionEnd) {
 				companionWorker.Notify()
 				if gitx.GitNativeEnabled(root) {

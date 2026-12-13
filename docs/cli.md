@@ -41,6 +41,7 @@ Contents: [commands](#commands) · [search and line lookup](#search-and-line-loo
 | `trace gc [--keep-days N] [--dry-run]` | Remove expired history and unused blobs. The daemon also runs it automatically with the default 30-day retention at most once a day (hourly while `.trace` exceeds `TRACE_MAX_STORE_BYTES`, default 5 GiB), never while sync is configured; `TRACE_AUTO_GC=0` turns that off |
 | `trace clean [--force]` | Preview removal of unlinked local history; apply with `--force`. Baseline and commit-linked keyframes are preserved |
 | `trace config get\|set commit-trailer [on\|off]` | Opt in to (or out of) `Trace-Turn:` [commit trailers](#commit-trailers); off by default |
+| `trace config get\|set notes [on\|off]` | Opt in to (or out of) automatic [commit notes](#commit-notes); off by default |
 | `trace configure` | View or interactively change the repository settings |
 | `trace uninstall [--purge]` | Remove the repository's integrations, MCP entry and Git hooks and stop the daemon; `--purge` also deletes `.trace/` |
 | `trace update-check` | Check the hosted stack manifest for a newer release, yanked versions and advisories; see [Updates and upgrades](#updates-and-upgrades) |
@@ -106,6 +107,8 @@ adapter; `trace uninstall` removes all integrations of the repository.
 | `trace export --format pr-markdown --github-pr FILE [--out FILE]` | Export attribution with the GitHub PR identity and exact revisions |
 | `trace export --format pr-markdown --github-pr-url URL [--out FILE]` | Read current PR metadata with GitHub CLI and export attribution for its exact local revisions |
 | `trace export --format bundle --out FILE [--include-excluded-history]` / `trace handoff [--out FILE] [--include-excluded-history]` | Write a portable history bundle. Earlier snapshots of since-excluded credential files are left out and listed unless the flag keeps them |
+| `trace notes write [--rev COMMIT\|A..B] [--dry-run] [--force]` | Attach each commit's attribution as a Git note under `refs/notes/trace`; see [commit notes](#commit-notes) |
+| `trace notes show [COMMIT]` | Print a commit's Trace note |
 | `trace import --bundle FILE` | Import a history bundle; see [recover history](sync.md#recover-history) |
 | `trace import --from git-ai` | Read git-ai authorship notes (`refs/notes/ai`) read-only as attribution hints for Agent Trace export |
 | `trace import --from aider [--path FILE\|DIR]` | Backfill Aider chat history (default `.aider.chat.history.md`, falling back to `.aider.input.history`) as sessions and turns |
@@ -202,6 +205,16 @@ To inspect or restore the reported keyframe in another checkout, recover or impo
 `trace import --from entire` is refused: Entire's documentation names its checkpoint refs (`refs/entire/checkpoints/<shard>/<id>`, or the `entire/checkpoints/v1` branch) and its `Entire-Checkpoint` commit trailer, but not the files inside a checkpoint or the trailer's value format, so Trace does not guess at them. A Trace database file named `git-ai` or `entire` can still be imported as `./git-ai`.
 
 `trace import --from aider` and `trace import --from continue` backfill another agent's local chat history. They read only local files and write ordinary Trace sessions, turns and messages with `sessions.source` set to the tool, so `trace sessions`, `trace turns` and `trace messages` show them; no keyframes are created because the imported chat has no workspace snapshot to restore. Text passes through redaction. Aider's markdown history (`# aider chat started at`, `> ` user lines, `#### ` responses) and input history (prompts only), and Continue's per-session JSON (`history` items with string or part-array content, tool calls and file context) are parsed best effort across versions: unknown lines are counted as skipped and one malformed file does not stop a directory import. Re-importing the same store is idempotent. A file with an unrecognized format is reported by name, and an explicitly named file that cannot be parsed is an error. `--path` selects a file or directory instead of the tool's standard location.
+
+## Commit notes
+
+`.trace/` stays on one machine. Commit notes put each commit's line attribution next to the commit, as a Git note under `refs/notes/trace`, so it can travel with the repository. A note is one [Agent Trace](https://agent-trace.dev) record, the same one `trace export --format agent-trace --rev COMMIT` writes, for the lines the commit introduced, with `metadata["dev.usetrace"].schema` set to `trace.notes/v1`. It names contributor types, agents, models (when the agent reported one) and turn IDs. It never contains prompt, reasoning or response text, and it leaves out credential files and `.traceignore` paths.
+
+`trace notes write` writes notes for `HEAD`, or for every non-merge commit of `--rev A..B` (at most 1000). For each commit it reports `written`, `exists` (a note is already there; `--force` replaces it), `no-agent-lines` (no note is written), `too-large` (over 20000 ranges, 2000 ranges per file or 1 MiB) or, with `--dry-run`, `would-write` followed by the record. `trace notes show [COMMIT]` prints a note.
+
+`trace config set notes on` writes `.trace/notes`; from then on the daemon writes the note of each commit that the `post-commit` hook reports, after recording the commit. A note that cannot be written is logged in the daemon log and never blocks capture or the commit. `trace config set notes off` stops new notes and keeps existing ones; `trace undo` restores the previous setting.
+
+Trace never pushes or fetches notes. Git does not either by default: share them with `git push origin refs/notes/trace` and fetch them with `git fetch origin refs/notes/trace:refs/notes/trace`. Notes are not yet read by `why` and `blame`, and Git copies them across amend and rebase only when `notes.rewriteRef` includes `refs/notes/trace`; the [notes design](notes-design.md) lists what comes next.
 
 ## Commit trailers
 
@@ -310,6 +323,7 @@ Reversible operations, each with a tested inverse:
 | Operation | Inverse |
 | --- | --- |
 | `config set commit-trailer on\|off` | Set the previous value |
+| `config set notes on\|off` | Set the previous value; notes already written stay |
 | `trail create`, `trail update`, `trail close`, `trail extend` | Delete the created trail or restore its earlier row |
 | `trail eval` | Remove the recorded eval row |
 | `trail finding resolve\|dismiss` | Restore the finding and trail rows |

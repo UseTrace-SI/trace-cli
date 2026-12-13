@@ -265,6 +265,12 @@ func restoreOperation(ctx context.Context, e *engine.Engine, entry oplog.Entry) 
 		}
 		return "removed the imported rows", nil
 	case oplog.RecipeConfig:
+		if recipe.Key == "notes" {
+			if err := setNotes(e.Root, recipe.Before == "on"); err != nil {
+				return "", err
+			}
+			return "notes " + recipe.Before, nil
+		}
 		if recipe.Key != "commit-trailer" {
 			return "", fmt.Errorf("cannot restore setting %q", recipe.Key)
 		}

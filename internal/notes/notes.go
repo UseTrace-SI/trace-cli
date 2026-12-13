@@ -1,0 +1,137 @@
+// Package notes writes Trace attribution to Git notes so that it travels
+// with the repository. See docs/notes-design.md.
+package notes
+
+import (
+	"encoding/json"
+	"fmt"
+
+	"github.com/UseTrace-SI/trace-cli/internal/attribution"
+	"github.com/UseTrace-SI/trace-cli/internal/blob"
+	"github.com/UseTrace-SI/trace-cli/internal/export"
+	"github.com/UseTrace-SI/trace-cli/internal/gitx"
+)
+
+// Schema names the note format inside metadata["dev.usetrace"].
+const Schema = "trace.notes/v1"
+
+// Range limits per note, the same as the git-ai notes reader accepts.
+const (
+	MaxRanges        = 20000
+	MaxRangesPerPath = 2000
+)
+
+// Status says what happened to one commit's note.
+type Status string
+
+const (
+	Written    Status = "written"
+	WouldWrite Status = "would-write"
+	Exists     Status = "exists"
+	NoAgent    Status = "no-agent-lines"
+	TooLarge   Status = "too-large"
+)
+
+// Result is the outcome for one commit.
+type Result struct {
+	Commit string         `json:"commit"`
+	Status Status         `json:"status"`
+	Record *export.Record `json:"record,omitempty"`
+}
+
+// Build returns the note record for commit sha: the Agent Trace record of
+// the lines the commit introduced. ok is false when no line came from an
+// agent; such commits get no note. The record carries line ranges,
+// contributor types, models, turn IDs and agent names, never prompt or
+// response text.
+func Build(db attribution.Querier, blobs *blob.Store, root, sha string) (rec export.Record, ok bool, err error) {
+	rec, err = export.CommitRecord(db, blobs, root, sha)
+	if err != nil {
+		return export.Record{}, false, err
+	}
+	for _, f := range rec.Files {
+		for _, c := range f.Conversations {
+			if c.Contributor != nil && (c.Contributor.Type == "ai" || c.Contributor.Type == "mixed") {
+				ok = true
+			}
+		}
+	}
+	if rec.Metadata == nil {
+		rec.Metadata = map[string]any{}
+	}
+	meta, _ := rec.Metadata["dev.usetrace"].(map[string]any)
+	if meta == nil {
+		meta = map[string]any{}
+	}
+	meta["schema"] = Schema
+	rec.Metadata["dev.usetrace"] = meta
+	return rec, ok, nil
+}
+
+// withinLimits reports whether a record fits the range limits.
+func withinLimits(rec export.Record) bool {
+	total := 0
+	for _, f := range rec.Files {
+		perPath := 0
+		for _, c := range f.Conversations {
+			perPath += len(c.Ranges)
+		}
+		if perPath > MaxRangesPerPath {
+			return false
+		}
+		total += perPath
+	}
+	return total <= MaxRanges
+}
+
+// Encode returns the note body: one line of JSON.
+func Encode(rec export.Record) ([]byte, error) {
+	b, err := json.Marshal(rec)
+	if err != nil {
+		return nil, err
+	}
+	return append(b, '\n'), nil
+}
+
+// Write builds and attaches the note for commit sha. An existing note is
+// left alone unless force is set. With dryRun nothing is written and the
+// record is returned with status WouldWrite.
+func Write(db attribution.Querier, blobs *blob.Store, root, sha string, force, dryRun bool) (Result, error) {
+	res := Result{Commit: sha}
+	rec, ok, err := Build(db, blobs, root, sha)
+	if err != nil {
+		return res, err
+	}
+	if !ok {
+		res.Status = NoAgent
+		return res, nil
+	}
+	body, err := Encode(rec)
+	if err != nil {
+		return res, err
+	}
+	if !withinLimits(rec) || len(body) > gitx.MaxNoteBytes {
+		res.Status = TooLarge
+		return res, nil
+	}
+	if !force {
+		_, exists, err := gitx.ReadNote(root, sha)
+		if err != nil {
+			return res, err
+		}
+		if exists {
+			res.Status = Exists
+			return res, nil
+		}
+	}
+	res.Record = &rec
+	if dryRun {
+		res.Status = WouldWrite
+		return res, nil
+	}
+	if err := gitx.WriteNote(root, sha, body, force); err != nil {
+		return res, fmt.Errorf("commit %s: %w", sha, err)
+	}
+	res.Status = Written
+	return res, nil
+}

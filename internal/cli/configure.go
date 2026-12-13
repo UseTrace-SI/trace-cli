@@ -35,6 +35,16 @@ func configureCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 					return fmt.Errorf("value must be on or off")
 				}
 			}},
+			{"notes", onOff(gitx.NotesEnabled(root)), func(v string) error {
+				switch strings.ToLower(v) {
+				case "on", "true", "1":
+					return setNotes(root, true)
+				case "off", "false", "0":
+					return setNotes(root, false)
+				default:
+					return fmt.Errorf("value must be on or off")
+				}
+			}},
 		}
 		if *jsonOutput {
 			m := map[string]string{}

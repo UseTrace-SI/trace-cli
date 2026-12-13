@@ -84,6 +84,7 @@ func Execute(version, commit, date string) int {
 	root.AddCommand(cloudRunCommand(&repoPath, &jsonOutput))
 	root.AddCommand(gitNativeCommand(&repoPath, &jsonOutput))
 	root.AddCommand(configCommand(&repoPath, &jsonOutput))
+	root.AddCommand(notesCommand(&repoPath, &jsonOutput))
 	root.AddCommand(configureCommand(&repoPath, &jsonOutput))
 	root.AddCommand(commitTrailerHookCommand(&repoPath))
 	root.AddCommand(shadowCommand(&repoPath, &jsonOutput))
