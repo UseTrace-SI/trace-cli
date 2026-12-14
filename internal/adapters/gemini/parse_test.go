@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/UseTrace-SI/trace-cli/internal/event"
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
 func TestParse(t *testing.T) {
@@ -42,10 +43,10 @@ func TestEndAndRelativePaths(t *testing.T) {
 		{"AfterAgent", `{"session_id":"s"}`, []event.Kind{event.ToolEdit, event.TurnEnd}},
 		{"SessionEnd", `{"session_id":"s"}`, []event.Kind{event.ToolEdit, event.TurnEnd, event.SessionEnd}},
 		{"BeforeAgent", `{}`, nil},
-		{"AfterTool", `{"session_id":"s","cwd":"/repo/sub","tool_name":"write_file","tool_input":{"file_path":"a.go"}}`, []event.Kind{event.ToolEdit}},
+		{"AfterTool", `{"session_id":"s","cwd":` + testpath.JSON("/repo/sub") + `,"tool_name":"write_file","tool_input":{"file_path":"a.go"}}`, []event.Kind{event.ToolEdit}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := Parse(tc.name, []byte(tc.body), "/repo")
+			got, err := Parse(tc.name, []byte(tc.body), testpath.Abs("/repo"))
 			if err != nil || len(got) != len(tc.want) {
 				t.Fatalf("events: %+v, %v", got, err)
 			}
@@ -54,7 +55,7 @@ func TestEndAndRelativePaths(t *testing.T) {
 					t.Fatalf("events: %+v", got)
 				}
 			}
-			if tc.name == "AfterTool" && (len(got[0].Paths) != 1 || got[0].Paths[0] != "/repo/sub/a.go") {
+			if tc.name == "AfterTool" && (len(got[0].Paths) != 1 || got[0].Paths[0] != testpath.Abs("/repo/sub/a.go")) {
 				t.Fatalf("relative path: %+v", got)
 			}
 		})

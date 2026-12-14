@@ -218,6 +218,8 @@ type TranscriptTurn struct {
 	HasCommand bool
 	TokensIn   int64
 	TokensOut  int64
+	// Model is the model the transcript names for the turn, or "".
+	Model string
 }
 
 // TranscriptReader is an agent whose hook events carry a transcript path
@@ -301,6 +303,26 @@ func (Hooks) StartsDaemon(string) bool                  { return false }
 func (Hooks) InvalidPayloadMessage() string             { return "" }
 func (Hooks) FramePerEvent() bool                       { return false }
 func (Hooks) HookResponse(string) (string, bool)        { return "", false }
+
+// SessionContexter is an agent whose session-start hook can add context to
+// the new session. SessionContext returns the hook's stdout for text, or
+// false when this call cannot carry it.
+type SessionContexter interface {
+	SessionContext(c *HookCall, text string) (string, bool)
+}
+
+// sessionStartContext is the SessionStart reply Claude Code, Codex and
+// Gemini CLI read additional context from.
+func sessionStartContext(text string) (string, bool) {
+	b, err := json.Marshal(map[string]any{"hookSpecificOutput": map[string]string{
+		"hookEventName":     "SessionStart",
+		"additionalContext": text,
+	}})
+	if err != nil {
+		return "", false
+	}
+	return string(b), true
+}
 
 // GenericHooks decodes the generic payload that Trace's own plugins,
 // extensions and bridges send: the event argument is the event kind.

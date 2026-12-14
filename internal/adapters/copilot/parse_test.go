@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/UseTrace-SI/trace-cli/internal/event"
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
 func TestParse(t *testing.T) {
@@ -152,9 +153,9 @@ func TestHasProjectHook(t *testing.T) {
 
 func TestToolArgsAndCWD(t *testing.T) {
 	for _, input := range []string{`{"path":"file.go"}`, `"{\"path\":\"file.go\"}"`} {
-		body := `{"sessionId":"s","cwd":"/repo/sub","toolName":"edit","toolArgs":` + input + `}`
-		got, err := Parse("postToolUse", []byte(body), "/repo")
-		if err != nil || len(got) != 1 || len(got[0].Paths) != 1 || got[0].Paths[0] != "/repo/sub/file.go" {
+		body := `{"sessionId":"s","cwd":` + testpath.JSON("/repo/sub") + `,"toolName":"edit","toolArgs":` + input + `}`
+		got, err := Parse("postToolUse", []byte(body), testpath.Abs("/repo"))
+		if err != nil || len(got) != 1 || len(got[0].Paths) != 1 || got[0].Paths[0] != testpath.Abs("/repo/sub/file.go") {
 			t.Fatalf("Parse(%s): %+v %v", input, got, err)
 		}
 	}

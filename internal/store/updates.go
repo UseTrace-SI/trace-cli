@@ -12,7 +12,7 @@ import (
 // RecordUpdate stores an immutable snapshot of a row after a local mutation.
 // Sync can then append the correction without changing an earlier upload.
 func RecordUpdate(tx *sql.Tx, table, rowID string) error {
-	if table != "sessions" && table != "turns" && table != "ops" {
+	if table != "sessions" && table != "turns" && table != "ops" && table != "trails" {
 		return errors.New("unsupported sync update table")
 	}
 	rows, err := tx.Query("SELECT * FROM "+table+" WHERE id=?", rowID)

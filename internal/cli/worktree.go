@@ -22,12 +22,22 @@ func worktreeCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		var candidates []string
+		canonicalRoot := filepath.Clean(root)
+		if resolved, err := filepath.EvalSymlinks(canonicalRoot); err == nil {
+			canonicalRoot = resolved
+		}
+		candidates := []string{}
 		for _, p := range paths {
-			if p == root {
+			cleanP := filepath.Clean(p)
+			if resolved, err := filepath.EvalSymlinks(cleanP); err == nil {
+				cleanP = resolved
+			}
+			if cleanP == canonicalRoot {
 				continue
 			}
-			if _, err := os.Stat(filepath.Join(p, ".trace", "forked-from")); err != nil {
+			_, forkErr := os.Stat(filepath.Join(p, ".trace", "forked-from"))
+			_, trailErr := os.Stat(filepath.Join(p, ".trace", "trail-worktree"))
+			if forkErr != nil && trailErr != nil {
 				continue
 			}
 			if !gitx.IsClean(p) {
@@ -50,7 +60,7 @@ func worktreeCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			}
 			return nil
 		}
-		var removed []string
+		removed := []string{}
 		for _, p := range candidates {
 			if err := gitx.WorktreeRemove(root, p, false); err != nil {
 				if _, e := fmt.Fprintf(c.ErrOrStderr(), "failed to remove %s: %v\n", p, err); e != nil {

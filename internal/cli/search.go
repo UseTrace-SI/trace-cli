@@ -61,7 +61,7 @@ func searchCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		out := search.Output{Query: query}
 		if historyRequested {
 			hits, err := searchHistory(roots, allRepos, historysearch.Options{
-				Query: query, Scope: scope, EditedPath: editedPath, Limit: limit, Fuzzy: fuzzy, Rank: rank,
+				Query: query, Scope: scope, EditedPath: editedPath, Limit: limit, Fuzzy: fuzzy, Rank: rank, Imported: true,
 			})
 			if err != nil {
 				out.Set(search.History, search.Error(err.Error()))
@@ -111,6 +111,9 @@ func searchCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			for _, h := range history.Results {
 				total++
 				line := fmt.Sprintf("%d  %-12s  %s", h.Step, h.Agent, h.Text)
+				if h.Kind == "imported_turn" {
+					line = fmt.Sprintf("session %s  %-12s  %s", h.ID, h.Agent+" (imported)", h.Text)
+				}
 				if h.Repo != "" {
 					line = h.Repo + "  " + line
 				}

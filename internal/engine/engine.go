@@ -269,10 +269,6 @@ func (e *Engine) turnStart(ev event.Event) error {
 	if err != sql.ErrNoRows {
 		return fmt.Errorf("checking open turn: %w", err)
 	}
-	var seq int64
-	if err := e.DB.QueryRow("SELECT COALESCE(MAX(seq),0)+1 FROM turns").Scan(&seq); err != nil {
-		return fmt.Errorf("finding turn sequence: %w", err)
-	}
 	tid, err := id.New()
 	if err != nil {
 		return err
@@ -287,7 +283,7 @@ func (e *Engine) turnStart(ev event.Event) error {
 			prompt = latest
 		}
 	}
-	_, err = e.DB.Exec("INSERT INTO turns(id,session_id,seq,prompt,started_at) VALUES(?,?,?,?,?)", tid, sid, seq, e.Redactor.Text(prompt), ev.At)
+	_, err = e.DB.Exec("INSERT INTO turns(id,session_id,seq,prompt,started_at) VALUES(?,?,(SELECT COALESCE(MAX(seq),0)+1 FROM turns),?,?)", tid, sid, e.Redactor.Text(prompt), ev.At)
 	if err != nil {
 		return fmt.Errorf("creating turn: %w", err)
 	}
@@ -574,6 +570,7 @@ func (e *Engine) turnEnd(ev event.Event) error {
 	var transcriptOffset int64
 	var transcriptPath string
 	var tokensIn, tokensOut int64
+	model := event.CleanModel(ev.Model)
 	// The transcript is a best-effort source. A missing or unreadable file never
 	// prevents a turn from receiving its keyframe.
 	if transcript, ok := transcriptReader(ev); ok {
@@ -590,12 +587,18 @@ func (e *Engine) turnEnd(ev event.Event) error {
 		turn, transcriptOffset = transcript.ReadTranscript(transcriptPath, transcriptOffset, e.Root)
 		reasoning, toolCalls, filesRead, transcriptPrompt = turn.Reasoning, turn.ToolCalls, turn.FilesRead, turn.Prompt
 		writtenPaths, hasCommand, tokensIn, tokensOut = turn.WrittenPaths, turn.HasCommand, turn.TokensIn, turn.TokensOut
-	}
-	if transcript, ok := transcriptAdapter(ev.Agent); ok && transcript.ResponseInReasoning() && ev.Text != "" && !strings.Contains(reasoning, ev.Text) {
-		if reasoning != "" {
-			reasoning += "\n\n"
+		if m := event.CleanModel(turn.Model); m != "" {
+			model = m
 		}
-		reasoning += "Assistant response: " + e.Redactor.Text(ev.Text)
+	}
+	if transcript, ok := transcriptAdapter(ev.Agent); ok && transcript.ResponseInReasoning() && ev.Text != "" {
+		redactedText := e.Redactor.Text(ev.Text)
+		if !strings.Contains(reasoning, redactedText) {
+			if reasoning != "" {
+				reasoning += "\n\n"
+			}
+			reasoning += "Assistant response: " + redactedText
+		}
 	}
 	reasoning = mergeTurnContext(recordedContext, reasoning)
 	// Edits the transcript shows but no hook reported.
@@ -621,10 +624,6 @@ func (e *Engine) turnEnd(ev event.Event) error {
 			}
 		}
 	}
-	var seq int64
-	if err := e.DB.QueryRow("SELECT COALESCE(MAX(seq),0)+1 FROM keyframes").Scan(&seq); err != nil {
-		return fmt.Errorf("finding keyframe sequence: %w", err)
-	}
 	dirty, unknown, err := e.dirtyForTurn(tid)
 	if err != nil {
 		return err
@@ -636,7 +635,6 @@ func (e *Engine) turnEnd(ev event.Event) error {
 	if forceErr != nil && !os.IsNotExist(forceErr) {
 		return fmt.Errorf("checking full-scan marker: %w", forceErr)
 	}
-	full := unknown || seq%50 == 0 || forceErr == nil
 	// Ops, the turn update and the keyframe must commit together. Otherwise a
 	// later failure leaves ops without a keyframe and replay duplicates them.
 	tx, err := e.DB.Begin()
@@ -644,6 +642,11 @@ func (e *Engine) turnEnd(ev event.Event) error {
 		return fmt.Errorf("beginning keyframe transaction: %w", err)
 	}
 	defer tx.Rollback()
+	var seq int64
+	if err := tx.QueryRow("SELECT COALESCE(MAX(seq),0)+1 FROM keyframes").Scan(&seq); err != nil {
+		return fmt.Errorf("finding keyframe sequence: %w", err)
+	}
+	full := unknown || seq%50 == 0 || forceErr == nil
 	m, err := e.recordChangesForTurn(dirty, full, tx, tid, sessionID, ev.Agent)
 	if err != nil {
 		return err
@@ -679,8 +682,9 @@ func (e *Engine) turnEnd(ev event.Event) error {
 		reasoning=COALESCE(NULLIF(?,''),reasoning),tool_calls=COALESCE(NULLIF(?,''),tool_calls),
 		files_read=COALESCE(NULLIF(?,''),files_read),
 		tokens_in=COALESCE(tokens_in,0)+?,
-		tokens_out=COALESCE(tokens_out,0)+? WHERE id=?`,
-		ev.At, e.Redactor.Text(transcriptPrompt), reasoning, toolCalls, filesRead, tokensIn, tokensOut, tid); err != nil {
+		tokens_out=COALESCE(tokens_out,0)+?,
+		model=COALESCE(NULLIF(?,''),model) WHERE id=?`,
+		ev.At, e.Redactor.Text(transcriptPrompt), reasoning, toolCalls, filesRead, tokensIn, tokensOut, model, tid); err != nil {
 		return fmt.Errorf("finishing turn: %w", err)
 	}
 	if transcriptPath != "" {

@@ -3,10 +3,12 @@ package userstate
 import (
 	"os"
 	"testing"
+
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
 func TestPauseResumePreservesOtherUserState(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	t.Setenv("TRACE_HOME", "")
 	if Disabled() {
 		t.Fatal("existing installations start unpaused")

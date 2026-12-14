@@ -60,6 +60,13 @@ func forkCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if name != "" && !safeName.MatchString(name) {
 			return fmt.Errorf("invalid fork name")
 		}
+		if !noLaunch {
+			if _, known := adapters.Lookup(agent); known {
+				if _, _, err := agentLaunchCommand(agent, ""); err != nil {
+					return err
+				}
+			}
+		}
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
 			return err

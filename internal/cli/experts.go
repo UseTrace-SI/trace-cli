@@ -3,10 +3,16 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/spf13/cobra"
 )
+
+func escapeLikePrefix(s string) string {
+	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return r.Replace(s) + "%"
+}
 
 func expertsCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var path string
@@ -28,8 +34,8 @@ func expertsCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		q := `SELECT COALESCE(s.agent,''), COUNT(*), COUNT(DISTINCT o.path) FROM ops o LEFT JOIN turns t ON t.id=o.turn_id LEFT JOIN sessions s ON s.id=t.session_id WHERE o.path<>''`
 		var args []any
 		if path != "" {
-			q += " AND o.path LIKE ?"
-			args = append(args, path+"%")
+			q += ` AND o.path LIKE ? ESCAPE '\'`
+			args = append(args, escapeLikePrefix(path))
 		}
 		q += " GROUP BY s.agent ORDER BY COUNT(*) DESC"
 		rows, err := e.DB.Query(q, args...)
@@ -37,7 +43,7 @@ func expertsCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return err
 		}
 		defer rows.Close()
-		var out []expert
+		out := []expert{}
 		for rows.Next() {
 			var ex expert
 			if err := rows.Scan(&ex.Agent, &ex.Ops, &ex.Files); err != nil {

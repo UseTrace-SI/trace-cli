@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/UseTrace-SI/trace-cli/internal/release"
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
 func writeExecutable(t *testing.T, path string) string {
@@ -96,16 +97,20 @@ func TestUpgradeInstructions(t *testing.T) {
 		method       installMethod
 		command, not string
 	}{
-		{installMethod{Kind: methodHomebrew}, "brew upgrade usetrace-si/trace/trace", ""},
+		{installMethod{Kind: methodHomebrew}, "brew upgrade UseTrace-SI/tap/trace", ""},
 		{installMethod{Kind: methodGo}, "go install github.com/UseTrace-SI/trace-cli/cmd/trace@v0.0.2", "@latest"},
 		{installMethod{Kind: methodInstaller, Dir: "/home/a b/.local/bin"}, "curl -fsSL https://usetrace.si/install.sh | sh -s -- --version v0.0.2 --install-dir '/home/a b/.local/bin'", ""},
 		{installMethod{Kind: methodNix}, "", ""},
 		{installMethod{Kind: methodUnknown, Executable: "/x/trace"}, "curl -fsSL https://usetrace.si/install.sh | sh -s -- --version v0.0.2", ""},
 	} {
-		command, _ := upgradeInstructions(tc.method, target)
+		command, _ := upgradeInstructionsForOS("linux", tc.method, target)
 		if command != tc.command || (tc.not != "" && strings.Contains(command, tc.not)) {
 			t.Errorf("%s: command = %q, want %q", tc.method.Kind, command, tc.command)
 		}
+	}
+	winCmd, winNote := upgradeInstructionsForOS("windows", installMethod{Kind: methodInstaller, Dir: `C:\Users\dev\.local\bin`}, target)
+	if !strings.Contains(winCmd, "install.ps1") || !strings.Contains(winCmd, "v0.0.2") || winNote == "" {
+		t.Fatalf("windows upgrade instructions = %q, %q", winCmd, winNote)
 	}
 	if q := shellQuote("it's"); q != `'it'\''s'` {
 		t.Fatalf("shellQuote = %s", q)
@@ -137,7 +142,7 @@ func newUpgradeFixture(t *testing.T, stack string) *upgradeFixture {
 	// The stack server's client must also trust the installer server.
 	newUpdateClient().Transport.(*http.Transport).TLSClientConfig.RootCAs.AddCert(installer.Certificate())
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testpath.SetHome(t, home)
 	f.install = filepath.Join(home, ".local", "bin")
 	f.exe = writeExecutable(t, filepath.Join(f.install, "trace"))
 	f.install = filepath.Dir(f.exe)
@@ -248,7 +253,7 @@ func TestUpgradePackageManagedPrintsCommand(t *testing.T) {
 	cellar := writeExecutable(t, filepath.Join(t.TempDir(), "Cellar", "trace", "0.0.1", "bin", "trace"))
 	f.exe = cellar
 	out, err := runVersionCommands(t, "0.0.1", "upgrade", "--yes")
-	if err != nil || len(f.ran) != 0 || !strings.Contains(out, "Upgrade with:\n  brew upgrade usetrace-si/trace/trace\n") {
+	if err != nil || len(f.ran) != 0 || !strings.Contains(out, "Upgrade with:\n  brew upgrade UseTrace-SI/tap/trace\n") {
 		t.Fatalf("homebrew: %v ran=%v %q", err, f.ran, out)
 	}
 	readBuildInfo = func() (*debug.BuildInfo, bool) {

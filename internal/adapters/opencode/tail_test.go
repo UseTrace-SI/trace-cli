@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/event"
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
 func TestPollUpdatedPartsAndTurnBoundary(t *testing.T) {
@@ -237,7 +238,7 @@ func TestPollOpenCodeV2Layout(t *testing.T) {
 		`CREATE TABLE session_v2 (id TEXT PRIMARY KEY, directory TEXT)`,
 		`CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, time_updated INTEGER, data TEXT)`,
 		`CREATE TABLE session_part (message_id TEXT, session_id TEXT, ordinal INTEGER, type TEXT, call_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT)`,
-		`INSERT INTO session_v2 VALUES ('s','/repo'),('other','/other')`,
+		`INSERT INTO session_v2 VALUES ('s','` + testpath.Abs(testpath.Abs("/repo")) + `'),('other','` + testpath.Abs("/other") + `')`,
 		`INSERT INTO session_message VALUES ('u','s','user',1,1,1,'{"text":"fix","files":[]}'),('a','s','assistant',2,2,2,'{"agent":"build"}'),('x','other','user',1,1,1,'{"text":"other"}')`,
 		`INSERT INTO session_part VALUES ('a','s',0,'reasoning',NULL,2,3,'{"type":"reasoning","text":"plan","time":{"start":2,"end":3}}')`,
 		`INSERT INTO session_part VALUES ('a','s',1,'tool','c1',3,4,'{"type":"tool","name":"write","state":{"status":"completed","input":{"path":"main.go","content":"x"}}}')`,
@@ -248,7 +249,7 @@ func TestPollOpenCodeV2Layout(t *testing.T) {
 		}
 	}
 	var cursor pollCursor
-	if err := initializeCursor(context.Background(), db, "/repo", &cursor); err != nil {
+	if err := initializeCursor(context.Background(), db, testpath.Abs("/repo"), &cursor); err != nil {
 		t.Fatal(err)
 	}
 	if !cursor.v2 {
@@ -257,13 +258,13 @@ func TestPollOpenCodeV2Layout(t *testing.T) {
 	cursor = pollCursor{v2: true}
 	var got []event.Event
 	consume := func(ev event.Event) error { got = append(got, ev); return nil }
-	if err := poll(context.Background(), db, "/repo", &cursor, consume); err != nil {
+	if err := poll(context.Background(), db, testpath.Abs("/repo"), &cursor, consume); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO session_message VALUES ('i','s','idle',3,6,6,'{"outcome":"succeeded"}')`); err != nil {
 		t.Fatal(err)
 	}
-	if err := poll(context.Background(), db, "/repo", &cursor, consume); err != nil {
+	if err := poll(context.Background(), db, testpath.Abs("/repo"), &cursor, consume); err != nil {
 		t.Fatal(err)
 	}
 	var kinds []string
@@ -274,7 +275,7 @@ func TestPollOpenCodeV2Layout(t *testing.T) {
 	if !slices.Equal(kinds, want) {
 		t.Fatalf("events %v, want %v", kinds, want)
 	}
-	if got[0].Prompt != "fix" || got[2].ToolName != "write" || len(got[2].Paths) != 1 || got[2].Paths[0] != "/repo/main.go" || got[3].ToolName != "bash" {
+	if got[0].Prompt != "fix" || got[2].ToolName != "write" || len(got[2].Paths) != 1 || got[2].Paths[0] != testpath.Abs("/repo/main.go") || got[3].ToolName != "bash" {
 		t.Fatalf("events: %+v", got)
 	}
 }

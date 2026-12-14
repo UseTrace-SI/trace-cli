@@ -74,7 +74,7 @@ func exportable(root, path string) bool {
 func toLines(origins []attribution.Origin) []Line {
 	out := make([]Line, len(origins))
 	for i, o := range origins {
-		out[i] = Line{Agent: o.Agent, TurnID: o.TurnID, Step: o.Step}
+		out[i] = Line{Agent: o.Agent, TurnID: o.TurnID, Step: o.Step, ModelID: ModelID(o.Model)}
 	}
 	return out
 }
@@ -100,6 +100,18 @@ func Commits(root, rev string) ([]string, error) {
 	}
 	return shas, nil
 }
+
+// AddedLines lists the lines of newPath that sha added or changed against
+// its first parent.
+func AddedLines(root, sha, oldPath, newPath string) ([]int, error) {
+	return addedLines(root, sha, oldPath, newPath)
+}
+
+// CommitTime returns a commit's committer time.
+func CommitTime(root, sha string) (time.Time, error) { return commitTime(root, sha) }
+
+// Exportable reports whether a path may appear in an export or a note.
+func Exportable(root, path string) bool { return exportable(root, path) }
 
 // addedLines lists the lines of newPath that sha added or changed against its
 // first parent.

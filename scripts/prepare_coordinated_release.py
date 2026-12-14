@@ -9,6 +9,7 @@ import shutil
 import tarfile
 import tempfile
 import urllib.request
+import zipfile
 
 ORIGIN = 'https://usetrace.si'
 # The hosted origin's bot protection answered urllib's default "Python-urllib/3.x"
@@ -21,6 +22,7 @@ REPOS = {'trace-cli', 'trace-brain', 'trace-graph', 'trace-platform'}
 # The platform's bundle contract (trace-platform scripts/release-archive.mjs):
 # the three programs, the embedded manifest and the licence notices.
 BUNDLE_MEMBERS = {'trace', 'trace-brain', 'trace-graph', 'stack.json', 'LICENSE', 'THIRD_PARTY_NOTICES'}
+WINDOWS_BUNDLE_MEMBERS = {'trace.exe', 'trace-brain.exe', 'trace-graph.exe', 'stack.json', 'LICENSE', 'THIRD_PARTY_NOTICES'}
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -59,18 +61,26 @@ def prepare(version, output, origin=ORIGIN):
             raise ValueError('unqualified source manifest')
         if name != 'trace-platform' and source.get('toolchain') != stack.get('go_toolchain'):
             raise ValueError('compiler provenance mismatch')
-    names = {f'trace_{version}_{os}_{arch}.tar.gz' for os in ('darwin', 'linux') for arch in ('arm64', 'amd64')}
+    unix_names = {f'trace_{version}_{os}_{arch}.tar.gz' for os in ('darwin', 'linux') for arch in ('arm64', 'amd64')}
+    windows_names = {f'trace_{version}_windows_{arch}.zip' for arch in ('arm64', 'amd64')}
     artifacts = stack.get('artifacts', [])
-    if len(artifacts) != 4 or {a.get('name') for a in artifacts} != names:
+    artifact_names = [a.get('name') for a in artifacts]
+    if len(artifact_names) != len(set(artifact_names)):
+        raise ValueError('incomplete target set')
+    names = set(artifact_names)
+    if names not in (unix_names, unix_names | windows_names):
         raise ValueError('incomplete target set')
     prefix = '/downloads/v' + version + '/'
     raw_checksums = fetch(prefix + 'checksums.txt', 8192)
     checksums = {}
     for line in raw_checksums.decode().splitlines():
         fields = line.split()
-        if len(fields) != 2 or not re.fullmatch(r'[a-f0-9]{64}', fields[0]) or fields[1] not in names or fields[1] in checksums:
+        if len(fields) != 2 or not re.fullmatch(r'[a-fA-F0-9]{64}', fields[0]):
             raise ValueError('invalid or ambiguous checksum inventory')
-        checksums[fields[1]] = fields[0]
+        filename = fields[1][1:] if fields[1].startswith('*') else fields[1]
+        if filename not in names or filename in checksums:
+            raise ValueError('invalid or ambiguous checksum inventory')
+        checksums[filename] = fields[0].lower()
     if set(checksums) != names:
         raise ValueError('missing release checksum')
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -85,21 +95,43 @@ def prepare(version, output, origin=ORIGIN):
                 raise ValueError('archive integrity mismatch')
             path = temporary / name
             path.write_bytes(value)
-            with tarfile.open(path, 'r:gz') as archive:
-                members = []
-                for member in archive:
-                    if len(members) == len(BUNDLE_MEMBERS) or not member.isfile() or not 0 <= member.size <= 64 * 1024 * 1024 or member.name not in BUNDLE_MEMBERS:
+            if name.endswith('.zip'):
+                with zipfile.ZipFile(path, 'r') as archive:
+                    infos = archive.infolist()
+                    if len(infos) != len(WINDOWS_BUNDLE_MEMBERS):
                         raise ValueError('unsafe or incomplete coordinated archive')
-                    members.append(member)
-                    if sum(m.size for m in members) > 128 * 1024 * 1024:
-                        raise ValueError('oversized expanded archive')
-                if len(members) != len(BUNDLE_MEMBERS) or {m.name for m in members} != BUNDLE_MEMBERS:
-                    raise ValueError('unsafe or incomplete coordinated archive')
-                if archive.getmember('stack.json').size > 65536:
-                    raise ValueError('oversized embedded manifest')
-                embedded = json.load(archive.extractfile('stack.json'))
-                if any(embedded.get(key) != stack.get(key) for key in ('version', 'sources', 'sync_protocol', 'companion_protocol', 'go_toolchain')):
-                    raise ValueError('embedded source manifest mismatch')
+                    total = 0
+                    seen = set()
+                    for info in infos:
+                        if info.is_dir() or not 0 <= info.file_size <= 64 * 1024 * 1024 or info.filename not in WINDOWS_BUNDLE_MEMBERS or info.filename in seen:
+                            raise ValueError('unsafe or incomplete coordinated archive')
+                        seen.add(info.filename)
+                        total += info.file_size
+                        if total > 128 * 1024 * 1024:
+                            raise ValueError('oversized expanded archive')
+                    if seen != WINDOWS_BUNDLE_MEMBERS:
+                        raise ValueError('unsafe or incomplete coordinated archive')
+                    if archive.getinfo('stack.json').file_size > 65536:
+                        raise ValueError('oversized embedded manifest')
+                    embedded = json.loads(archive.read('stack.json'))
+                    if any(embedded.get(key) != stack.get(key) for key in ('version', 'sources', 'sync_protocol', 'companion_protocol', 'go_toolchain')):
+                        raise ValueError('embedded source manifest mismatch')
+            else:
+                with tarfile.open(path, 'r:gz') as archive:
+                    members = []
+                    for member in archive:
+                        if len(members) == len(BUNDLE_MEMBERS) or not member.isfile() or not 0 <= member.size <= 64 * 1024 * 1024 or member.name not in BUNDLE_MEMBERS:
+                            raise ValueError('unsafe or incomplete coordinated archive')
+                        members.append(member)
+                        if sum(m.size for m in members) > 128 * 1024 * 1024:
+                            raise ValueError('oversized expanded archive')
+                    if len(members) != len(BUNDLE_MEMBERS) or {m.name for m in members} != BUNDLE_MEMBERS:
+                        raise ValueError('unsafe or incomplete coordinated archive')
+                    if archive.getmember('stack.json').size > 65536:
+                        raise ValueError('oversized embedded manifest')
+                    embedded = json.load(archive.extractfile('stack.json'))
+                    if any(embedded.get(key) != stack.get(key) for key in ('version', 'sources', 'sync_protocol', 'companion_protocol', 'go_toolchain')):
+                        raise ValueError('embedded source manifest mismatch')
         (temporary / 'stack.json').write_bytes(raw_stack)
         (temporary / 'checksums.txt').write_bytes(raw_checksums)
         (temporary / 'source-cli.txt').write_text(stack['sources']['trace-cli']['commit'] + '\n')
@@ -115,5 +147,5 @@ if __name__ == '__main__':
     parser.add_argument('--version', required=True)
     parser.add_argument('--out', required=True)
     args = parser.parse_args()
-    prepare(args.version.removeprefix('v'), args.out)
-    print('Verified and staged all four coordinated release archives.')
+    stack = prepare(args.version.removeprefix('v'), args.out)
+    print(f'Verified and staged all {len(stack["artifacts"])} coordinated release archives.')

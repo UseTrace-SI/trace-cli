@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/UseTrace-SI/trace-cli/internal/event"
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
 func TestSetupPreservesFormats(t *testing.T) {
@@ -190,8 +191,8 @@ func TestUnusableToolFieldsRequestScan(t *testing.T) {
 
 func TestToolPathUsesWorkingDirectory(t *testing.T) {
 	for _, tool := range []string{"file_editor", "planning_file_editor"} {
-		got, err := Parse("post_tool_use", []byte(`{"session_id":"s","event_type":"PostToolUse","working_dir":"/repo/sub","tool_name":"`+tool+`","tool_input":{"command":"view","path":"a.go"}}`), "/repo")
-		if err != nil || len(got) != 1 || len(got[0].Paths) != 1 || got[0].Paths[0] != "/repo/sub/a.go" {
+		got, err := Parse("post_tool_use", []byte(`{"session_id":"s","event_type":"PostToolUse","working_dir":`+testpath.JSON("/repo/sub")+`,"tool_name":"`+tool+`","tool_input":{"command":"view","path":"a.go"}}`), testpath.Abs("/repo"))
+		if err != nil || len(got) != 1 || len(got[0].Paths) != 1 || got[0].Paths[0] != testpath.Abs("/repo/sub/a.go") {
 			t.Fatalf("%s event: %+v, %v", tool, got, err)
 		}
 	}

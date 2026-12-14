@@ -125,6 +125,8 @@ type resolver struct {
 	ancestors map[string]map[string]bool
 	excluded  func(string) bool
 	policies  map[string]func(string) bool
+	// notes lists the imported note sources consulted, in order.
+	notes []string
 }
 
 func newResolver(db Querier, blobs *blob.Store, root string, all bool) *resolver {
@@ -878,16 +880,22 @@ func (r *resolver) turnAgent(turnID string) string {
 // lines are explained by the recorded edits alone. With all, each line also
 // lists the formatting-only edits passed on the way to its origin.
 func ExplainLines(db Querier, blobs *blob.Store, root, file, current string, lines []int, all bool) ([][]Origin, error) {
-	return explainWithEdits(db, blobs, root, file, current, lines, all, false)
+	return explainWithEdits(db, blobs, root, file, current, lines, all, 0)
 }
 
 // ExplainLinesWithImported adds Git note evidence for eligible working lines.
 func ExplainLinesWithImported(db Querier, blobs *blob.Store, root, file, current string, lines []int, all bool) ([][]Origin, error) {
-	return explainWithEdits(db, blobs, root, file, current, lines, all, true)
+	return explainWithEdits(db, blobs, root, file, current, lines, all, GitAINotes)
 }
 
-func explainWithEdits(db Querier, blobs *blob.Store, root, file, current string, lines []int, all, imported bool) ([][]Origin, error) {
-	verdicts, r, err := explainLines(db, blobs, root, file, current, lines, all, imported)
+// ExplainLinesFrom is ExplainLines with evidence from the selected notes for
+// lines Trace has no record of.
+func ExplainLinesFrom(db Querier, blobs *blob.Store, root, file, current string, lines []int, all bool, notes Notes) ([][]Origin, error) {
+	return explainWithEdits(db, blobs, root, file, current, lines, all, notes)
+}
+
+func explainWithEdits(db Querier, blobs *blob.Store, root, file, current string, lines []int, all bool, notes Notes) ([][]Origin, error) {
+	verdicts, r, err := explainLines(db, blobs, root, file, current, lines, all, notes)
 	if err != nil {
 		return nil, err
 	}
@@ -900,8 +908,10 @@ func explainWithEdits(db Querier, blobs *blob.Store, root, file, current string,
 	return out, nil
 }
 
-func explainLines(db Querier, blobs *blob.Store, root, file, current string, lines []int, all, imported bool) ([]verdict, *resolver, error) {
+func explainLines(db Querier, blobs *blob.Store, root, file, current string, lines []int, all bool, notes Notes) ([]verdict, *resolver, error) {
 	r := newResolver(db, blobs, root, all)
+	r.notes = notes.sources()
+	imported := len(r.notes) > 0
 	out := make([]verdict, len(lines))
 	if !r.pathAllowed(file) {
 		for k := range out {
@@ -982,21 +992,28 @@ func explainLines(db Querier, blobs *blob.Store, root, file, current string, lin
 // ExplainCommitLines explains 1-based lines of path as committed in sha,
 // following the commit's record, git blame and recorded rewrites.
 func ExplainCommitLines(db Querier, blobs *blob.Store, root, sha, path string, lines []int) ([]Origin, error) {
-	return explainCommitLines(db, blobs, root, sha, path, lines, false)
+	return explainCommitLines(db, blobs, root, sha, path, lines, 0)
 }
 
 // ExplainCommitLinesWithImported adds Git note evidence for eligible lines at a revision.
 func ExplainCommitLinesWithImported(db Querier, blobs *blob.Store, root, sha, path string, lines []int) ([]Origin, error) {
-	return explainCommitLines(db, blobs, root, sha, path, lines, true)
+	return explainCommitLines(db, blobs, root, sha, path, lines, GitAINotes)
 }
 
-func explainCommitLines(db Querier, blobs *blob.Store, root, sha, path string, lines []int, imported bool) ([]Origin, error) {
+// ExplainCommitLinesFrom is ExplainCommitLines with evidence from the
+// selected notes for lines Trace has no record of.
+func ExplainCommitLinesFrom(db Querier, blobs *blob.Store, root, sha, path string, lines []int, notes Notes) ([]Origin, error) {
+	return explainCommitLines(db, blobs, root, sha, path, lines, notes)
+}
+
+func explainCommitLines(db Querier, blobs *blob.Store, root, sha, path string, lines []int, notes Notes) ([]Origin, error) {
 	r := newResolver(db, blobs, root, false)
+	r.notes = notes.sources()
 	verdicts, err := r.resolveLines(sha, path, lines, 0)
 	if err != nil {
 		return nil, err
 	}
-	if imported {
+	if len(r.notes) > 0 {
 		if err := r.importedAtRevision(commitFile{sha, path}, lines, verdicts); err != nil {
 			return nil, err
 		}

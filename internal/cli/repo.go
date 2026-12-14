@@ -25,7 +25,11 @@ func hookRootFromFlag(flag string) (string, error) {
 	if flag != "" {
 		return flag, nil
 	}
-	return rootFromFlag("")
+	cwd, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	return repo.FindWorktreeRoot(cwd)
 }
 
 func initializedRoot(flag string) (string, error) {

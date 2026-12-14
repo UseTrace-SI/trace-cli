@@ -169,17 +169,19 @@ func TestMemorySourceParsesJSON(t *testing.T) {
 	root, bin := companionRoot(t), t.TempDir()
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	installCompanion(t, bin, "trace-brain", `test "$1" = --db || exit 2
-test "$3" = recall || exit 2
-test "$4" = "upload retry" || exit 2
+test "$3" = context || exit 2
+test "$4" = "--query=upload retry" || exit 2
+test "$5" = --limit || exit 2
+test "$6" = 20 || exit 2
 cat <<'PAYLOAD'
-{"protocol":1,"status":"ready","memories":[{"id":"m1","content":"use exponential backoff","scope":"decision","score":0.71,"created_at":1764000000000}]}
+{"protocol":1,"status":"ready","memories":[{"id":"m1","content":"use exponential backoff ghp_abcdefghijklmnopqrstuvwxyz0123456789","scope":"decision","score":0.71,"created_at":1764000000000}]}
 PAYLOAD`)
 	got := MemorySource(context.Background(), root, "upload retry", 20)
 	if got.Status != StatusOK || len(got.Results) != 1 {
 		t.Fatalf("source = %+v", got)
 	}
 	m := got.Results[0]
-	if m.Kind != "memory" || m.ID != "m1" || m.Text != "use exponential backoff" || m.Score == nil || *m.Score != 0.71 || m.At != 1764000000000 {
+	if m.Kind != "memory" || m.ID != "m1" || !strings.Contains(m.Text, "use exponential backoff") || strings.Contains(m.Text, "ghp_abcdefghijklmnopqrstuvwxyz0123456789") || m.Score == nil || *m.Score != 0.71 || m.At != 1764000000000 {
 		t.Fatalf("memory = %+v", m)
 	}
 }
@@ -191,11 +193,17 @@ func TestCodeSourceParsesSymbolsAndCaps(t *testing.T) {
 test "$3" = --repo || exit 2
 test "$4" = "$TRACE_TEST_ROOT" || exit 2
 test "$5" = query || exit 2
+test "$6" = --json || exit 2
+test "$7" = --limit || exit 2
+test "$8" = 1 || exit 2
+test "$9" = -- || exit 2
+shift 9
+test "$1" = "-backoff" || exit 2
 cat <<'PAYLOAD'
 {"protocol":1,"status":"ready","symbols":[{"id":"s1","file":"retry.go","line":42,"name":"retryWithBackoff","kind":"func","signature":"func retryWithBackoff(n int)"},{"id":"s2","file":"retry.go","line":9,"name":"Backoff","kind":"type"}]}
 PAYLOAD`)
 	t.Setenv("TRACE_TEST_ROOT", root)
-	got := CodeSource(context.Background(), root, "backoff", 1)
+	got := CodeSource(context.Background(), root, "-backoff", 1)
 	if got.Status != StatusOK || len(got.Results) != 1 {
 		t.Fatalf("source = %+v", got)
 	}
@@ -297,5 +305,20 @@ func TestCompanionTimeout(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed > 3*time.Second {
 		t.Fatalf("timeout took %s", elapsed)
+	}
+}
+
+func TestCompactLinePrefersIntent(t *testing.T) {
+	hits := []historysearch.Hit{{Step: 3, Agent: "codex", Prompt: "Teach the parser tabs. Then\nmore", Intent: "Teach the parser tabs."}}
+	r := FromHistory(hits)
+	if len(r) != 1 || r[0].Intent != "Teach the parser tabs." {
+		t.Fatalf("FromHistory: %+v", r)
+	}
+	if got := CompactLine("history", r[0]); got != "history  step 3  turn  Teach the parser tabs." {
+		t.Fatalf("CompactLine = %q", got)
+	}
+	r[0].Intent = ""
+	if got := CompactLine("history", r[0]); got != "history  step 3  turn  Teach the parser tabs. Then more" {
+		t.Fatalf("CompactLine without intent = %q", got)
 	}
 }

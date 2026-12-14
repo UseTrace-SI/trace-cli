@@ -6,6 +6,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 )
 
 type Options struct {
@@ -18,14 +20,28 @@ type Options struct {
 	Rank         string
 	PromptLimit  int
 	OmitSnippets bool
+	// Imported also searches turns imported from other agents' chat
+	// histories (trace import --from aider|continue). They have no step:
+	// such a hit has Step 0 and names its Session. Ignored with Before
+	// (paging is by step) and EditedPath (imports record no edits).
+	Imported bool
 }
 
 type Hit struct {
 	Step    int64  `json:"step"`
 	Agent   string `json:"agent"`
 	Prompt  string `json:"prompt"`
+	Intent  string `json:"intent"`
 	Snippet string `json:"snippet,omitempty"`
 	Repo    string `json:"repo,omitempty"`
+	// Session and Source are set for an imported turn: its session ID
+	// (for trace messages --session) and the tool it came from.
+	Session string `json:"session,omitempty"`
+	Source  string `json:"source,omitempty"`
+
+	turnID string
+	at     int64
+	score  float64
 }
 
 // Search finds completed turns by text or edited path. Text terms use AND,
@@ -47,60 +63,114 @@ func Search(db *sql.DB, opt Options) ([]Hit, error) {
 	if query == "" && opt.EditedPath == "" {
 		return nil, fmt.Errorf("provide search terms or an edited path")
 	}
-	relevance := opt.Rank == "relevance"
-	statement := `SELECT k.seq,COALESCE(s.agent,''),COALESCE(t.prompt,'')
-		FROM keyframes k JOIN turns t ON t.id=k.turn_id JOIN sessions s ON s.id=t.session_id WHERE 1=1`
+	relevance := opt.Rank == "relevance" && query != ""
+	hits, err := searchTurns(db, opt, query, relevance, false)
+	if err != nil {
+		return nil, err
+	}
+	if opt.Imported && query != "" && opt.EditedPath == "" && opt.Before == 0 && hasImports(db) {
+		imported, err := searchTurns(db, opt, query, relevance, true)
+		if err != nil {
+			return nil, err
+		}
+		hits = merge(hits, imported, relevance, opt.Limit)
+	}
+	if opt.Query != "" && !opt.OmitSnippets {
+		term := strings.Fields(opt.Query)[0]
+		for i := range hits {
+			text := hits[i].Prompt
+			var reasoning string
+			if db.QueryRow(`SELECT COALESCE(reasoning,'') FROM turns WHERE id=?`, hits[i].turnID).Scan(&reasoning) == nil {
+				text += " " + reasoning
+			}
+			hits[i].Snippet = makeSnippet(text, term)
+		}
+	}
+	return hits, nil
+}
+
+// searchTurns searches recorded turns (those with a keyframe, newest step
+// first), or, with imported, turns of imported sessions, which have none
+// (newest first by start time).
+func searchTurns(db *sql.DB, opt Options, query string, relevance, imported bool) ([]Hit, error) {
+	score := "0.0"
+	if relevance {
+		score = "b.score"
+	}
+	columns := `SELECT k.seq,COALESCE(s.agent,''),COALESCE(t.prompt,''),COALESCE(substr(t.prompt,1,4000),''),
+		k.created_at,` + score + `,'','',t.id
+		FROM keyframes k JOIN turns t ON t.id=k.turn_id JOIN sessions s ON s.id=t.session_id`
+	order := "k.seq DESC"
+	if imported {
+		columns = `SELECT 0,COALESCE(s.agent,''),COALESCE(t.prompt,''),COALESCE(substr(t.prompt,1,4000),''),
+		t.started_at,` + score + `,t.session_id,s.source,t.id
+		FROM turns t JOIN sessions s ON s.id=t.session_id`
+		order = "t.started_at DESC, t.seq DESC"
+	}
+	if opt.PromptLimit > 0 {
+		columns = strings.Replace(columns, "COALESCE(t.prompt,'')", fmt.Sprintf("substr(COALESCE(t.prompt,''),1,%d)", opt.PromptLimit), 1)
+	}
 	var params []any
-	if query != "" {
+	var with, join string
+	var where []string
+	if imported {
+		// Sets evaluated once: neither column has an index for a per-row
+		// lookup.
+		where = append(where, `t.session_id IN (SELECT id FROM sessions WHERE COALESCE(source,'')<>'')`,
+			`t.id NOT IN (SELECT turn_id FROM keyframes WHERE turn_id IS NOT NULL)`)
+	}
+	switch {
+	case query != "" && relevance:
+		// Rank each matching turn by its best BM25 score (lower is better)
+		// over prompts and reasoning (turn_fts) and messages
+		// (message_fts). Each index is scored in its own materialized
+		// step, because bm25() needs its full-text table to drive the query.
+		var ctes, scored []string
+		if opt.Scope != "messages" {
+			ctes = append(ctes, `th AS MATERIALIZED (SELECT rowid, bm25(turn_fts) AS score FROM turn_fts WHERE turn_fts MATCH ?)`)
+			scored = append(scored, `SELECT t2.id AS turn_id, th.score FROM th JOIN turns t2 ON t2.rowid=th.rowid`)
+			params = append(params, query)
+		}
+		if opt.Scope != "turns" {
+			ctes = append(ctes, `mh AS MATERIALIZED (SELECT rowid, bm25(message_fts) AS score FROM message_fts WHERE message_fts MATCH ?)`)
+			scored = append(scored, `SELECT m.turn_id AS turn_id, mh.score FROM mh JOIN messages m ON m.rowid=mh.rowid`)
+			params = append(params, query)
+		}
+		with = `WITH ` + strings.Join(ctes, ", ") + `,
+			best AS (SELECT turn_id, MIN(score) AS score FROM (` + strings.Join(scored, " UNION ALL ") + `) GROUP BY turn_id) `
+		join = ` JOIN best b ON b.turn_id=t.id`
+		order = "b.score, " + order
+	case query != "":
+		// Newest first needs no scores: filter, and stop at the limit.
 		turnMatch := `t.rowid IN (SELECT rowid FROM turn_fts WHERE turn_fts MATCH ?)`
 		messageMatch := `t.id IN (SELECT m.turn_id FROM message_fts
 			JOIN messages m ON m.rowid=message_fts.rowid WHERE message_fts MATCH ?)`
 		switch opt.Scope {
 		case "turns":
-			if relevance {
-				statement = `SELECT k.seq,COALESCE(s.agent,''),COALESCE(t.prompt,'')
-					FROM keyframes k JOIN turns t ON t.id=k.turn_id JOIN sessions s ON s.id=t.session_id
-					JOIN turn_fts ON turn_fts.rowid=t.rowid WHERE turn_fts MATCH ?`
-				params = append(params, query)
-			} else {
-				statement += " AND " + turnMatch
-				params = append(params, query)
-			}
+			where = append(where, turnMatch)
+			params = append(params, query)
 		case "messages":
-			if relevance {
-				statement = `SELECT k.seq,COALESCE(s.agent,''),COALESCE(t.prompt,'')
-					FROM keyframes k JOIN turns t ON t.id=k.turn_id JOIN sessions s ON s.id=t.session_id
-					JOIN messages m ON m.turn_id=t.id JOIN message_fts ON message_fts.rowid=m.rowid
-					WHERE message_fts MATCH ?`
-				params = append(params, query)
-			} else {
-				statement += " AND " + messageMatch
-				params = append(params, query)
-			}
+			where = append(where, messageMatch)
+			params = append(params, query)
 		default:
-			statement += " AND (" + turnMatch + " OR " + messageMatch + ")"
+			where = append(where, "("+turnMatch+" OR "+messageMatch+")")
 			params = append(params, query, query)
 		}
 	}
 	if opt.EditedPath != "" {
-		statement += ` AND EXISTS (SELECT 1 FROM ops o WHERE o.turn_id=t.id AND o.path GLOB ?)`
+		where = append(where, `EXISTS (SELECT 1 FROM ops o WHERE o.turn_id=t.id AND o.path GLOB ?)`)
 		params = append(params, opt.EditedPath)
 	}
-	if opt.Before > 0 {
-		statement += " AND k.seq<?"
+	if opt.Before > 0 && !imported {
+		where = append(where, "k.seq<?")
 		params = append(params, opt.Before)
 	}
-	if relevance && query != "" && opt.Scope == "turns" {
-		statement += " ORDER BY bm25(turn_fts) LIMIT ?"
-	} else if relevance && query != "" && opt.Scope == "messages" {
-		statement += " GROUP BY k.seq ORDER BY MIN(bm25(message_fts)) LIMIT ?"
-	} else {
-		statement += " ORDER BY k.seq DESC LIMIT ?"
+	statement := with + columns + join + " WHERE 1=1"
+	for _, w := range where {
+		statement += " AND " + w
 	}
+	statement += " ORDER BY " + order + " LIMIT ?"
 	params = append(params, opt.Limit)
-	if opt.PromptLimit > 0 {
-		statement = strings.ReplaceAll(statement, "COALESCE(t.prompt,'')", fmt.Sprintf("substr(COALESCE(t.prompt,''),1,%d)", opt.PromptLimit))
-	}
 	rows, err := db.Query(statement, params...)
 	if err != nil {
 		return nil, fmt.Errorf("searching history: %w", err)
@@ -109,32 +179,53 @@ func Search(db *sql.DB, opt Options) ([]Hit, error) {
 	hits := make([]Hit, 0)
 	for rows.Next() {
 		var h Hit
-		if err := rows.Scan(&h.Step, &h.Agent, &h.Prompt); err != nil {
+		var head string
+		if err := rows.Scan(&h.Step, &h.Agent, &h.Prompt, &head, &h.at, &h.score, &h.Session, &h.Source, &h.turnID); err != nil {
 			return nil, fmt.Errorf("reading search result: %w", err)
 		}
+		// The intent comes from the prompt's start, not from a prompt cut
+		// by PromptLimit.
+		h.Intent = textutil.Intent(head)
 		hits = append(hits, h)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("reading search results: %w", err)
 	}
-	if opt.Query != "" && !opt.OmitSnippets {
-		term := strings.Fields(opt.Query)[0]
-		for i := range hits {
-			text := hits[i].Prompt
-			rows2, err := db.Query(`SELECT COALESCE(t.reasoning,'') FROM turns t JOIN keyframes k ON k.turn_id=t.id WHERE k.seq=?`, hits[i].Step)
-			if err == nil {
-				for rows2.Next() {
-					var r string
-					if err := rows2.Scan(&r); err == nil {
-						text += " " + r
-					}
-				}
-				rows2.Close()
+	return hits, nil
+}
+
+// hasImports reports whether any session was imported from another
+// agent's chat history.
+func hasImports(db *sql.DB) bool {
+	var one int
+	return db.QueryRow(`SELECT 1 FROM sessions WHERE COALESCE(source,'')<>'' LIMIT 1`).Scan(&one) == nil
+}
+
+// merge interleaves recorded and imported hits, each list keeping its own
+// order: by score with relevance, otherwise newest first (a recorded turn's
+// keyframe time against an imported turn's start time).
+func merge(recorded, imported []Hit, relevance bool, limit int) []Hit {
+	out := make([]Hit, 0, min(limit, len(recorded)+len(imported)))
+	i, j := 0, 0
+	for len(out) < limit && (i < len(recorded) || j < len(imported)) {
+		takeRecorded := j >= len(imported)
+		if i < len(recorded) && j < len(imported) {
+			r, m := recorded[i], imported[j]
+			if relevance && r.score != m.score {
+				takeRecorded = r.score < m.score
+			} else {
+				takeRecorded = r.at >= m.at
 			}
-			hits[i].Snippet = makeSnippet(text, term)
+		}
+		if takeRecorded {
+			out = append(out, recorded[i])
+			i++
+		} else {
+			out = append(out, imported[j])
+			j++
 		}
 	}
-	return hits, nil
+	return out
 }
 
 func terms(query string, fuzzy bool) (string, error) {
@@ -145,11 +236,12 @@ func terms(query string, fuzzy bool) (string, error) {
 			if strings.IndexFunc(value, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }) < 0 {
 				continue
 			}
-			term := strings.ReplaceAll(value, `"`, `""`)
+			term := `"` + strings.ReplaceAll(value, `"`, `""`) + `"`
 			if fuzzy {
+				// A prefix query: FTS5's * goes after the closing quote.
 				term += "*"
 			}
-			alternatives = append(alternatives, `"`+term+`"`)
+			alternatives = append(alternatives, term)
 		}
 		if len(alternatives) == 0 {
 			return "", fmt.Errorf("search term %q has no letters or digits", word)

@@ -80,7 +80,10 @@ stays behind the existing explicit `trace-brain semantic` command.
 - `status`: `ok`, `unavailable` or `error` (with `reason`); one failed source
   never fails the whole command unless every requested source failed.
 - Results keep per-source `kind` and native IDs so `trace show <id>` or
-  `trace-graph neighbors <id>` can drill in.
+  `trace-graph neighbors <id>` can drill in. A history result is a `turn`
+  (its step as `id`) or, for a turn imported from another agent's chat
+  history, an `imported_turn` with its session ID as `id`, opened with
+  `trace messages --session <id>`; it has no step.
 - Field names are append-only; `schema` is bumped on breaking changes.
 
 ## Ranking and fusion
@@ -163,3 +166,14 @@ Implementation notes:
   single-source and multi-source results.
 - Existing `trace search` flags and the `search_history` MCP tool keep working
   unchanged.
+
+## Evaluating search
+
+`scripts/search_eval.py --repo PATH --queries FILE` scores a labeled query set
+against a repository's recorded history: each line of `FILE` is
+`{"query": "...", "expect": "text of the intended prompt"}` (or
+`"expect_step": N`). It runs every query with `--rank recency` and
+`relevance`, each with and without `--fuzzy`, and prints recall@5 and MRR, so
+the default ranking is chosen from data. `make search-eval` runs it on a small
+history recorded through the real hooks, which checks the harness, not search
+quality.

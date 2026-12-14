@@ -60,6 +60,11 @@ else
   echo "daemon RSS check unavailable on this host" >&2
 fi
 
+# A session start with the session brief on, at its largest, stays inside the
+# same hook budget: the hook only reads .trace/brief.md.
+./bin/trace --repo "$perf_repo" config set session-brief on >/dev/null
+python3 -c 'import sys; open(sys.argv[1], "w").write(("brief line of recorded history " * 3 + "\n") * 66)' "$perf_repo/.trace/brief.md"
+
 python3 - "$perf_repo" <<'PY'
 import os
 import json
@@ -100,6 +105,10 @@ cases = [
     ("gemini global end", "gemini-global", "AfterAgent",
      {"cwd": root, "session_id": "perf-global", "hook_event_name": "AfterAgent",
       "prompt_response": "done"}, '{}'),
+    ("claude session start with the brief", "claude-code", "SessionStart",
+     {"cwd": root, "session_id": "perf-brief", "hook_event_name": "SessionStart", "source": "startup"},
+     json.dumps({"hookSpecificOutput": {"additionalContext": open(os.path.join(root, ".trace", "brief.md")).read(),
+                                        "hookEventName": "SessionStart"}}, separators=(",", ":"))),
 ]
 for label, agent, hook_event, body, expected in cases:
     samples = []

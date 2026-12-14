@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -260,7 +261,7 @@ func TestInstallHookKeepsPostRewriteInput(t *testing.T) {
 		needs      string
 	}{
 		{"shell hook", "#!/bin/sh\nprintf '%s\\n' \"$1\" > \"$MARKER\"\ncat >> \"$MARKER\"\n", ""},
-		{"other interpreter", "#!/usr/bin/env python3\nimport os, sys\nopen(os.environ['MARKER'], 'w').write(sys.argv[1] + '\\n' + sys.stdin.read())\n", "python3"},
+		{"other interpreter", "#!/usr/bin/env python3\nimport os, sys\nopen(os.environ['MARKER'], 'w', newline='').write(sys.argv[1] + '\\n' + sys.stdin.read())\n", "python3"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.needs != "" {
@@ -319,7 +320,8 @@ func TestInstallHookCreatesBothHooks(t *testing.T) {
 			t.Fatal(err)
 		}
 		info, err := os.Stat(p)
-		if err != nil || info.Mode().Perm()&0100 == 0 {
+		// Git for Windows runs hooks without an executable bit.
+		if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm()&0100 == 0) {
 			t.Fatalf("%s hook missing or not executable: %v", name, err)
 		}
 	}

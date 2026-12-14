@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/UseTrace-SI/trace-cli/internal/fakebin"
 )
 
 func TestSDKWrapper(t *testing.T) {
@@ -23,11 +25,9 @@ func TestSDKWrapper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fake := filepath.Join(root, "fake-trace")
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\nprintf '%s ' \"$5\" >> \"$TRACE_TEST_EVENTS\"\ncat >> \"$TRACE_TEST_EVENTS\"\nprintf '\\n' >> \"$TRACE_TEST_EVENTS\"\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	encoded, _ := json.Marshal(fake)
+	// The bridge runs TRACE --repo ROOT hook codebuff KIND.
+	events := filepath.Join(root, "events")
+	encoded, _ := json.Marshal(fakebin.Path(t))
 	lines := strings.Split(string(original), "\n")
 	for i, line := range lines {
 		if strings.HasPrefix(line, "const TRACE = ") {
@@ -54,7 +54,7 @@ if (lines.length !== 4 || !lines[0].startsWith('turn_start ') || !lines[1].start
 if (lines.some(line => line.includes('second'))) throw new Error('concurrent run captured');
 `
 	cmd := exec.Command(node, "--input-type=module", "-e", script, p)
-	cmd.Env = append(os.Environ(), "TRACE_TEST_EVENTS="+filepath.Join(root, "events"))
+	cmd.Env = append(append(os.Environ(), "TRACE_TEST_EVENTS="+events), fakebin.Env(events, 5)...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("SDK wrapper: %v: %s", err, out)
 	}
@@ -81,4 +81,10 @@ func TestPreservesModifiedBridge(t *testing.T) {
 	if err := Uninstall(root); err == nil {
 		t.Fatal("removed modified bridge")
 	}
+}
+
+// TestMain lets the test binary stand in for trace in plugin tests.
+func TestMain(m *testing.M) {
+	fakebin.Main()
+	os.Exit(m.Run())
 }

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 )
@@ -21,11 +22,22 @@ const MaxChatResponseBytes = 1 << 20
 // OpenAI-compatible API), a URL already ending in `/chat/completions` is
 // kept, and any other path gets `/chat/completions` appended. Userinfo,
 // query strings and fragments are rejected: the endpoint is explicit.
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	addr, err := netip.ParseAddr(host)
+	return err == nil && addr.IsLoopback()
+}
+
 func ChatEndpoint(base string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(base))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil ||
 		u.RawQuery != "" || u.Fragment != "" {
 		return "", fmt.Errorf("invalid OpenAI-compatible base URL: use an http(s) URL without userinfo, query or fragment")
+	}
+	if u.Scheme == "http" && !isLoopbackHost(u.Hostname()) {
+		return "", fmt.Errorf("invalid OpenAI-compatible base URL: non-loopback endpoints must use https://")
 	}
 	path := strings.TrimRight(u.Path, "/")
 	switch {
@@ -39,16 +51,18 @@ func ChatEndpoint(base string) (string, error) {
 	return u.String(), nil
 }
 
+var sharedDefaultClient = &http.Client{
+	Transport: &http.Transport{Proxy: nil},
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
+}
+
 // DefaultClient is a direct HTTP client: it ignores proxy environment
 // variables and never follows a redirect, so a request goes only to the
 // endpoint Trace was given.
 func DefaultClient() *http.Client {
-	return &http.Client{
-		Transport: &http.Transport{Proxy: nil},
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
+	return sharedDefaultClient
 }
 
 // OpenAI talks to one OpenAI-compatible chat-completions endpoint.

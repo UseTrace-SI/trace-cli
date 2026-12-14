@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/UseTrace-SI/trace-cli/internal/event"
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
 func TestInstallAndParse(t *testing.T) {
@@ -43,7 +44,7 @@ func TestGlobalUpgradeAndProjectOverlap(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Older Trace installs included SessionEnd; accept them for upgrade.
-	legacy := append(top["hooks"].([]any), map[string]any{"name": marker + " SessionEnd", "trigger": "SessionEnd", "action": map[string]any{"type": "command", "command": "/old/trace hook kiro SessionEnd"}})
+	legacy := append(top["hooks"].([]any), map[string]any{"name": marker + " SessionEnd", "trigger": "SessionEnd", "action": map[string]any{"type": "command", "command": testpath.ShellAbs("/old/trace") + " hook kiro SessionEnd"}})
 	top["hooks"] = legacy
 	legacyBytes, err := json.Marshal(top)
 	if err != nil {
@@ -81,13 +82,13 @@ func TestNativeToolEvents(t *testing.T) {
 		kind event.Kind
 		path string
 	}{
-		{"write", `{"session_id":"s","cwd":"/repo/sub","tool_name":"fs_write","tool_input":{"path":"main.go"}}`, event.ToolEdit, "/repo/sub/main.go"},
-		{"read", `{"session_id":"s","tool_name":"fs_read","tool_input":{"file_path":"/repo/a.go"}}`, event.FileRead, "/repo/a.go"},
+		{"write", `{"session_id":"s","cwd":` + testpath.JSON("/repo/sub") + `,"tool_name":"fs_write","tool_input":{"path":"main.go"}}`, event.ToolEdit, testpath.Abs("/repo/sub/main.go")},
+		{"read", `{"session_id":"s","tool_name":"fs_read","tool_input":{"file_path":` + testpath.JSON("/repo/a.go") + `}}`, event.FileRead, testpath.Abs("/repo/a.go")},
 		{"shell", `{"session_id":"s","tool_name":"execute_bash","tool_input":{"command":"secret"}}`, event.ToolEdit, ""},
 		{"legacy shell", `{"session_id":"s","tool_name":"execute_cmd","tool_input":{}}`, event.ToolEdit, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := Parse("PostToolUse", []byte(tc.body), "/repo", "")
+			got, err := Parse("PostToolUse", []byte(tc.body), testpath.Abs("/repo"), "")
 			if err != nil || len(got) != 1 || got[0].Kind != tc.kind || got[0].Agent != "kiro" {
 				t.Fatalf("events: %+v, %v", got, err)
 			}

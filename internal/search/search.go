@@ -48,6 +48,8 @@ type Result struct {
 	Agent   string   `json:"agent,omitempty"`
 	Repo    string   `json:"repo,omitempty"`
 	Snippet string   `json:"snippet,omitempty"`
+	// Intent is a turn's one-line summary (textutil.Intent).
+	Intent string `json:"intent,omitempty"`
 }
 
 // Source is one source's status and results. Results is always an array,
@@ -156,10 +158,18 @@ func ParseSources(spec string) ([]string, error) {
 	return names, nil
 }
 
-// FromHistory converts in-process history hits to unified results.
+// FromHistory converts in-process history hits to unified results: a
+// recorded turn is kind "turn" with its step as ID; an imported turn is kind
+// "imported_turn" with its session ID as ID.
 func FromHistory(hits []historysearch.Hit) []Result {
 	results := make([]Result, 0, len(hits))
 	for _, hit := range hits {
+		if hit.Step == 0 && hit.Session != "" {
+			// An imported turn has no step; its session opens it.
+			results = append(results, Result{Kind: "imported_turn", ID: hit.Session, Text: hit.Prompt,
+				Agent: hit.Agent, Repo: hit.Repo, Snippet: hit.Snippet, Intent: hit.Intent})
+			continue
+		}
 		results = append(results, Result{
 			Kind:    "turn",
 			ID:      strconv.FormatInt(hit.Step, 10),
@@ -168,6 +178,7 @@ func FromHistory(hits []historysearch.Hit) []Result {
 			Agent:   hit.Agent,
 			Repo:    hit.Repo,
 			Snippet: hit.Snippet,
+			Intent:  hit.Intent,
 		})
 	}
 	return results
@@ -192,6 +203,9 @@ func CompactLine(source string, result Result) string {
 		kind = source
 	}
 	text := strings.Join(strings.Fields(result.Text), " ")
+	if result.Intent != "" {
+		text = result.Intent
+	}
 	text = textutil.Truncate(text, CompactTextLimit)
 	return fmt.Sprintf("%s  %s  %s  %s", source, location, kind, text)
 }

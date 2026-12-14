@@ -5,7 +5,39 @@ import (
 
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
 	"github.com/UseTrace-SI/trace-cli/internal/interop"
+	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 )
+
+// Notes selects imported Git notes and records that may explain lines
+// Trace has no record of. Trace notes are consulted first, then git-ai
+// notes, then Agent Trace records.
+type Notes uint8
+
+const (
+	// TraceNotes are Trace's own notes (refs/notes/trace).
+	TraceNotes Notes = 1 << iota
+	// GitAINotes are git-ai authorship notes (refs/notes/ai).
+	GitAINotes
+	// AgentTraceRecords are Agent Trace records another tool wrote, read
+	// by `trace import --from agent-trace`.
+	AgentTraceRecords
+	// Imported is every source `--with-imported` adds.
+	Imported = GitAINotes | AgentTraceRecords
+)
+
+func (n Notes) sources() []string {
+	var out []string
+	if n&TraceNotes != 0 {
+		out = append(out, interop.SourceTraceNotes)
+	}
+	if n&GitAINotes != 0 {
+		out = append(out, interop.SourceGitAI)
+	}
+	if n&AgentTraceRecords != 0 {
+		out = append(out, interop.SourceAgentTrace)
+	}
+	return out
+}
 
 // ImportedOrigin is evidence from a local Git note at the given location.
 // It carries no Trace turn, checkpoint or confidence rating.
@@ -18,6 +50,28 @@ type ImportedOrigin struct {
 	Tool        string `json:"tool,omitempty"`
 	Model       string `json:"model,omitempty"`
 	Session     string `json:"session"`
+	// Signature is a Trace note's signature status: valid (a trusted key
+	// signed it), unknown-key or unsigned. Signer is the signing key's ID.
+	Signature string `json:"signature,omitempty"`
+	Signer    string `json:"signer,omitempty"`
+	// CarriedFrom is the pull request commit a carried note took this line
+	// from. A carried line is inferred: it was matched by content after a
+	// squash or rebase merge, not recorded at this commit.
+	CarriedFrom string `json:"carried_from,omitempty"`
+	// Intent is the turn's one-line intent, when the note carries it.
+	Intent string `json:"intent,omitempty"`
+}
+
+// Intent is the one-line intent of the turn behind o: from its recorded
+// prompt, or else from the Trace note the line was attributed by.
+func (o Origin) Intent() string {
+	if o.Prompt != "" {
+		return textutil.Intent(o.Prompt)
+	}
+	if o.Imported != nil {
+		return o.Imported.Intent
+	}
+	return ""
 }
 
 func canUseImported(v verdict) bool {
@@ -25,19 +79,38 @@ func canUseImported(v verdict) bool {
 }
 
 func importedOrigin(h *interop.Hint, line int) *ImportedOrigin {
-	return &ImportedOrigin{Source: interop.SourceGitAI, Commit: h.Commit, Path: h.Path, Line: line,
-		Contributor: h.Contributor, Tool: h.Tool, Model: h.Model, Session: h.Session}
+	return &ImportedOrigin{Source: h.Source, Commit: h.Commit, Path: h.Path, Line: line,
+		Contributor: h.Contributor, Tool: h.Tool, Model: h.Model, Session: h.Session, Signature: h.Signature, Signer: h.Signer, CarriedFrom: h.CarriedFrom, Intent: h.Intent}
 }
 
 func (r *resolver) importedAt(file commitFile, lines []int) ([]interop.LineHint, error) {
 	if !r.pathAllowed(file.path) {
 		return nil, nil
 	}
-	matches, err := interop.HintsForLines(r.w.db, file.sha, file.path, lines)
-	if err == nil && len(matches) != 0 && !r.committedPathAllowed(file) {
+	// The first source with an owner for a line explains it; a later source
+	// can still mark it as covered by a conflicting note.
+	var matches []interop.LineHint
+	for _, source := range r.notes {
+		found, err := interop.SourceHintsForLines(r.w.db, source, file.sha, file.path, lines)
+		if err != nil {
+			return nil, err
+		}
+		if matches == nil {
+			matches = found
+			continue
+		}
+		for i := range found {
+			if matches[i].Hint == nil && found[i].Hint != nil {
+				matches[i] = found[i]
+			} else if found[i].Covered {
+				matches[i].Covered = true
+			}
+		}
+	}
+	if len(matches) != 0 && !r.committedPathAllowed(file) {
 		return nil, nil
 	}
-	return matches, err
+	return matches, nil
 }
 
 func (r *resolver) importedAtRevision(file commitFile, lines []int, out []verdict) error {

@@ -18,12 +18,13 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/event"
 	"github.com/UseTrace-SI/trace-cli/internal/syncclient"
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 	"github.com/UseTrace-SI/trace-cli/internal/userstate"
 	"github.com/spf13/cobra"
 )
 
 func TestComputerLoginRoutesProjectsAndPreservesProjectPause(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	t.Setenv("TRACE_HOME", "")
 	first, second := competitiveRepo(t), competitiveRepo(t)
 	if output, err := exec.Command("git", "-C", first, "remote", "add", "origin", "https://github.com/owner/first.git").CombinedOutput(); err != nil {
@@ -84,7 +85,7 @@ func TestComputerLoginRoutesProjectsAndPreservesProjectPause(t *testing.T) {
 }
 
 func TestEnableAllIntegrationsAndDisableKeepLogin(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	t.Setenv("TRACE_HOME", "")
 	for _, name := range []string{"CODEX_HOME", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME", "GEMINI_CLI_HOME", "HERMES_HOME", "OPENCLAUDE_CONFIG_DIR", "OH_PERSISTENCE_DIR", "COPILOT_HOME", "CLINE_DIR", "PI_PROFILE", "PI_CONFIG_DIR", "PI_CODING_AGENT_DIR", "OPENCODE_CONFIG_DIR", "KIMI_CODE_HOME"} {
 		t.Setenv(name, "")
@@ -120,7 +121,7 @@ func TestEnableAllIntegrationsAndDisableKeepLogin(t *testing.T) {
 }
 
 func TestDisableCancelsAutomaticUpload(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	t.Setenv("TRACE_HOME", "")
 	root := competitiveRepo(t)
 	e, err := engine.Open(root)
@@ -161,7 +162,7 @@ func TestDisableCancelsAutomaticUpload(t *testing.T) {
 }
 
 func TestPerAgentPauseAndGlobalResumeSelection(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	t.Setenv("TRACE_HOME", "")
 	t.Setenv("CODEX_HOME", "")
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
@@ -227,7 +228,7 @@ func TestPerAgentPauseAndGlobalResumeSelection(t *testing.T) {
 }
 
 func TestInstalledAgentDiscoveryAndMachineReadableControls(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	t.Setenv("TRACE_HOME", "")
 	t.Setenv("CODEX_HOME", "")
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
@@ -281,7 +282,7 @@ func TestInstalledAgentDiscoveryAndMachineReadableControls(t *testing.T) {
 }
 
 func TestLoginStatusNeedsNoProjectOrBrowser(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	t.Setenv("TRACE_HOME", "")
 	root := ""
 	jsonOutput := true

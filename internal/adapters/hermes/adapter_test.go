@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/UseTrace-SI/trace-cli/internal/event"
+	"github.com/UseTrace-SI/trace-cli/internal/fakebin"
 )
 
 func TestSetupPreservesPlugin(t *testing.T) {
@@ -80,10 +81,8 @@ func TestObserverDispatchesInOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	plugin := filepath.Join(dir, "plugins", "trace-observer", "__init__.py")
-	fake := filepath.Join(dir, "fake-trace")
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\nprintf '%s ' \"$3\" >> \"$TRACE_TEST_EVENTS\"\ncat >> \"$TRACE_TEST_EVENTS\"\nprintf '\\n' >> \"$TRACE_TEST_EVENTS\"\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	// The observer runs _TRACE hook hermes NAME.
+	fake := fakebin.Path(t)
 	output := filepath.Join(dir, "events")
 	program := `import importlib.util, os, sys
 spec = importlib.util.spec_from_file_location("observer", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
@@ -100,7 +99,7 @@ ctx.hooks["on_session_finalize"](session_id="one")
 m._events.join()
 `
 	cmd := exec.Command(python, "-c", program, plugin, fake)
-	cmd.Env = append(os.Environ(), "TRACE_HERMES_REPO="+dir, "TRACE_TEST_EVENTS="+output, "PYTHONDONTWRITEBYTECODE=1")
+	cmd.Env = append(append(os.Environ(), "TRACE_HERMES_REPO="+dir, "PYTHONDONTWRITEBYTECODE=1"), fakebin.Env(output, 3)...)
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("observer: %v: %s", err, b)
 	}
@@ -175,4 +174,10 @@ func TestPreviousObserverUpgrade(t *testing.T) {
 	if err != nil || string(got) != string(current) {
 		t.Fatalf("observer not upgraded: %v", err)
 	}
+}
+
+// TestMain lets the test binary stand in for trace in plugin tests.
+func TestMain(m *testing.M) {
+	fakebin.Main()
+	os.Exit(m.Run())
 }

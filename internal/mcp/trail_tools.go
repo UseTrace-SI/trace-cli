@@ -69,7 +69,7 @@ type TrailFindingsOutput struct {
 
 // trailFindings lists a trail's findings in severity order. An empty status
 // lists every status; the boolean reports that the limit cut the result.
-func trailFindings(db *sql.DB, trailID, status string, limit int) ([]TrailFinding, bool, error) {
+func trailFindings(e *engine.Engine, trailID, status string, limit int) ([]TrailFinding, bool, error) {
 	query := `SELECT finding_id,severity,summary,COALESCE(file,''),COALESCE(line,0),status
 FROM trail_findings WHERE trail_id=?`
 	args := []any{trailID}
@@ -80,7 +80,7 @@ FROM trail_findings WHERE trail_id=?`
 	query += ` ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END,
 COALESCE(file,''),COALESCE(line,0),finding_id LIMIT ?`
 	args = append(args, limit+1)
-	rows, err := db.Query(query, args...)
+	rows, err := e.DB.DB.Query(query, args...)
 	if err != nil {
 		return nil, false, err
 	}
@@ -91,6 +91,7 @@ COALESCE(file,''),COALESCE(line,0),finding_id LIMIT ?`
 		if err := rows.Scan(&f.FindingID, &f.Severity, &f.Summary, &f.File, &f.Line, &f.Status); err != nil {
 			return nil, false, err
 		}
+		f.Summary = e.Redactor.Text(f.Summary)
 		findings = append(findings, f)
 	}
 	if err := rows.Err(); err != nil {
@@ -125,6 +126,8 @@ func registerTrailTools(s *mcp.Server, e *engine.Engine) {
 			if err := rows.Scan(&t.ID, &t.Title, &t.Kind, &t.Goal, &t.Status, &t.BaseStep, &t.HeadStep, &t.CreatedAt, &t.UpdatedAt); err != nil {
 				return nil, out, err
 			}
+			t.Title = e.Redactor.Text(t.Title)
+			t.Goal = e.Redactor.Text(t.Goal)
 			out.Trails = append(out.Trails, t)
 		}
 		return nil, out, rows.Err()
@@ -140,6 +143,8 @@ func registerTrailTools(s *mcp.Server, e *engine.Engine) {
 		if err != nil {
 			return nil, out, err
 		}
+		t.Title = e.Redactor.Text(t.Title)
+		t.Goal = e.Redactor.Text(t.Goal)
 		rows, err := e.DB.Query(`SELECT k.seq,COALESCE(s.agent,''),COALESCE(t.prompt,'')
 FROM keyframes k LEFT JOIN turns t ON t.id=k.turn_id LEFT JOIN sessions s ON s.id=t.session_id
 WHERE k.seq BETWEEN ? AND ? ORDER BY k.seq LIMIT 101`, t.BaseStep, t.HeadStep)
@@ -152,6 +157,8 @@ WHERE k.seq BETWEEN ? AND ? ORDER BY k.seq LIMIT 101`, t.BaseStep, t.HeadStep)
 			if err := rows.Scan(&step.Step, &step.Agent, &step.Prompt); err != nil {
 				return nil, out, err
 			}
+			step.Prompt = e.Redactor.Text(step.Prompt)
+			step.Intent = textutil.Intent(step.Prompt)
 			if len(step.Prompt) > 120 {
 				step.Prompt = textutil.Truncate(step.Prompt, 120)
 			}
@@ -163,7 +170,7 @@ WHERE k.seq BETWEEN ? AND ? ORDER BY k.seq LIMIT 101`, t.BaseStep, t.HeadStep)
 		if len(out.Steps) > 100 {
 			out.Steps, out.StepsTruncated = out.Steps[:100], true
 		}
-		out.Findings, out.Truncated, err = trailFindings(e.DB.DB, t.ID, "open", maxTrailToolFindings)
+		out.Findings, out.Truncated, err = trailFindings(e, t.ID, "open", maxTrailToolFindings)
 		return nil, out, err
 	})
 	mcp.AddTool(s, &mcp.Tool{Name: "trail_findings", Description: "List a trail's review findings, optionally filtered by status." + untrustedNotice}, func(_ context.Context, _ *mcp.CallToolRequest, in TrailFindingsInput) (*mcp.CallToolResult, TrailFindingsOutput, error) {
@@ -177,7 +184,7 @@ WHERE k.seq BETWEEN ? AND ? ORDER BY k.seq LIMIT 101`, t.BaseStep, t.HeadStep)
 		if exists == 0 {
 			return nil, TrailFindingsOutput{}, fmt.Errorf("trail not found: %s", in.ID)
 		}
-		findings, truncated, err := trailFindings(e.DB.DB, in.ID, in.Status, maxTrailToolFindings)
+		findings, truncated, err := trailFindings(e, in.ID, in.Status, maxTrailToolFindings)
 		return nil, TrailFindingsOutput{Findings: findings, Truncated: truncated, ContentTrust: ContentTrust}, err
 	})
 }

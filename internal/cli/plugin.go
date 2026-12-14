@@ -3,11 +3,14 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 
+	"github.com/UseTrace-SI/trace-cli/internal/companions"
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/spf13/cobra"
 )
 
@@ -78,16 +81,39 @@ func pathPluginCandidate(root *cobra.Command, args []string) (string, bool) {
 	return name, true
 }
 
-// resolvePathPlugin finds trace-NAME on PATH. A match from "." or another
-// relative PATH entry is refused with unsafePluginError, because it depends on
-// the current directory, which may be an untrusted checkout.
+// resolvePathPlugin finds trace-NAME on PATH (and honors TRACE_BRAIN_BIN /
+// TRACE_GRAPH_BIN or sibling binaries for official companions). A match from
+// "." or another relative PATH entry is refused with unsafePluginError,
+// because it depends on the current directory, which may be an untrusted
+// checkout.
 func resolvePathPlugin(name string) (string, error) {
 	program := "trace-" + name
+	if override := companions.Override(program); override != "" {
+		bin, err := exec.LookPath(override)
+		if errors.Is(err, exec.ErrDot) {
+			return "", unsafePluginError{program, bin}
+		}
+		if err != nil {
+			return "", err
+		}
+		if !filepath.IsAbs(bin) {
+			return "", unsafePluginError{program, bin}
+		}
+		return bin, nil
+	}
 	bin, err := exec.LookPath(program)
 	if errors.Is(err, exec.ErrDot) {
 		return "", unsafePluginError{program, bin}
 	}
 	if err != nil {
+		if (name == "brain" || name == "graph") && errors.Is(err, exec.ErrNotFound) {
+			if self, selfErr := os.Executable(); selfErr == nil {
+				candidate := filepath.Join(filepath.Dir(self), platform.ProgramFile(program))
+				if info, stErr := os.Stat(candidate); stErr == nil && !info.IsDir() && platform.IsProgram(info) {
+					return candidate, nil
+				}
+			}
+		}
 		return "", err
 	}
 	if !filepath.IsAbs(bin) {
@@ -113,15 +139,33 @@ func pathPluginCommand(root *cobra.Command, name, bin string, refused error) *co
 			if err != nil {
 				return err
 			}
+			var dir string
+			if name == "graph" && target != "" {
+				absTarget, absErr := filepath.Abs(target)
+				if absErr != nil {
+					return absErr
+				}
+				info, stErr := os.Stat(absTarget)
+				if stErr != nil {
+					return stErr
+				}
+				if !info.IsDir() {
+					return fmt.Errorf("--repo must be a directory: %s", target)
+				}
+				dir = absTarget
+				args = append([]string{"--repo", absTarget}, args...)
+			} else if target != "" || name == "brain" || name == "graph" {
+				d, rootErr := rootFromFlag(target)
+				if rootErr != nil && target != "" {
+					return rootErr
+				}
+				if rootErr == nil {
+					dir = d
+				}
+			}
 			cmd := exec.Command(bin, args...)
-			if target != "" || name == "brain" || name == "graph" {
-				dir, err := rootFromFlag(target)
-				if err != nil && target != "" {
-					return err
-				}
-				if err == nil {
-					cmd.Dir = dir
-				}
+			if dir != "" {
+				cmd.Dir = dir
 			}
 			cmd.Stdin = c.InOrStdin()
 			cmd.Stdout = c.OutOrStdout()

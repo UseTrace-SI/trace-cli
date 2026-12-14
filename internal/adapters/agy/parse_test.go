@@ -2,6 +2,7 @@ package agy
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/UseTrace-SI/trace-cli/internal/event"
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
 func TestHookFixtureReplay(t *testing.T) {
@@ -28,12 +30,12 @@ func TestHookFixtureReplay(t *testing.T) {
 		if err := json.Unmarshal(scanner.Bytes(), &row); err != nil {
 			t.Fatal(err)
 		}
-		events, err := Parse(row.Event, row.Payload, "/repo")
+		events, err := Parse(row.Event, row.Payload, testpath.Abs("/repo"))
 		if err != nil || len(events) != 1 {
 			t.Fatalf("event=%s events=%+v err=%v", row.Event, events, err)
 		}
 		got = append(got, events[0].Kind)
-		if row.Event == "PostToolUse" && (events[0].ToolName != "replace_file_content" || len(events[0].Paths) != 1 || events[0].Paths[0] != "/repo/main.go") {
+		if row.Event == "PostToolUse" && (events[0].ToolName != "replace_file_content" || len(events[0].Paths) != 1 || events[0].Paths[0] != testpath.Abs("/repo/main.go")) {
 			t.Fatalf("tool event=%+v", events[0])
 		}
 	}
@@ -62,6 +64,8 @@ func TestTranscriptContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The fixture names /repo/main.go; on Windows the same file under C:\repo.
+	source = bytes.ReplaceAll(source, []byte(`"/repo/`), []byte(strings.TrimSuffix(testpath.JSON("/repo/"), `"`)))
 	path := filepath.Join(t.TempDir(), "transcript.jsonl")
 	if err := os.WriteFile(path, source, 0600); err != nil {
 		t.Fatal(err)
@@ -70,7 +74,7 @@ func TestTranscriptContext(t *testing.T) {
 	if err != nil || prompt != "Update main.go" || offset != 0 {
 		t.Fatalf("prompt=%q offset=%d err=%v", prompt, offset, err)
 	}
-	ctx, next, err := ReadTranscript(path, offset, "/repo")
+	ctx, next, err := ReadTranscript(path, offset, testpath.Abs("/repo"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,16 +90,16 @@ func TestTranscriptContext(t *testing.T) {
 // the target as Path (relative or absolute).
 func TestCurrentFileToolNames(t *testing.T) {
 	for _, tc := range []struct{ tool, path, want string }{
-		{"write_file", "acceptance.txt", "/repo/acceptance.txt"},
-		{"edit_file", "/repo/main.go", "/repo/main.go"},
+		{"write_file", "acceptance.txt", testpath.Abs("/repo/acceptance.txt")},
+		{"edit_file", testpath.Abs("/repo/main.go"), testpath.Abs("/repo/main.go")},
 	} {
-		body := `{"conversationId":"c","toolCall":{"name":"` + tc.tool + `","args":{"Path":"` + tc.path + `"}}}`
-		evs, err := Parse("PostToolUse", []byte(body), "/repo")
+		body := `{"conversationId":"c","toolCall":{"name":"` + tc.tool + `","args":{"Path":` + testpath.Quote(tc.path) + `}}}`
+		evs, err := Parse("PostToolUse", []byte(body), testpath.Abs("/repo"))
 		if err != nil || len(evs) != 1 || evs[0].ToolName != tc.tool || len(evs[0].Paths) != 1 || evs[0].Paths[0] != tc.want {
 			t.Fatalf("%s: %+v, %v", tc.tool, evs, err)
 		}
 	}
-	if evs, err := Parse("PostToolUse", []byte(`{"conversationId":"c","toolCall":{"name":"read_file","args":{"Path":"a"}}}`), "/repo"); err != nil || evs != nil {
+	if evs, err := Parse("PostToolUse", []byte(`{"conversationId":"c","toolCall":{"name":"read_file","args":{"Path":"a"}}}`), testpath.Abs("/repo")); err != nil || evs != nil {
 		t.Fatalf("read_file: %+v, %v", evs, err)
 	}
 }

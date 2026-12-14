@@ -181,6 +181,10 @@ func References(content []byte) []string {
 	var out []string
 	seen := map[string]bool{}
 	add := func(path string) {
+		// A JSON config escapes a Windows path's backslashes, so the raw
+		// text holds C:\\dir\\trace.exe; Clean collapses the doubled
+		// separators. A Unix reference is already clean.
+		path = filepath.Clean(path)
 		base := filepath.Base(path)
 		if !filepath.IsAbs(path) || (base != "trace" && base != "trace.exe") || seen[path] {
 			return

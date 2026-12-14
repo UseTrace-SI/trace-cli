@@ -140,6 +140,9 @@ func TestRestoreInsertedRow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// An open transaction keeps its connection, and so the database file,
+	// open past db.Close; Windows cannot then remove the temporary directory.
+	defer tx.Rollback()
 	before, err := SnapshotRow(ctx, tx, "trails", map[string]any{"id": "trail-2"})
 	if err != nil {
 		t.Fatal(err)

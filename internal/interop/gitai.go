@@ -30,10 +30,21 @@ const (
 
 // Hint is one imported attributed range of a file as committed in Commit.
 type Hint struct {
+	// Source is the hint's origin, SourceGitAI or SourceTraceNotes.
+	Source               string
 	Commit, Path         string
 	StartLine, EndLine   int
 	Contributor          string // "ai" or "human"
 	Tool, Model, Session string
+	// Signature is the Trace note's signature status (valid, unknown-key or
+	// unsigned) and Signer the key ID that signed it; both are empty for
+	// git-ai notes.
+	Signature, Signer string
+	// CarriedFrom is the pull request commit a carried Trace note took this
+	// range from; empty for a note written where the line was recorded.
+	CarriedFrom string
+	// Intent is the turn's one-line intent, when the Trace note carries it.
+	Intent string
 }
 
 // Report summarizes an import.
@@ -124,7 +135,7 @@ func ParseGitAINote(commit string, note []byte) ([]Hint, error) {
 		if !found {
 			continue
 		}
-		h := Hint{Commit: commit, Path: path}
+		h := Hint{Source: SourceGitAI, Commit: commit, Path: path}
 		switch {
 		case sessionKey.MatchString(key):
 			s, ok := md.Sessions[sessionKey.FindStringSubmatch(key)[1]]
@@ -171,26 +182,37 @@ func ParseGitAINote(commit string, note []byte) ([]Hint, error) {
 	return hints, sc.Err()
 }
 
-// HintsFor returns the imported hints for path as committed in commit.
-func HintsFor(db interface {
+// HintsFor returns the imported git-ai hints for path as committed in commit.
+func HintsFor(db querier, commit, path string) ([]Hint, error) {
+	return SourceHintsFor(db, SourceGitAI, commit, path)
+}
+
+type querier interface {
 	Query(string, ...any) (*sql.Rows, error)
-}, commit, path string) ([]Hint, error) {
+}
+
+// SourceHintsFor returns source's imported hints for path as committed in commit.
+func SourceHintsFor(db querier, source, commit, path string) ([]Hint, error) {
 	if !safeNoteText(path) {
 		return nil, nil
 	}
-	rows, err := db.Query(`SELECT start_line,end_line,contributor,tool,model,conversation FROM imported_attributions
-		WHERE source=? AND commit_sha=? AND path=? ORDER BY start_line,end_line LIMIT ?`, SourceGitAI, commit, path, MaxHintsPerPath+1)
+	rows, err := db.Query(`SELECT start_line,end_line,contributor,tool,model,conversation,signature,signer,carried_from,intent FROM imported_attributions
+		WHERE source=? AND commit_sha=? AND path=? ORDER BY start_line,end_line LIMIT ?`, source, commit, path, MaxHintsPerPath+1)
 	if err != nil {
 		return nil, fmt.Errorf("reading hints: %w", err)
 	}
 	var out []Hint
 	for rows.Next() {
-		h := Hint{Commit: commit, Path: path}
-		if err := rows.Scan(&h.StartLine, &h.EndLine, &h.Contributor, &h.Tool, &h.Model, &h.Session); err != nil {
+		h := Hint{Source: source, Commit: commit, Path: path}
+		if err := rows.Scan(&h.StartLine, &h.EndLine, &h.Contributor, &h.Tool, &h.Model, &h.Session, &h.Signature, &h.Signer, &h.CarriedFrom, &h.Intent); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		h.Tool, h.Model, h.Session = safeNoteLabel(h.Tool), safeNoteLabel(h.Model), safeNoteLabel(h.Session)
+		h.Signature, h.Signer = safeNoteLabel(h.Signature), safeNoteLabel(h.Signer)
+		if !commitID(h.CarriedFrom) {
+			h.CarriedFrom = ""
+		}
 		out = append(out, h)
 	}
 	return out, errors.Join(rows.Err(), rows.Close())

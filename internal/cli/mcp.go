@@ -9,7 +9,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func mcpCommand(repoPath *string) *cobra.Command {
+func mcpCommand(repoPath *string, version string) *cobra.Command {
 	return &cobra.Command{Use: "mcp", Short: "Serve read-only Trace tools over MCP stdio", RunE: func(_ *cobra.Command, _ []string) error {
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
@@ -20,6 +20,6 @@ func mcpCommand(repoPath *string) *cobra.Command {
 			return err
 		}
 		defer e.Close()
-		return mcpserver.New(e).Run(context.Background(), &mcp.StdioTransport{})
+		return mcpserver.NewWithVersion(e, version).Run(context.Background(), &mcp.StdioTransport{})
 	}}
 }

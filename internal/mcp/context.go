@@ -10,6 +10,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/historysearch"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
+	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 )
 
 // GetContext is shared by the CLI and MCP. Lookup never refreshes indexes,
@@ -51,6 +52,7 @@ func GetContextWithLearned(ctx context.Context, e *engine.Engine, in ContextInpu
 				return out, err
 			}
 			item.Prompt = e.Redactor.Text(item.Prompt)
+			item.Intent = textutil.Intent(item.Prompt)
 			out.Steps = append(out.Steps, item)
 		}
 		err = rows.Err()
@@ -68,7 +70,7 @@ func GetContextWithLearned(ctx context.Context, e *engine.Engine, in ContextInpu
 			return out, err
 		}
 		for _, hit := range hits {
-			out.Steps = append(out.Steps, Step{Step: hit.Step, Agent: hit.Agent, Prompt: e.Redactor.Text(hit.Prompt)})
+			out.Steps = append(out.Steps, Step{Step: hit.Step, Agent: hit.Agent, Prompt: e.Redactor.Text(hit.Prompt), Intent: textutil.Intent(e.Redactor.Text(hit.Intent))})
 		}
 	}
 	query := in.Query

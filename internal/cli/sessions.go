@@ -72,6 +72,7 @@ type turnSummary struct {
 	ID        string `json:"id"`
 	Step      int64  `json:"step,omitempty"`
 	Prompt    string `json:"prompt"`
+	Intent    string `json:"intent"`
 	ToolCalls int    `json:"tool_calls"`
 	StartedAt int64  `json:"started_at"`
 	TokensIn  int64  `json:"tokens_in"`
@@ -113,7 +114,9 @@ func turnsCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			if err := rows.Scan(&t.ID, &t.Step, &t.Prompt, &t.ToolCalls, &t.StartedAt, &t.TokensIn, &t.TokensOut); err != nil {
 				return fmt.Errorf("reading turn: %w", err)
 			}
-			t.Prompt = textutil.Truncate(redactor.Text(t.Prompt), 240)
+			t.Prompt = redactor.Text(t.Prompt)
+			t.Intent = textutil.Intent(t.Prompt)
+			t.Prompt = textutil.Truncate(t.Prompt, 240)
 			turns = append(turns, t)
 		}
 		if err := rows.Err(); err != nil {
@@ -123,7 +126,7 @@ func turnsCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"turns": turns})
 		}
 		for _, t := range turns {
-			if _, err := fmt.Fprintf(c.OutOrStdout(), "%s\t%d\t%s\n", t.ID, t.Step, oneLine(t.Prompt)); err != nil {
+			if _, err := fmt.Fprintf(c.OutOrStdout(), "%s\t%d\t%s\n", t.ID, t.Step, t.Intent); err != nil {
 				return err
 			}
 		}

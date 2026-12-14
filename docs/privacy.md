@@ -37,6 +37,13 @@ from recording; previously captured history can still sync.
 Manual memories and raw companion SQLite files are excluded from derived uploads.
 Revoking a device does not delete uploaded history.
 
+With `trace config set session-brief on` (off by default), a starting Claude Code,
+Codex or Gemini CLI session receives `.trace/brief.md`: redacted first sentences
+of recent prompts, the last turn's open todos, changed file names, open review
+findings and, with Trace Brain, recorded decisions. That text becomes part of the
+agent's context, so it is sent to the agent's model provider like the rest of
+the session.
+
 ## Text redaction
 
 Prompt text is redacted before it reaches the event spool or SQLite. Trace masks common API keys and tokens (including AWS, GitHub, GitLab, Google, OpenAI, Anthropic, Slack, Stripe, SendGrid, npm, PyPI, Hugging Face, DigitalOcean, Twilio, Shopify, Azure AD and Atlassian formats), HTTP `Authorization` header credentials, private-key blocks, credentialed URLs, high-entropy values near secret labels or directly after a masked provider credential (such as an AWS secret after its access key), and environment variable values with secret-like names, including JSON values under secret-like names when that JSON is itself escaped inside a string (`{\"password\": \"…\"}`). Provider tokens are also caught directly after a digit or underscore (`build7ghp_…`, `AUTH_AKIA…`), except Hugging Face `hf_` tokens after an underscore, which look like snake_case identifiers; a preceding letter still rules a match out. Optional PII masking covers email addresses and phone numbers.
@@ -46,6 +53,8 @@ Hook events redact recognized secrets in text and metadata before spooling; sens
 Text wrapped in `<private>` and `</private>` in a prompt is replaced by a marker before it is stored, so you can keep a passage out of history deliberately.
 
 A redacted value becomes a marker such as `⟨redacted:api-key:1a2b3c4d⟩`. Its digits are an HMAC of the value under a random per-install key, `~/.trace/redaction.key` (mode 0600; under `$TRACE_HOME` when set), so equal secrets share a marker on one machine but a marker cannot be used to confirm a guessed secret. Markers from different machines differ. If the key cannot be created or read, each process uses its own temporary key and markers stop matching; `trace doctor` checks the key.
+
+[Commit notes](cli.md#commit-notes), when you write them, are signed with another per-install key, `~/.trace/notes-signing.key` (mode 0600). The private key never leaves the file; each note carries the public key and its key ID. That key ID is the same in every repository you write notes in, so anyone who can read those repositories' notes can tell they came from one install. In CI, `TRACE_NOTES_SIGNING_KEY` supplies the key from a secret instead; `trace notes carry` copies only line ranges, agent names, models, turn IDs and, when present, turn intents from the pull request's notes, never prompt or response text. Notes contain no prompt-derived text unless you run `trace config set notes-intent on`; then each note carries the one-line intent of its turns (the first sentence of the redacted prompt, at most 100 characters), which anyone who can fetch the notes can read.
 
 For Claude Code and Antigravity CLI, the daemon reads newly appended assistant transcript records after a turn ends and redacts text before storing it. Tool call records keep names and safe repository paths; they do not store raw tool inputs or tool results.
 

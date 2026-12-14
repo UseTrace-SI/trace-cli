@@ -1,4 +1,4 @@
-.PHONY: build companions test test-companions lint test-structure test-sync test-sync-integration e2e perf
+.PHONY: build companions test test-companions lint test-structure test-sync test-sync-integration e2e perf bench search-eval
 build:
 	CGO_ENABLED=0 go build -o bin/trace ./cmd/trace
 companions: build
@@ -18,13 +18,17 @@ test-sync-integration:
 	go test -count=1 -race -tags syncintegration ./internal/syncclient
 	npm --prefix ../trace-platform run check
 lint:
-	python3 -c "import ast; from pathlib import Path; ast.parse(Path('scripts/companions_e2e.py').read_text())"
+	python3 -c "import ast; from pathlib import Path; ast.parse(Path('scripts/companions_e2e.py').read_text()); ast.parse(Path('scripts/attribution_bench.py').read_text()); ast.parse(Path('scripts/search_eval.py').read_text()); ast.parse(Path('scripts/live_features.py').read_text())"
 	go vet ./...
 	staticcheck ./...
 e2e:
 	./scripts/e2e.sh
 perf:
 	./scripts/perf.sh
+bench: build
+	python3 scripts/attribution_bench.py --trace bin/trace
+search-eval: build
+	python3 scripts/search_eval.py --trace bin/trace --fixture
 
 # Packaging checks (see .github/workflows/packaging.yml). The installer tests
 # use pwsh when it is installed and the PowerShell container image otherwise;

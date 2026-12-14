@@ -72,3 +72,34 @@ func TestTruncateBytesLargeMultibyteInput(t *testing.T) {
 		t.Fatal("truncation did not preserve a prefix of the input")
 	}
 }
+
+func TestIntent(t *testing.T) {
+	long := strings.Repeat("word ", 30)
+	for _, tc := range []struct{ prompt, want string }{
+		{"", ""},
+		{"   \n\t ", ""},
+		{"Fix the parser in internal/x.go so it accepts tabs. Then run the tests.", "Fix the parser in internal/x.go so it accepts tabs."},
+		{"Hi. Please rename the helper", "Hi. Please rename the helper"},
+		{"Why does the build fail? It worked yesterday.", "Why does the build fail?"},
+		{"Add retries\nto the client\n\nDetails: use backoff.", "Add retries to the client"},
+		{"Windows\r\nline\r\n\r\nnext", "Windows line"},
+		{"tab\tand\x00control\x1b[31m", "tab and control [31m"},
+		{"Version 1.2.3 of the tool is released", "Version 1.2.3 of the tool is released"},
+		{"Ends with a stop at the very end.", "Ends with a stop at the very end."},
+		// Characters, not bytes: 14 characters (28 bytes) precede the stop.
+		{"Почини разбор. Потом тесты.", "Почини разбор. Потом тесты."},
+		{"Почини разбор вкладок. Потом тесты.", "Почини разбор вкладок."},
+		{"0123456789012345678. ends early? no", "0123456789012345678. ends early?"},
+		// 99 runes are twenty "word"s and the spaces between them.
+		{long, strings.TrimSpace(strings.Repeat("word ", 20)) + "…"},
+		{strings.Repeat("é", 150), strings.Repeat("é", 99) + "…"},
+	} {
+		got := Intent(tc.prompt)
+		if got != tc.want {
+			t.Errorf("Intent(%q) = %q, want %q", tc.prompt, got, tc.want)
+		}
+		if utf8.RuneCountInString(got) > IntentRunes || !utf8.ValidString(got) {
+			t.Errorf("Intent(%q) = %q is too long or invalid", tc.prompt, got)
+		}
+	}
+}

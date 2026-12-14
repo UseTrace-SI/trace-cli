@@ -410,7 +410,7 @@ No administrator rights are needed. PATH is not modified without -AddToPath.
         $sums = @()
         foreach ($line in [System.IO.File]::ReadAllLines($checksumsPath)) {
             $fields = @($line -split '\s+' | Where-Object { $_ -ne '' })
-            if (($fields.Count -ge 2) -and ($fields[1] -ceq $archiveName)) { $sums += $fields[0] }
+            if (($fields.Count -ge 2) -and (($fields[1] -ceq $archiveName) -or ($fields[1] -ceq "*$archiveName"))) { $sums += $fields[0] }
         }
         if ($sums.Count -eq 0) {
             throw "$unpublished (checksums.txt has no $archiveName)"
@@ -583,7 +583,7 @@ No administrator rights are needed. PATH is not modified without -AddToPath.
         }
         Write-Status 'Then verify: trace version'
     }
-    Write-Status 'In a Git repository, start recording with: trace init --agent codex'
+    Write-Status 'In a Git repository, start recording with: trace init --agent claude-code'
 }
 
 # The try block turns a mistake in the arguments (unknown parameter, missing

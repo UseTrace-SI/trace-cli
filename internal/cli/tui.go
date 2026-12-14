@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -367,12 +366,7 @@ func tuiTick() tea.Cmd {
 func loadTUISyncInfo(root string, e *engine.Engine) tuiSyncInfo {
 	info := tuiSyncInfo{paused: userstate.Disabled()}
 	if root != "" {
-		dir := filepath.Join(root, ".trace")
-		conn, dialErr := net.DialTimeout("unix", filepath.Join(dir, "sock"), 5*time.Millisecond)
-		info.daemonUp = dialErr == nil || daemon.SpoolReady(dir)
-		if dialErr == nil {
-			conn.Close()
-		}
+		info.daemonUp = daemon.IsRunning(filepath.Join(root, ".trace"))
 	}
 	var cfg syncclient.Config
 	var err error
@@ -659,8 +653,69 @@ func (m tuiModel) applyRewindPreview(codeOnly bool) (tea.Model, tea.Cmd) {
 	return m.startCmd(label, "", args, true)
 }
 
+// splitShellWords splits a command line into arguments, honoring single and
+// double quotes and backslash escapes inside double quotes or unquoted words.
+func splitShellWords(s string) ([]string, error) {
+	var args []string
+	var cur strings.Builder
+	inToken := false
+	var quote rune
+	escaped := false
+	for _, r := range s {
+		if escaped {
+			cur.WriteRune(r)
+			escaped = false
+			inToken = true
+			continue
+		}
+		if quote != 0 {
+			if r == quote {
+				quote = 0
+				continue
+			}
+			if quote == '"' && r == '\\' {
+				escaped = true
+				continue
+			}
+			cur.WriteRune(r)
+			inToken = true
+			continue
+		}
+		switch r {
+		case '\\':
+			escaped = true
+			inToken = true
+		case '\'', '"':
+			quote = r
+			inToken = true
+		case ' ', '\t', '\n', '\r':
+			if inToken {
+				args = append(args, cur.String())
+				cur.Reset()
+				inToken = false
+			}
+		default:
+			cur.WriteRune(r)
+			inToken = true
+		}
+	}
+	if escaped || quote != 0 {
+		return nil, fmt.Errorf("unterminated quote or escape in command")
+	}
+	if inToken {
+		args = append(args, cur.String())
+	}
+	return args, nil
+}
+
 func tuiExecBinary(root, binaryName, cmdLine string, reload bool) tea.Cmd {
-	return tuiExecBinaryArgs(root, binaryName, strings.Fields(strings.TrimSpace(cmdLine)), reload)
+	fields, err := splitShellWords(strings.TrimSpace(cmdLine))
+	if err != nil {
+		return func() tea.Msg {
+			return tuiCmdOutputMsg{title: "trace", output: err.Error(), toast: err.Error(), isErr: true}
+		}
+	}
+	return tuiExecBinaryArgs(root, binaryName, fields, reload)
 }
 
 func tuiExecBinaryArgs(root, binaryName string, fields []string, reload bool) tea.Cmd {

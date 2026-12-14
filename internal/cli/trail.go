@@ -9,6 +9,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/id"
 	"github.com/UseTrace-SI/trace-cli/internal/oplog"
+	"github.com/UseTrace-SI/trace-cli/internal/store"
 	"github.com/spf13/cobra"
 )
 
@@ -260,6 +261,9 @@ func trailCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		} else if n == 0 {
 			return fmt.Errorf("trail not found: %s", args[0])
 		}
+		if err := store.RecordUpdate(tx, "trails", args[0]); err != nil {
+			return err
+		}
 		after, err := oplog.SnapshotRow(c.Context(), tx, "trails", map[string]any{"id": args[0]})
 		if err != nil {
 			return err
@@ -286,8 +290,8 @@ func trailCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if status == "" {
 			status = "done"
 		}
-		if !validTrailStatus(status) {
-			return fmt.Errorf("invalid status %q (want one of %v)", status, trailStatuses)
+		if status != "done" && status != "closed" {
+			return fmt.Errorf("invalid close status %q (want done or closed)", status)
 		}
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
@@ -315,6 +319,9 @@ func trailCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return err
 		} else if n == 0 {
 			return fmt.Errorf("trail not found: %s", args[0])
+		}
+		if err := store.RecordUpdate(tx, "trails", args[0]); err != nil {
+			return err
 		}
 		after, err := oplog.SnapshotRow(c.Context(), tx, "trails", map[string]any{"id": args[0]})
 		if err != nil {
@@ -366,6 +373,12 @@ func trailCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return err
 		} else if n == 0 {
 			return fmt.Errorf("trail not found: %s", args[0])
+		}
+		if err := tx.QueryRow("SELECT head_step FROM trails WHERE id=?", args[0]).Scan(&head); err != nil {
+			return fmt.Errorf("reading updated trail head: %w", err)
+		}
+		if err := store.RecordUpdate(tx, "trails", args[0]); err != nil {
+			return err
 		}
 		after, err := oplog.SnapshotRow(c.Context(), tx, "trails", map[string]any{"id": args[0]})
 		if err != nil {

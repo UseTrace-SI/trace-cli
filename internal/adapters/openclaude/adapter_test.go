@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/UseTrace-SI/trace-cli/internal/event"
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
 func TestHooks(t *testing.T) {
@@ -61,8 +62,8 @@ func TestHooks(t *testing.T) {
 }
 
 func TestRelativeToolPathUsesSessionDirectory(t *testing.T) {
-	got, err := Parse("PostToolUse", []byte(`{"session_id":"s","cwd":"/repo/sub","tool_name":"Edit","tool_input":{"file_path":"a.go"}}`), "/repo")
-	if err != nil || len(got) != 1 || len(got[0].Paths) != 1 || got[0].Paths[0] != "/repo/sub/a.go" {
+	got, err := Parse("PostToolUse", []byte(`{"session_id":"s","cwd":`+testpath.JSON("/repo/sub")+`,"tool_name":"Edit","tool_input":{"file_path":"a.go"}}`), testpath.Abs("/repo"))
+	if err != nil || len(got) != 1 || len(got[0].Paths) != 1 || got[0].Paths[0] != testpath.Abs("/repo/sub/a.go") {
 		t.Fatalf("events: %+v, %v", got, err)
 	}
 }

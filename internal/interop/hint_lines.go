@@ -1,9 +1,6 @@
 package interop
 
-import (
-	"database/sql"
-	"sort"
-)
+import "sort"
 
 // LineHint is a note's attribution for one line. Covered distinguishes a
 // conflicting note from the absence of a note at that location.
@@ -18,10 +15,13 @@ type LineHint struct {
 // must agree on the contributor, tool, model and session before they can
 // explain a line. A sweep over range boundaries also handles large files
 // without visiting every line for every range.
-func HintsForLines(db interface {
-	Query(string, ...any) (*sql.Rows, error)
-}, commit, path string, lines []int) ([]LineHint, error) {
-	hints, err := HintsFor(db, commit, path)
+func HintsForLines(db querier, commit, path string, lines []int) ([]LineHint, error) {
+	return SourceHintsForLines(db, SourceGitAI, commit, path, lines)
+}
+
+// SourceHintsForLines is HintsForLines for source's hints.
+func SourceHintsForLines(db querier, source, commit, path string, lines []int) ([]LineHint, error) {
+	hints, err := SourceHintsFor(db, source, commit, path)
 	if err != nil || len(hints) == 0 || len(lines) == 0 {
 		return nil, err
 	}

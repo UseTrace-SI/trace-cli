@@ -19,20 +19,18 @@ build from a clone.
 
 ## Homebrew
 
-The public CLI repository also contains its coordinated formula. Use an explicit
-repository URL, as supported by [Homebrew custom taps](https://docs.brew.sh/Taps):
+The official tap lives in [`UseTrace-SI/homebrew-tap`](https://github.com/UseTrace-SI/homebrew-tap) and is kept byte-identical to `Formula/trace.rb` in this repository:
 
 ```sh
-brew tap usetrace-si/trace https://github.com/UseTrace-SI/trace-cli
-brew install usetrace-si/trace/trace
-brew test usetrace-si/trace/trace
+brew tap UseTrace-SI/tap
+brew install trace
+brew test UseTrace-SI/tap/trace
 ```
 
 The formula downloads the exact hosted archives and installs all three executables
-plus `trc`. The old `usetrace-si/tap` repository is unavailable; its legacy formula
-installed only the standalone CLI. Existing users can keep using the hosted
-installer under `~/.local/bin`; do not overwrite Homebrew-managed binaries with it.
-Use the fully qualified formula name for a fresh Homebrew installation.
+(`trace`, `trace-brain`, `trace-graph`), the `trc` alias, and shell completions.
+Existing users can keep using the hosted installer under `~/.local/bin`; do not
+overwrite Homebrew-managed binaries with it.
 
 ## Publish tested artifacts
 

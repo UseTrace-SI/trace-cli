@@ -7,13 +7,38 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 While the version is below 1.0.0, minor and patch releases may change behavior,
 flags and file formats.
 
-## Unreleased
+## [Unreleased]
 
-Changes after the 0.0.1 source (`6e45e96`, pinned in the platform's
+Changes after the 0.0.1 source (`5e8126a`, pinned in the platform's
 `stack.lock.json` and tagged `v0.0.1`). They are not part of 0.0.1.
 
 ### Added
 
+- **Attribution benchmark.** `make bench` replays a recorded agent turn and
+  a person's edit through commit, amend, rebase, cherry-pick, `git mv`, a
+  reformat, lines added above the agent's, and squash merges (including a teammate's clone before and after
+  `trace notes carry`) and prints how many agent lines `trace blame` keeps
+  and how many human lines it marks as AI.
+- **Agent Trace import.** `trace import --from agent-trace --path FILE`
+  reads Agent Trace records another tool wrote (JSON Lines, one record or an
+  array) as attribution hints. Records must name a local Git commit; each is
+  reported as used or skipped with the reason. `why`, `blame` and `report`
+  use them with `--with-imported`, after Trace and git-ai notes, as
+  unverified evidence.
+- **Turn intent.** Each turn's one-line intent (the first sentence of its
+  redacted prompt, at most 100 characters) replaces prompts cut mid-word in
+  `trace log` and `trace sessions show`, and is the `intent` field of `log`,
+  `sessions show`, `why`, `blame`, `search`, the MCP tools and the Markdown
+  export. It is derived from recorded prompts, so older history has it too.
+  `trace config set notes-intent on` (off by default) adds it to commit
+  notes, so a clone with only notes shows it; `notes carry` keeps it.
+- **Session brief.** `trace config set session-brief on` keeps
+  `.trace/brief.md` up to date after each turn: a redacted summary of recent
+  turns, the last turn's open todos, open review findings, Trace Brain
+  decisions about recently changed files, and those files. A starting Claude
+  Code, Codex or Gemini CLI session receives it as `additionalContext` from
+  its `SessionStart` hook, which only reads the file and stays inside the
+  `make perf` hook budget. Off by default.
 - **Interactive `trace run` and `trace trail open`.** `trace run` discovers
   enabled launchable agents (`--list`), launches a single enabled agent
   directly or presents an interactive picker when several are available,
@@ -49,7 +74,56 @@ Changes after the 0.0.1 source (`6e45e96`, pinned in the platform's
   hierarchical rules directory scoped by path globs, and `--fail-on` adds a
   severity gate for CI.
 - **Import.** Backfill of Aider and Continue chat histories
-  (`trace import --from aider|continue`).
+  (`trace import --from aider|continue`). `trace search` finds imported
+  turns and lists them by session, for `trace messages --session`.
+- **Commit notes.** `trace notes write [--rev RANGE] [--dry-run] [--force]`
+  attaches each commit's attribution, as one Agent Trace record, to the
+  commit as a Git note under `refs/notes/trace`, so it can travel with
+  `git push`. Notes name agents, models and turn IDs and never contain
+  prompt or response text. `trace notes show` prints a note, and
+  `trace config set notes on` makes the daemon write a note for every
+  recorded commit. `trace why` and `trace blame` read notes for lines Trace
+  has no record of, and answer from notes alone in a clone without
+  `.trace/`. `trace notes push` and `trace notes fetch` share notes with a
+  remote without forcing or losing unpushed notes, and `trace notes setup`
+  makes a plain `git fetch` bring them in. Notes are signed with a
+  per-install Ed25519 key: `trace keys export` prints the line to commit in a
+  repository's `.trace-keys`, `trace notes verify [--strict]` checks
+  signatures, and `why` and `blame` drop forged notes and label unsigned or
+  untrusted ones. `trace notes carry --from BASE..HEAD --to COMMIT` builds
+  the notes of the commits a hosting service's squash or rebase merge made
+  from the pull request's notes, matching lines by content; carried ranges
+  are `inferred`, name their source commit, and show as `carried` in
+  `blame`. Only trusted source notes are carried unless
+  `--include-unverified` is given, and then the new note is left unsigned.
+  The `actions/notes-carry` GitHub Action runs it on pushes to the default
+  branch, signing with a key from `TRACE_NOTES_SIGNING_KEY`. See
+  `docs/notes-design.md`.
+- **Policy check.** `trace policy check --rev BASE..HEAD` checks the lines a
+  range added against a committed `.trace-policy`: `require-signed-notes`,
+  `max-ai-share PERCENT% [GLOB]`, `forbid-agent`, `forbid-model` and
+  `require-review GLOB` (a `Reviewed-by` trailer or `--approved`). The
+  policy is read at the range's base, so a pull request cannot loosen its
+  own gate; trusted keys are read from `.trace-keys` at the same commit, so
+  a pull request cannot trust a key it adds (`trace report --trust-rev`
+  does the same for reports). It exits 2 on a violation and writes text,
+  JSON or SARIF. The `actions/pull-request` GitHub Action comments the
+  report on each pull request, runs the policy check (an approving review
+  satisfies `require-review`) and writes SARIF for code scanning.
+- **AI-share report.** `trace report [--rev COMMIT|A..B] [--since 30d]`
+  attributes the lines a range of commits added, from recorded turns and
+  Trace notes, and reports the AI share by agent, model and directory, the
+  evidence behind it (recorded, verified notes, unverified, inferred), how
+  many AI lines are still present 7, 30 and 90 days after they were
+  committed, and, with local history, AI lines committed against lines
+  recorded turns wrote. Text, `--json` and `--format markdown` for a pull
+  request comment; it runs in a clone that has only notes.
+- **Model per turn.** Trace records the model an agent reports for each turn:
+  Claude Code from its transcript and Codex from its rollout. `trace show`,
+  `trace why`, `trace blame --json` and the Agent Trace export
+  (`contributor.model_id`) name it; agents that report no model leave it
+  empty. The store adds a nullable `turns.model` column (schema version 25),
+  which sync and history bundles carry.
 - **Operation log.** An append-only local `oplog` records mutating commands
   (init, config, import, trail lifecycle and eval, sync state, rewind) with a
   retention limit. `trace op log`, `trace op show`, `trace op restore` and
@@ -72,12 +146,15 @@ Changes after the 0.0.1 source (`6e45e96`, pinned in the platform's
   --with-imported` dropped every imported Git AI hint as a mismatch. A
   trailing carriage return is now the only difference they ignore.
 
-## 0.0.1 - Not yet released
+- `trace search --fuzzy` matched words exactly instead of as prefixes,
+  `--rank relevance` was ignored with the default `--scope all`, and
+  `--rank relevance --scope messages` failed with an SQL error. Relevance
+  now ranks each turn by its best match in every scope.
 
-0.0.1 is the first version of the public version line. It has **not been
-released yet**; this section describes what the release is being prepared to
-contain and is updated until it is published. [Status](docs/status.md) states
-what has been verified and how.
+## [0.0.1] - 2026-12-09
+
+0.0.1 is the first version of the public version line (source `5e8126a`).
+[Status](docs/status.md) states what has been verified and how.
 
 ### Added
 

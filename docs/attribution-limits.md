@@ -59,6 +59,20 @@ origin.
 These cases are covered by offline tests, including recovery by bundle import
 into a fresh clone.
 
+## Measuring it
+
+`make bench` (or `scripts/attribution_bench.py --trace PATH`) builds Trace and
+replays, in temporary repositories, one recorded agent turn and a person's
+edit through a plain commit, an amend, a rebase, a cherry-pick, `git mv`, a
+whitespace-only reformat, a later commit that adds lines above the agent's
+(so they move down) and a squash merge, the last also as a hosting
+service makes it and as a teammate's clone reads it from notes before and
+after `trace notes carry`. For each it prints how many agent lines `trace
+blame` still attributes to the agent, how many human lines it wrongly
+attributes to an agent, and the confidence reported. It needs only Python 3
+and Git, and touches nothing outside its temporary directory. The scenario
+without the carry is a control: it should find none of the agent lines.
+
 ## Limits
 
 - **The Git hooks are required for rewrite tracking.** `trace init` installs
@@ -66,10 +80,14 @@ into a fresh clone.
   repository that is recorded only through user-level agent hooks, are
   explained from recorded edits, identical patches and distinctive content
   only.
-- **Merges rewritten by a hosting service are not yet verified.** A squash or
-  rebase merge performed on a hosting service creates commits the local hooks
-  never saw. Trace falls back to the same content-based matching; that path
-  has not been verified against a live hosting service.
+- **Merges rewritten by a hosting service need notes.** A squash or rebase
+  merge performed on a hosting service creates commits the local hooks never
+  saw. Without notes, Trace falls back to the same content-based matching.
+  With notes pushed and `trace notes carry` (or the `actions/notes-carry`
+  GitHub Action) run after the merge, the new commits get `inferred` notes
+  from the pull request's notes. This is covered by offline tests that
+  reproduce the merges with Git; it has not been run against a live hosting
+  service.
 - **A squash commit with a custom message names no sources.** Its lines can be
   matched by content, with `inferred` confidence, or stay `uncertain`.
 - **A very large edit can leave a line's origin ambiguous.** `trace why` then
@@ -85,12 +103,18 @@ into a fresh clone.
 - **History can expire.** `trace gc` removes history older than its retention
   (30 days by default); steps linked to commits, comments or trails and the
   baseline are kept.
-- **Model names are not recorded.** Attribution names the agent, not the model.
+- **Model names are recorded only where the agent reports them.** Claude Code
+  (from its transcript) and Codex (from its rollout's `turn_context`; checked
+  with offline fixtures only, like the rest of the Codex Preview) report the
+  model of each turn; `why`, `blame --json`, `show` and the Agent Trace
+  export then name it. Other agents leave it empty, and Trace never guesses a
+  model.
 
 ## Where attribution is stored
 
 Attribution and rewrite sources are stored in `.trace/` and in the commit
 records that bundles and sync carry. Trace writes no Git notes, trailers or
-branches for attribution. The only exception is the opt-in
-[`Trace-Turn` commit trailer](cli.md#commit-trailers), which is off by default.
+branches for attribution unless you opt in: [commit notes](cli.md#commit-notes)
+(`trace config set notes on` or `trace notes write`) and the
+[`Trace-Turn` commit trailer](cli.md#commit-trailers) are both off by default.
 [Privacy](privacy.md) describes what stays local and what an upload contains.

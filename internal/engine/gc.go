@@ -96,18 +96,18 @@ func (e *Engine) GCWith(opts GCOptions) (GCResult, error) {
 		if err != nil {
 			return result, err
 		}
-		var seq int64
-		if err := e.DB.QueryRow("SELECT COALESCE(MAX(seq),0)+1 FROM keyframes").Scan(&seq); err != nil {
-			return result, err
-		}
-		if _, err := e.DB.Exec("INSERT INTO keyframes(id,seq,manifest_hash,git_head,tag,created_at) VALUES(?,?,?,?,?,?)", keyID, seq, h, e.head(), "gc-safety", time.Now().UnixMilli()); err != nil {
-			return result, fmt.Errorf("saving GC safety keyframe: %w", err)
-		}
 		tx, err := e.DB.Begin()
 		if err != nil {
 			return result, err
 		}
 		defer tx.Rollback()
+		var seq int64
+		if err := tx.QueryRow("SELECT COALESCE(MAX(seq),0)+1 FROM keyframes").Scan(&seq); err != nil {
+			return result, err
+		}
+		if _, err := tx.Exec("INSERT INTO keyframes(id,seq,manifest_hash,git_head,tag,created_at) VALUES(?,?,?,?,?,?)", keyID, seq, h, e.head(), "gc-safety", time.Now().UnixMilli()); err != nil {
+			return result, fmt.Errorf("saving GC safety keyframe: %w", err)
+		}
 		removedSessions := map[string]bool{}
 		for _, v := range victims {
 			if v.sessionID != "" {

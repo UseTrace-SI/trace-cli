@@ -162,6 +162,9 @@ func (o OAuth) platformTokenRequest(ctx context.Context, target string, input ma
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		if detail := serverErrorCode(resp.Body); detail != "" {
+			return Credentials{}, fmt.Errorf("trace authentication service returned %s (%s)", resp.Status, detail)
+		}
 		return Credentials{}, fmt.Errorf("trace authentication service returned %s", resp.Status)
 	}
 	var response Credentials

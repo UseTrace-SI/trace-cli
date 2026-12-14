@@ -23,8 +23,10 @@ type whyResult struct {
 	Revision  string `json:"revision,omitempty"`
 	Step      int64  `json:"step,omitempty"`
 	Agent     string `json:"agent"`
+	Model     string `json:"model,omitempty"`
 	Time      int64  `json:"time"`
 	Prompt    string `json:"prompt,omitempty"`
+	Intent    string `json:"intent,omitempty"`
 	Reasoning string `json:"reasoning,omitempty"`
 	// Commit is the commit that currently contains the line; OriginCommit
 	// is where it was first committed when Git rewrites moved it since.
@@ -42,8 +44,8 @@ type whyResult struct {
 }
 
 func newWhyResult(origin attribution.Origin) whyResult {
-	return whyResult{Step: origin.Step, Agent: origin.Agent, Time: origin.Time, Prompt: origin.Prompt,
-		Reasoning: origin.Reasoning, Commit: origin.Commit, OriginCommit: origin.OriginCommit, Symbol: origin.Symbol,
+	return whyResult{Step: origin.Step, Agent: origin.Agent, Model: origin.Model, Time: origin.Time, Prompt: origin.Prompt,
+		Intent: origin.Intent(), Reasoning: origin.Reasoning, Commit: origin.Commit, OriginCommit: origin.OriginCommit, Symbol: origin.Symbol,
 		Message: origin.Message, Confidence: string(origin.Confidence), RewriteChain: origin.Rewrites, Imported: origin.Imported}
 }
 
@@ -70,10 +72,12 @@ func whyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if c.Flags().Changed("rev") && (revisionRef == "" || all) {
 			return fmt.Errorf("--rev requires a commit and cannot be combined with --all")
 		}
-		root, err := initializedRoot(*repoPath)
+		src, err := openAttribution(c.Context(), *repoPath, c.ErrOrStderr())
 		if err != nil {
 			return err
 		}
+		defer src.Close()
+		root, e := src.root, src.engine
 		file, revision, current, err := whyLineSource(c.Context(), root, revisionRef, args[0][:pos])
 		if err != nil {
 			return err
@@ -82,21 +86,16 @@ func whyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return fmt.Errorf("line is outside the file")
 		}
 
-		e, err := engine.Open(root)
-		if err != nil {
-			return err
+		notes := src.notes
+		if imported {
+			notes |= attribution.Imported
 		}
-		defer e.Close()
 		var origins []attribution.Origin
 		if revision != "" {
-			lookup := attribution.ExplainCommitLines
-			if imported {
-				lookup = attribution.ExplainCommitLinesWithImported
-			}
-			origins, err = lookup(e.DB, e.Blobs, root, revision, file, []int{line})
-		} else if imported {
+			origins, err = attribution.ExplainCommitLinesFrom(e.DB, e.Blobs, root, revision, file, []int{line}, notes)
+		} else if notes != 0 {
 			var resolved [][]attribution.Origin
-			resolved, err = attribution.ExplainLinesWithImported(e.DB, e.Blobs, root, file, current, []int{line}, all)
+			resolved, err = attribution.ExplainLinesFrom(e.DB, e.Blobs, root, file, current, []int{line}, all, notes)
 			if err == nil {
 				origins = resolved[0]
 			}
@@ -108,7 +107,7 @@ func whyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}
 		results := make([]whyResult, 0, len(origins))
 		for _, origin := range origins {
-			result := newWhyResult(origin)
+			result := newWhyResult(src.origin(origin))
 			result.Revision = revision
 			results = append(results, result)
 		}
@@ -142,9 +141,21 @@ func whyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				return err
 			}
 			if h := r.Imported; h != nil {
-				if _, err := fmt.Fprintf(c.OutOrStdout(), "Imported Git AI note: %s · %q:%d at %s · session %s\n",
-					importedLabel(h), h.Path, h.Line, shortSHA(h.Commit), h.Session); err != nil {
+				name := importedSourceName(h.Source)
+				if sig := signatureLabel(h); sig != "" {
+					name += " (" + sig + ")"
+				}
+				if h.CarriedFrom != "" {
+					name += ", carried from " + shortSHA(h.CarriedFrom) + " (inferred)"
+				}
+				if _, err := fmt.Fprintf(c.OutOrStdout(), "Imported %s: %s · %q:%d at %s · session %s\n",
+					name, importedLabel(h), h.Path, h.Line, shortSHA(h.Commit), h.Session); err != nil {
 					return err
+				}
+				if h.Intent != "" && r.Step == 0 {
+					if _, err := fmt.Fprintf(c.OutOrStdout(), "Intent: %s\n", h.Intent); err != nil {
+						return err
+					}
 				}
 			}
 			if r.Step > 0 {
@@ -171,7 +182,7 @@ func whyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	}}
 	cmd.Flags().BoolVar(&all, "all", false, "show all matching edits")
 	cmd.Flags().BoolVar(&messages, "messages", false, "include up to 20 messages from the matching turn")
-	cmd.Flags().BoolVar(&imported, "with-imported", false, "show matching authorship from imported Git AI notes")
+	cmd.Flags().BoolVar(&imported, "with-imported", false, "show matching authorship from imported Git AI notes and Agent Trace records")
 	cmd.Flags().StringVar(&revisionRef, "rev", "", "explain the exact line in a local Git commit")
 	return cmd
 }
@@ -257,6 +268,11 @@ func whyMessages(e *engine.Engine, step int64) ([]whyMessage, bool, error) {
 // written: its commit, the rewrites that carried it there and how closely it
 // matched.
 func printProvenance(out io.Writer, r whyResult) error {
+	if r.Model != "" {
+		if _, err := fmt.Fprintf(out, "Model: %s\n", r.Model); err != nil {
+			return err
+		}
+	}
 	if r.Commit != "" {
 		line := "Commit: " + shortSHA(r.Commit)
 		if len(r.RewriteChain) > 0 {

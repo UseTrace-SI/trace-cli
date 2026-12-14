@@ -16,11 +16,13 @@ import (
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/adapters"
+	"github.com/UseTrace-SI/trace-cli/internal/brief"
 	"github.com/UseTrace-SI/trace-cli/internal/companions"
 	"github.com/UseTrace-SI/trace-cli/internal/daemon"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/event"
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
+	"github.com/UseTrace-SI/trace-cli/internal/notes"
 	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 	"github.com/UseTrace-SI/trace-cli/internal/userstate"
@@ -66,6 +68,7 @@ func (l *rotatingLog) Write(p []byte) (int, error) {
 	}
 	if l.size+int64(len(p)) > l.limit {
 		_ = l.file.Close()
+		l.file = nil
 		_ = os.Rename(l.path, l.path+".1")
 		f, err := platform.OpenFileNoFollow(l.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 		if err != nil {
@@ -172,6 +175,15 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				}
 			}
 		}()
+		briefWorker := companions.StartDelayed(ctx, func(ctx context.Context) {
+			if !brief.Enabled(root) {
+				return
+			}
+			if err := writeBrief(ctx, e, root); err != nil {
+				logger.Error("writing the session brief", "error", err)
+			}
+		}, 2*time.Second)
+		defer briefWorker.Close()
 		companionWorker := companions.StartDelayed(ctx, func(ctx context.Context) {
 			if userstate.Disabled() || !companions.AutoEnabled(root) {
 				return
@@ -193,8 +205,18 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				return nil
 			}
 			err := e.Process(ev)
+			if err == nil && ev.Kind == event.GitCommit && ev.GitSHA != "" && gitx.NotesEnabled(root) {
+				// Best effort: a note that cannot be written never blocks
+				// capture. `trace notes write --rev SHA` retries it.
+				if res, nerr := notes.Write(e.DB, e.Blobs, root, ev.GitSHA, false, false); nerr != nil {
+					logger.Error("writing commit note", "commit", ev.GitSHA, "error", nerr)
+				} else if res.Status == notes.TooLarge {
+					logger.Warn("commit note too large; not written", "commit", ev.GitSHA)
+				}
+			}
 			if err == nil && (ev.Kind == event.TurnEnd || ev.Kind == event.SessionEnd) {
 				companionWorker.Notify()
+				briefWorker.Notify()
 				if gitx.GitNativeEnabled(root) {
 					select {
 					case checkpointReq <- struct{}{}:
@@ -246,14 +268,29 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			wg.Wait()
 			<-gcDone
 		}()
+		wakeSync := func(ev event.Event) {
+			if ev.Kind == event.TurnEnd || ev.Kind == event.SessionEnd {
+				select {
+				case syncWake <- struct{}{}:
+				default:
+				}
+			}
+		}
 		// Agents enabled by a marker are read from their own session files.
 		for _, reader := range adapters.SessionReaders() {
 			if _, err := os.Stat(filepath.Join(dir, reader.EnableMarker().File)); err != nil {
 				continue
 			}
-			send := process
+			baseSend := process
 			if reader.HooksSupersedeSessions() {
-				send = sources.transcript
+				baseSend = sources.transcript
+			}
+			send := func(ev event.Event) error {
+				err := baseSend(ev)
+				if err == nil {
+					wakeSync(ev)
+				}
+				return err
 			}
 			reader.StartSessionReader(ctx, root, logger, send)
 		}
@@ -261,11 +298,8 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			err := sources.hook(ev)
 			if err != nil {
 				logger.Error("processing event", "kind", ev.Kind, "error", err)
-			} else if ev.Kind == event.TurnEnd || ev.Kind == event.SessionEnd {
-				select {
-				case syncWake <- struct{}{}:
-				default:
-				}
+			} else {
+				wakeSync(ev)
 			}
 			return err
 		})
@@ -300,7 +334,7 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if err != nil {
 			return fmt.Errorf("reading daemon pid: %w", err)
 		}
-		pid, err := strconv.Atoi(string(b))
+		pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
 		if err != nil {
 			return fmt.Errorf("parsing daemon pid: %w", err)
 		}

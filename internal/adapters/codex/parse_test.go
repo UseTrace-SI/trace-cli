@@ -112,3 +112,31 @@ func TestInterruptedRolloutClosesTurn(t *testing.T) {
 		t.Fatalf("abort = %v, %v", events, err)
 	}
 }
+
+func TestTurnEndCarriesTurnContextModel(t *testing.T) {
+	p := Parser{Root: "/repo"}
+	lines := []string{
+		`{"timestamp":"2026-10-28T00:00:00Z","type":"session_meta","payload":{"id":"s","cwd":"/repo"}}`,
+		`{"timestamp":"2026-10-28T00:00:01Z","type":"turn_context","payload":{"cwd":"/repo","model":"gpt-5.2-codex"}}`,
+		`{"timestamp":"2026-10-28T00:00:02Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Make a change"}]}}`,
+		`{"timestamp":"2026-10-28T00:00:03Z","type":"event_msg","payload":{"type":"task_complete"}}`,
+		`{"timestamp":"2026-10-28T00:00:04Z","type":"turn_context","payload":{"cwd":"/repo","model":"<placeholder>"}}`,
+		`{"timestamp":"2026-10-28T00:00:05Z","type":"event_msg","payload":{"type":"task_complete"}}`,
+	}
+	var models []string
+	for _, line := range lines {
+		events, err := p.Feed([]byte(line))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, ev := range events {
+			if ev.Kind == event.TurnEnd {
+				models = append(models, ev.Model)
+			}
+		}
+	}
+	// An invalid model name keeps the last valid one instead of erasing it.
+	if len(models) != 2 || models[0] != "gpt-5.2-codex" || models[1] != "gpt-5.2-codex" {
+		t.Fatalf("models = %q", models)
+	}
+}

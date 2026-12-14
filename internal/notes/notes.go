@@ -1,0 +1,235 @@
+// Package notes writes Trace attribution to Git notes so that it travels
+// with the repository. See docs/notes-design.md.
+package notes
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/UseTrace-SI/trace-cli/internal/attribution"
+	"github.com/UseTrace-SI/trace-cli/internal/blob"
+	"github.com/UseTrace-SI/trace-cli/internal/export"
+	"github.com/UseTrace-SI/trace-cli/internal/gitx"
+	"github.com/UseTrace-SI/trace-cli/internal/interop"
+	"github.com/UseTrace-SI/trace-cli/internal/notesig"
+	"github.com/UseTrace-SI/trace-cli/internal/redact"
+	"github.com/UseTrace-SI/trace-cli/internal/textutil"
+)
+
+// Schema names the note format inside metadata["dev.usetrace"].
+const Schema = interop.TraceNotesSchema
+
+// Range limits per note, the same as the git-ai notes reader accepts.
+const (
+	MaxRanges        = 20000
+	MaxRangesPerPath = 2000
+)
+
+// Status says what happened to one commit's note.
+type Status string
+
+const (
+	Written    Status = "written"
+	WouldWrite Status = "would-write"
+	Exists     Status = "exists"
+	NoAgent    Status = "no-agent-lines"
+	TooLarge   Status = "too-large"
+)
+
+// Result is the outcome for one commit.
+type Result struct {
+	Commit string         `json:"commit"`
+	Status Status         `json:"status"`
+	Record *export.Record `json:"record,omitempty"`
+	// Body is the signed note as written, or as it would be written.
+	Body []byte `json:"-"`
+	// KeyID names the key that signed the note.
+	KeyID string `json:"key_id,omitempty"`
+}
+
+// Build returns the note record for commit sha: the Agent Trace record of
+// the lines the commit introduced. ok is false when no line came from an
+// agent; such commits get no note. The record carries line ranges,
+// contributor types, models, turn IDs and agent names, never prompt or
+// response text.
+func Build(db attribution.Querier, blobs *blob.Store, root, sha string) (rec export.Record, ok bool, err error) {
+	rec, err = export.CommitRecord(db, blobs, root, sha)
+	if err != nil {
+		return export.Record{}, false, err
+	}
+	for _, f := range rec.Files {
+		for _, c := range f.Conversations {
+			if c.Contributor != nil && (c.Contributor.Type == "ai" || c.Contributor.Type == "mixed") {
+				ok = true
+			}
+		}
+	}
+	if rec.Metadata == nil {
+		rec.Metadata = map[string]any{}
+	}
+	meta, _ := rec.Metadata["dev.usetrace"].(map[string]any)
+	if meta == nil {
+		meta = map[string]any{}
+	}
+	meta["schema"] = Schema
+	rec.Metadata["dev.usetrace"] = meta
+	if IntentEnabled(root) {
+		if err := addIntents(db, meta); err != nil {
+			return export.Record{}, false, err
+		}
+	}
+	return rec, ok, nil
+}
+
+// intentMarker opts a repository in to intents in notes.
+const intentMarker = "notes-intent"
+
+// IntentEnabled reports whether notes carry each turn's one-line intent.
+func IntentEnabled(root string) bool {
+	_, err := os.Stat(filepath.Join(root, ".trace", intentMarker))
+	return err == nil
+}
+
+// SetIntent turns intents in notes on or off. Notes already written keep
+// what they carry.
+func SetIntent(root string, on bool) error {
+	p := filepath.Join(root, ".trace", intentMarker)
+	if !on {
+		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+		return err
+	}
+	return os.WriteFile(p, []byte("1\n"), 0600)
+}
+
+// addIntents adds the one-line intent (textutil.Intent of the redacted
+// prompt) to each recorded turn the note names.
+func addIntents(db attribution.Querier, meta map[string]any) error {
+	turns, _ := meta["turns"].(map[string]map[string]any)
+	for url, turn := range turns {
+		id, ok := strings.CutPrefix(url, "trace://turn/")
+		if !ok {
+			continue
+		}
+		var prompt string
+		err := db.QueryRow(`SELECT COALESCE(prompt,'') FROM turns WHERE id=?`, id).Scan(&prompt)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("reading the intent of turn %s: %w", id, err)
+		}
+		if intent := textutil.Intent(redact.Redactor{}.Text(prompt)); intent != "" {
+			turn["intent"] = intent
+		}
+	}
+	return nil
+}
+
+// withinLimits reports whether a record fits the range limits.
+func withinLimits(rec export.Record) bool {
+	total := 0
+	for _, f := range rec.Files {
+		perPath := 0
+		for _, c := range f.Conversations {
+			perPath += len(c.Ranges)
+		}
+		if perPath > MaxRangesPerPath {
+			return false
+		}
+		total += perPath
+	}
+	return total <= MaxRanges
+}
+
+// sign signs body with this install's key, creating the key unless dryRun.
+func sign(body []byte, dryRun bool) ([]byte, *notesig.Signature, error) {
+	key, ok, err := notesig.LoadKey()
+	if err == nil && !ok && !dryRun {
+		key, err = notesig.LoadOrCreateKey()
+		ok = err == nil
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("loading the note signing key: %w", err)
+	}
+	if !ok {
+		return body, nil, nil
+	}
+	signed, sig, err := notesig.Sign(body, key)
+	if err != nil {
+		return nil, nil, err
+	}
+	return signed, &sig, nil
+}
+
+// Encode returns the note body: one line of JSON.
+func Encode(rec export.Record) ([]byte, error) {
+	b, err := json.Marshal(rec)
+	if err != nil {
+		return nil, err
+	}
+	return append(b, '\n'), nil
+}
+
+// Write builds, signs and attaches the note for commit sha. An existing note
+// is left alone unless force is set. With dryRun nothing is written, the
+// record is returned with status WouldWrite, and it is signed only if this
+// install already has a signing key, so a dry run creates no files.
+func Write(db attribution.Querier, blobs *blob.Store, root, sha string, force, dryRun bool) (Result, error) {
+	res := Result{Commit: sha}
+	rec, ok, err := Build(db, blobs, root, sha)
+	if err != nil {
+		return res, err
+	}
+	if !ok {
+		res.Status = NoAgent
+		return res, nil
+	}
+	body, err := Encode(rec)
+	if err != nil {
+		return res, err
+	}
+	if withinLimits(rec) && len(body) <= gitx.MaxNoteBytes {
+		var sig *notesig.Signature
+		if body, sig, err = sign(body, dryRun); err != nil {
+			return res, err
+		}
+		if sig != nil {
+			res.KeyID = sig.KeyID
+			rec.Metadata["dev.usetrace"].(map[string]any)["signature"] = *sig
+		}
+	}
+	if !withinLimits(rec) || len(body) > gitx.MaxNoteBytes {
+		res.Status = TooLarge
+		return res, nil
+	}
+	if !force {
+		_, exists, err := gitx.ReadNote(root, sha)
+		if err != nil {
+			return res, err
+		}
+		if exists {
+			res.Status = Exists
+			return res, nil
+		}
+	}
+	res.Record, res.Body = &rec, body
+	if dryRun {
+		res.Status = WouldWrite
+		return res, nil
+	}
+	if err := gitx.WriteNote(root, sha, body, force); err != nil {
+		return res, fmt.Errorf("commit %s: %w", sha, err)
+	}
+	res.Status = Written
+	return res, nil
+}

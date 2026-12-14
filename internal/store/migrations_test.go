@@ -100,6 +100,8 @@ func TestPartialAlterMigrationIsReplayedIdempotently(t *testing.T) {
 		{7, "ops", "actor"},
 		{11, "turns", "tokens_in"},
 		{13, "ops", "parent_op_id"},
+		{23, "sessions", "source"},
+		{25, "turns", "model"},
 	} {
 		t.Run(fmt.Sprintf("v%d", tc.version), func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "trace.db")
@@ -198,5 +200,36 @@ func TestAlterMigrationRollsBackWithoutVersionInsert(t *testing.T) {
 				t.Fatalf("column %s was not added on retry: %d", tc.column, got)
 			}
 		})
+	}
+}
+
+func TestTurnModelMigrationUpgradesExistingDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "trace.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Recreate a version-24 database: turns without the model column.
+	for _, stmt := range []string{
+		"INSERT INTO sessions(id,agent,worktree,started_at) VALUES('s','claude-code','/r',1)",
+		"INSERT INTO turns(id,session_id,seq,started_at) VALUES('t','s',1,1)",
+		"ALTER TABLE turns DROP COLUMN model",
+		"DELETE FROM schema_version WHERE version=25",
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = Open(path)
+	if err != nil {
+		t.Fatalf("upgrading: %v", err)
+	}
+	defer db.Close()
+	var model sql.NullString
+	if err := db.QueryRow("SELECT model FROM turns WHERE id='t'").Scan(&model); err != nil || model.Valid {
+		t.Fatalf("existing turn model = %v, %v", model, err)
 	}
 }

@@ -541,5 +541,88 @@ CREATE INDEX IF NOT EXISTS oplog_target ON oplog(target_id);
 INSERT OR IGNORE INTO schema_version(version) VALUES(24);`); err != nil {
 		return fmt.Errorf("creating operation log: %w", err)
 	}
+	var n25 int
+	if err := db.QueryRow("SELECT COUNT(*) FROM schema_version WHERE version=25").Scan(&n25); err != nil {
+		return fmt.Errorf("checking turn model migration: %w", err)
+	}
+	if n25 == 0 {
+		// The model an agent reported for a turn. Empty when the agent does
+		// not report one; the column is additive for sync and bundles.
+		if err := migrateVersion(db, 25, func(tx *sql.Tx) error {
+			present, err := hasColumn(tx, "turns", "model")
+			if err != nil {
+				return err
+			}
+			if present {
+				return nil
+			}
+			if _, err := tx.Exec("ALTER TABLE turns ADD COLUMN model TEXT"); err != nil {
+				return fmt.Errorf("adding turn model: %w", err)
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
+	// The notes ref tip each imported source was last read at, so a refresh
+	// reads the notes again only after the ref moves. Local and not synced.
+	if err := migrateVersion(db, 26, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`CREATE TABLE IF NOT EXISTS imported_refs (source TEXT PRIMARY KEY,
+  tip TEXT NOT NULL, imported_at INTEGER NOT NULL)`)
+		return err
+	}); err != nil {
+		return fmt.Errorf("creating imported ref tips: %w", err)
+	}
+	// The signature status and signer of the Trace note a hint came from.
+	if err := migrateVersion(db, 27, func(tx *sql.Tx) error {
+		for _, column := range []string{"signature", "signer"} {
+			present, err := hasColumn(tx, "imported_attributions", column)
+			if err != nil {
+				return err
+			}
+			if !present {
+				if _, err := tx.Exec("ALTER TABLE imported_attributions ADD COLUMN " + column + " TEXT NOT NULL DEFAULT ''"); err != nil {
+					return err
+				}
+			}
+		}
+		// Hints imported before signatures were checked are read again.
+		_, err := tx.Exec(`DELETE FROM imported_refs WHERE source='trace-notes'`)
+		return err
+	}); err != nil {
+		return fmt.Errorf("adding imported note signatures: %w", err)
+	}
+	// The pull request commit a carried Trace note took a range from.
+	if err := migrateVersion(db, 28, func(tx *sql.Tx) error {
+		present, err := hasColumn(tx, "imported_attributions", "carried_from")
+		if err != nil {
+			return err
+		}
+		if !present {
+			if _, err := tx.Exec("ALTER TABLE imported_attributions ADD COLUMN carried_from TEXT NOT NULL DEFAULT ''"); err != nil {
+				return err
+			}
+		}
+		_, err = tx.Exec(`DELETE FROM imported_refs WHERE source='trace-notes'`)
+		return err
+	}); err != nil {
+		return fmt.Errorf("adding carried note sources: %w", err)
+	}
+	// The one-line turn intent a Trace note can carry.
+	if err := migrateVersion(db, 29, func(tx *sql.Tx) error {
+		present, err := hasColumn(tx, "imported_attributions", "intent")
+		if err != nil {
+			return err
+		}
+		if !present {
+			if _, err := tx.Exec("ALTER TABLE imported_attributions ADD COLUMN intent TEXT NOT NULL DEFAULT ''"); err != nil {
+				return err
+			}
+		}
+		_, err = tx.Exec(`DELETE FROM imported_refs WHERE source='trace-notes'`)
+		return err
+	}); err != nil {
+		return fmt.Errorf("adding imported turn intents: %w", err)
+	}
 	return nil
 }

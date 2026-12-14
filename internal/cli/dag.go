@@ -8,8 +8,19 @@ import (
 	"github.com/spf13/cobra"
 )
 
+func shortOpID(id string) string {
+	if len(id) > 8 {
+		return id[:8]
+	}
+	return id
+}
+
 func dagCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
+	var limit int
 	cmd := &cobra.Command{Use: "dag", Short: "Show the causal graph of edits (parent pointers)", RunE: func(c *cobra.Command, _ []string) error {
+		if limit < 0 {
+			return fmt.Errorf("limit must not be negative")
+		}
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
 			return err
@@ -27,7 +38,13 @@ func dagCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			Parent   string   `json:"parent,omitempty"`
 			Children []string `json:"children,omitempty"`
 		}
-		rows, err := e.DB.Query("SELECT id,path,kind,source,COALESCE(parent_op_id,'') FROM ops ORDER BY at ASC")
+		q := "SELECT id,path,kind,source,COALESCE(parent_op_id,'') FROM ops ORDER BY at ASC, id ASC"
+		var args []any
+		if limit > 0 {
+			q += " LIMIT ?"
+			args = append(args, limit)
+		}
+		rows, err := e.DB.Query(q, args...)
 		if err != nil {
 			return err
 		}
@@ -52,7 +69,7 @@ func dagCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				}
 			}
 		}
-		var out []*node
+		out := make([]*node, 0, len(order))
 		for _, id := range order {
 			out = append(out, nodes[id])
 		}
@@ -64,13 +81,14 @@ func dagCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			if n.Parent != "" {
 				indent = "  "
 			}
-			fmt.Fprintf(c.OutOrStdout(), "%s%s %s %s", indent, n.ID[:8], n.Source, n.Path)
+			fmt.Fprintf(c.OutOrStdout(), "%s%s %s %s", indent, shortOpID(n.ID), n.Source, n.Path)
 			if n.Parent != "" {
-				fmt.Fprintf(c.OutOrStdout(), " (parent %s)", n.Parent[:8])
+				fmt.Fprintf(c.OutOrStdout(), " (parent %s)", shortOpID(n.Parent))
 			}
 			fmt.Fprintln(c.OutOrStdout())
 		}
 		return nil
 	}}
+	cmd.Flags().IntVar(&limit, "limit", 500, "maximum operations to show (0 for all)")
 	return cmd
 }

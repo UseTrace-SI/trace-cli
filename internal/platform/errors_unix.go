@@ -18,3 +18,7 @@ func IsDirNotEmpty(err error) bool {
 func IsCrossDevice(err error) bool {
 	return errors.Is(err, syscall.EXDEV)
 }
+
+// IsSharingViolation reports whether err is a Windows sharing violation;
+// Unix has none.
+func IsSharingViolation(error) bool { return false }

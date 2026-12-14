@@ -104,3 +104,52 @@ func TestImportAgentHistoryErrors(t *testing.T) {
 		t.Fatalf("path with other source error = %v", err)
 	}
 }
+
+// Imported turns have no step, so search names their session, which
+// trace messages --session opens.
+func TestSearchFindsImportedTurns(t *testing.T) {
+	root := competitiveRepo(t)
+	dir := filepath.Join(root, ".continue", "sessions")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	session := `{"sessionId":"c1","title":"t","history":[
+		{"message":{"role":"user","content":"backfilled zebrafish question"}},
+		{"message":{"role":"assistant","content":"backfilled answer"}}]}`
+	if err := os.WriteFile(filepath.Join(dir, "c1.json"), []byte(session), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runImport(t, root, "--from", "continue"); err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	if err := func() error {
+		e, err := engine.Open(root)
+		if err != nil {
+			return err
+		}
+		defer e.Close()
+		return e.DB.QueryRow("SELECT id FROM sessions WHERE source='continue'").Scan(&id)
+	}(); err != nil {
+		t.Fatal(err)
+	}
+	jsonOut := false
+	out, err := runTestCommand(t, searchCommand(&root, &jsonOut), "zebrafish", "--source", "history")
+	if err != nil || !strings.Contains(out, "session "+id+"  continue (imported)  backfilled zebrafish question") {
+		t.Fatalf("text search: %v\n%s", err, out)
+	}
+	out, err = runTestCommand(t, searchCommand(&root, &jsonOut), "zebrafish", "--source", "history", "--compact")
+	if err != nil || !strings.Contains(out, "history  "+id+"  imported_turn  backfilled zebrafish question") {
+		t.Fatalf("compact search: %v\n%s", err, out)
+	}
+	jsonOut = true
+	out, err = runTestCommand(t, searchCommand(&root, &jsonOut), "zebrafish", "--source", "history")
+	if err != nil || !strings.Contains(out, `"kind":"imported_turn","id":"`+id+`"`) || strings.Contains(out, `"step"`) {
+		t.Fatalf("json search: %v\n%s", err, out)
+	}
+	jsonOut = false
+	out, err = runTestCommand(t, messagesCommand(&root, &jsonOut), "--session", id)
+	if err != nil || !strings.Contains(out, "backfilled answer") {
+		t.Fatalf("messages --session: %v\n%s", err, out)
+	}
+}

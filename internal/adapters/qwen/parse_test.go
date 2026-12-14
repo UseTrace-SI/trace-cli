@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/UseTrace-SI/trace-cli/internal/event"
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
 func TestParse(t *testing.T) {
@@ -19,12 +20,12 @@ func TestParse(t *testing.T) {
 	}{
 		{"SessionStart", `{"session_id":"s","hook_event_name":"SessionStart"}`, event.SessionStart, 1},
 		{"UserPromptSubmit", `{"session_id":"s","submitted_prompt":"fix it"}`, event.TurnStart, 1},
-		{"PostToolUse", `{"session_id":"s","tool_name":"write_file","tool_input":{"file_path":"/repo/a.go"}}`, event.ToolEdit, 1},
+		{"PostToolUse", `{"session_id":"s","tool_name":"write_file","tool_input":{"file_path":` + testpath.JSON("/repo/a.go") + `}}`, event.ToolEdit, 1},
 		{"Stop", `{"session_id":"s","last_assistant_message":"done"}`, event.ToolEdit, 3},
 		{"SessionEnd", `{"session_id":"s"}`, event.ToolEdit, 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := Parse(tc.name, []byte(tc.body), "/repo")
+			got, err := Parse(tc.name, []byte(tc.body), testpath.Abs("/repo"))
 			if err != nil || len(got) != tc.count || got[0].Kind != tc.kind || got[0].AgentSessionID != "s" {
 				t.Fatalf("Parse() = %+v, %v", got, err)
 			}
@@ -36,19 +37,19 @@ func TestParse(t *testing.T) {
 			}
 		})
 	}
-	if got, err := Parse("UserPromptSubmit", []byte(`{"session_id":"s","prompt":"internal tool continuation"}`), "/repo"); err != nil || len(got) != 0 {
+	if got, err := Parse("UserPromptSubmit", []byte(`{"session_id":"s","prompt":"internal tool continuation"}`), testpath.Abs("/repo")); err != nil || len(got) != 0 {
 		t.Fatalf("continuation opened a turn: %+v, %v", got, err)
 	}
-	if got, err := Parse("Stop", []byte(`{"session_id":"s","agent_id":"child"}`), "/repo"); err != nil || len(got) != 0 {
+	if got, err := Parse("Stop", []byte(`{"session_id":"s","agent_id":"child"}`), testpath.Abs("/repo")); err != nil || len(got) != 0 {
 		t.Fatalf("subagent closed parent turn: %+v, %v", got, err)
 	}
-	if got, err := Parse("StopFailure", []byte(`{"session_id":"s"}`), "/repo"); err != nil || len(got) != 2 || got[0].Kind != event.ToolEdit || got[1].Kind != event.TurnEnd {
+	if got, err := Parse("StopFailure", []byte(`{"session_id":"s"}`), testpath.Abs("/repo")); err != nil || len(got) != 2 || got[0].Kind != event.ToolEdit || got[1].Kind != event.TurnEnd {
 		t.Fatalf("failed turn not closed with a scan: %+v, %v", got, err)
 	}
-	if got, err := Parse("PostToolUse", []byte(`{"session_id":"s","cwd":"/repo/sub","tool_name":"write_file","tool_input":{"file_path":"a.go"}}`), "/repo"); err != nil || len(got) != 1 || len(got[0].Paths) != 1 || got[0].Paths[0] != "/repo/sub/a.go" {
+	if got, err := Parse("PostToolUse", []byte(`{"session_id":"s","cwd":`+testpath.JSON("/repo/sub")+`,"tool_name":"write_file","tool_input":{"file_path":"a.go"}}`), testpath.Abs("/repo")); err != nil || len(got) != 1 || len(got[0].Paths) != 1 || got[0].Paths[0] != testpath.Abs("/repo/sub/a.go") {
 		t.Fatalf("relative tool path: %+v, %v", got, err)
 	}
-	if got, err := Parse("SessionStart", []byte(`{}`), "/repo"); err != nil || len(got) != 0 {
+	if got, err := Parse("SessionStart", []byte(`{}`), testpath.Abs("/repo")); err != nil || len(got) != 0 {
 		t.Fatalf("missing session identity: %+v, %v", got, err)
 	}
 }

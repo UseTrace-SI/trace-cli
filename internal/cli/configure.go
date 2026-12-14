@@ -7,7 +7,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/UseTrace-SI/trace-cli/internal/gitx"
 	"github.com/spf13/cobra"
 )
 
@@ -20,21 +19,23 @@ func configureCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		settings := []struct {
+		type setting struct {
 			Key   string
 			Value string
 			Apply func(string) error
-		}{
-			{"commit-trailer", onOff(gitx.TrailerEnabled(root)), func(v string) error {
+		}
+		var settings []setting
+		for _, sw := range switches {
+			settings = append(settings, setting{sw.key, onOff(sw.get(root)), func(v string) error {
 				switch strings.ToLower(v) {
 				case "on", "true", "1":
-					return gitx.EnableTrailer(root)
+					return sw.set(root, true)
 				case "off", "false", "0":
-					return gitx.DisableTrailer(root)
+					return sw.set(root, false)
 				default:
 					return fmt.Errorf("value must be on or off")
 				}
-			}},
+			}})
 		}
 		if *jsonOutput {
 			m := map[string]string{}

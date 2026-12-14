@@ -1,0 +1,52 @@
+name: Trace notes carry
+description: >-
+  Keep Trace attribution on the default branch after a squash or rebase merge:
+  builds the new commits' Git notes from the pull request's notes and pushes them.
+branding:
+  icon: git-merge
+  color: gray-dark
+inputs:
+  signing-key:
+    description: >-
+      A 64-hex-digit Ed25519 seed (store it as a secret). List its public key in
+      .trace-keys so reviewers trust carried notes. Without it, carried notes read as unverified.
+    required: false
+    default: ""
+  token:
+    description: Token used to find the merged pull request and push refs/notes/trace.
+    required: false
+    default: ${{ github.token }}
+  trace-version:
+    description: Trace release to install, such as v0.0.4, or latest.
+    required: false
+    default: latest
+  include-unverified:
+    description: Also carry ranges from unsigned notes and untrusted keys (such notes are left unsigned).
+    required: false
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - name: Install Trace
+      shell: sh
+      env:
+        TRACE_VERSION: ${{ inputs.trace-version }}
+      run: |
+        set -eu
+        dir="$RUNNER_TEMP/trace-bin"
+        if [ "$TRACE_VERSION" = latest ]; then
+          sh "$GITHUB_ACTION_PATH/../../scripts/install.sh" --install-dir "$dir"
+        else
+          sh "$GITHUB_ACTION_PATH/../../scripts/install.sh" --version "$TRACE_VERSION" --install-dir "$dir"
+        fi
+        echo "$dir" >> "$GITHUB_PATH"
+    - name: Carry notes
+      shell: sh
+      env:
+        CARRY_BEFORE: ${{ github.event.before }}
+        CARRY_AFTER: ${{ github.event.after }}
+        CARRY_INCLUDE_UNVERIFIED: ${{ inputs.include-unverified }}
+        GH_TOKEN: ${{ inputs.token }}
+        TRACE_NOTES_SIGNING_KEY: ${{ inputs.signing-key }}
+        TRACE_HOME: ${{ runner.temp }}/trace-home
+      run: sh "$GITHUB_ACTION_PATH/carry.sh"

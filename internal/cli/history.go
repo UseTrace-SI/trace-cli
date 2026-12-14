@@ -31,6 +31,7 @@ type logRow struct {
 	Time         int64  `json:"time"`
 	Agent        string `json:"agent"`
 	Prompt       string `json:"prompt"`
+	Intent       string `json:"intent"`
 	FilesChanged int    `json:"files_changed"`
 	Tag          string `json:"tag"`
 }
@@ -62,6 +63,7 @@ func logCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			if err := rows.Scan(&r.Step, &r.Time, &r.Agent, &r.Prompt, &r.Tag, &r.FilesChanged); err != nil {
 				return fmt.Errorf("reading history: %w", err)
 			}
+			r.Intent = textutil.Intent(r.Prompt)
 			r.Prompt = textutil.Truncate(r.Prompt, 60)
 			out = append(out, r)
 		}
@@ -76,12 +78,12 @@ func logCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}
 		for _, r := range out {
 			if accessible() {
-				if _, err := fmt.Fprintf(c.OutOrStdout(), "Step %d at %s by %s, %d files changed. Prompt: %s\n", r.Step, time.UnixMilli(r.Time).Format(time.RFC3339), r.Agent, r.FilesChanged, r.Prompt); err != nil {
+				if _, err := fmt.Fprintf(c.OutOrStdout(), "Step %d at %s by %s, %d files changed. Intent: %s\n", r.Step, time.UnixMilli(r.Time).Format(time.RFC3339), r.Agent, r.FilesChanged, r.Intent); err != nil {
 					return err
 				}
 				continue
 			}
-			if _, err := fmt.Fprintf(c.OutOrStdout(), "%d\t%s\t%s\t%d files\t%s\n", r.Step, time.UnixMilli(r.Time).Format(time.RFC3339), r.Agent, r.FilesChanged, r.Prompt); err != nil {
+			if _, err := fmt.Fprintf(c.OutOrStdout(), "%d\t%s\t%s\t%d files\t%s\n", r.Step, time.UnixMilli(r.Time).Format(time.RFC3339), r.Agent, r.FilesChanged, r.Intent); err != nil {
 				return err
 			}
 		}
@@ -181,11 +183,11 @@ func showCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return err
 		}
 		defer e.Close()
-		var prompt, reasoning, tools, agent string
+		var prompt, reasoning, tools, agent, model string
 		var tokensIn, tokensOut int64
 		var tag string
-		err = e.DB.QueryRow(`SELECT COALESCE(t.prompt,''),COALESCE(t.reasoning,''),COALESCE(t.tool_calls,''),COALESCE(s.agent,''),COALESCE(t.tokens_in,0),COALESCE(t.tokens_out,0),COALESCE(k.tag,'')
-			FROM keyframes k LEFT JOIN turns t ON t.id=k.turn_id LEFT JOIN sessions s ON s.id=t.session_id WHERE k.seq=?`, seq).Scan(&prompt, &reasoning, &tools, &agent, &tokensIn, &tokensOut, &tag)
+		err = e.DB.QueryRow(`SELECT COALESCE(t.prompt,''),COALESCE(t.reasoning,''),COALESCE(t.tool_calls,''),COALESCE(s.agent,''),COALESCE(t.tokens_in,0),COALESCE(t.tokens_out,0),COALESCE(k.tag,''),COALESCE(t.model,'')
+			FROM keyframes k LEFT JOIN turns t ON t.id=k.turn_id LEFT JOIN sessions s ON s.id=t.session_id WHERE k.seq=?`, seq).Scan(&prompt, &reasoning, &tools, &agent, &tokensIn, &tokensOut, &tag, &model)
 		if err != nil {
 			return fmt.Errorf("finding step: %w", err)
 		}
@@ -244,10 +246,17 @@ func showCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			diffText += "\n... file content truncated at 1 MiB; the diff may be incomplete\n"
 		}
 		result := map[string]any{"step": seq, "tag": tag, "agent": agent, "prompt": prompt, "reasoning": reasoning, "tool_calls": tools, "tokens_in": tokensIn, "tokens_out": tokensOut, "files": files, "symbols": symbols, "diff": diffText, "truncated": truncated}
+		if model != "" {
+			result["model"] = model
+		}
 		if *jsonOutput {
 			return json.NewEncoder(c.OutOrStdout()).Encode(result)
 		}
-		_, err = fmt.Fprintf(c.OutOrStdout(), "Step %d (%s, %s)\nPrompt: %s\nReasoning: %s\nTools: %s\n", seq, tag, agent, prompt, reasoning, tools)
+		who := agent
+		if model != "" {
+			who += ", " + model
+		}
+		_, err = fmt.Fprintf(c.OutOrStdout(), "Step %d (%s, %s)\nPrompt: %s\nReasoning: %s\nTools: %s\n", seq, tag, who, prompt, reasoning, tools)
 		if err != nil {
 			return err
 		}

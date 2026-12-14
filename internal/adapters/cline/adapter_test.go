@@ -3,11 +3,13 @@ package cline
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/UseTrace-SI/trace-cli/internal/event"
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
 func TestInstallPreservesUserHook(t *testing.T) {
@@ -39,7 +41,8 @@ func TestInstallPreservesUserHook(t *testing.T) {
 		t.Fatalf("hook %s %v", b, err)
 	}
 	info, err := os.Stat(p)
-	if err != nil || info.Mode()&0100 == 0 {
+	// Windows has no executable bit; Cline runs the hook through a shell.
+	if err != nil || (runtime.GOOS != "windows" && info.Mode()&0100 == 0) {
 		t.Fatalf("hook not executable: %v", err)
 	}
 	if err := Uninstall(root); err != nil {
@@ -96,7 +99,7 @@ func TestManagedHooksPreserveEditsAndAllowRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := path(root, "TaskStart")
-	old := hookBody("/old/path/trace", root, "TaskStart")
+	old := hookBody(testpath.Abs("/old/path/trace"), root, "TaskStart")
 	if err := os.WriteFile(p, []byte(old), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +117,7 @@ func TestManagedHooksPreserveEditsAndAllowRefresh(t *testing.T) {
 	if HasProjectHook(root, "TaskStart") {
 		t.Fatal("modified project hook suppressed global capture")
 	}
-	if err := os.WriteFile(p, []byte(hookBody("/usr/local/bin/trace", "/old/repository", "TaskStart")), 0700); err != nil {
+	if err := os.WriteFile(p, []byte(hookBody(testpath.Abs("/usr/local/bin/trace"), testpath.Abs("/old/repository"), "TaskStart")), 0700); err != nil {
 		t.Fatal(err)
 	}
 	if HasProjectHook(root, "TaskStart") {
@@ -166,13 +169,13 @@ func TestWorkspaceRelativeToolPath(t *testing.T) {
 	for _, tt := range []struct {
 		name, body, path string
 	}{
-		{"nested", `{"taskId":"s","workspaceRoots":["/repo/sub"],"postToolUse":{"toolName":"write_to_file","success":true,"parameters":{"path":"main.go"}}}`, "/repo/sub/main.go"},
-		{"absolute", `{"taskId":"s","workspaceRoots":["/repo/sub","/repo/other"],"postToolUse":{"toolName":"read_file","success":true,"parameters":{"path":"/repo/main.go"}}}`, "/repo/main.go"},
-		{"ambiguous", `{"taskId":"s","workspaceRoots":["/repo/sub","/repo/other"],"postToolUse":{"toolName":"write_to_file","success":true,"parameters":{"path":"main.go"}}}`, ""},
+		{"nested", `{"taskId":"s","workspaceRoots":[` + testpath.JSON("/repo/sub") + `],"postToolUse":{"toolName":"write_to_file","success":true,"parameters":{"path":"main.go"}}}`, testpath.Abs("/repo/sub/main.go")},
+		{"absolute", `{"taskId":"s","workspaceRoots":[` + testpath.JSON("/repo/sub") + `,` + testpath.JSON("/repo/other") + `],"postToolUse":{"toolName":"read_file","success":true,"parameters":{"path":` + testpath.JSON("/repo/main.go") + `}}}`, testpath.Abs("/repo/main.go")},
+		{"ambiguous", `{"taskId":"s","workspaceRoots":[` + testpath.JSON("/repo/sub") + `,` + testpath.JSON("/repo/other") + `],"postToolUse":{"toolName":"write_to_file","success":true,"parameters":{"path":"main.go"}}}`, ""},
 		{"invalid workspace", `{"taskId":"s","workspaceRoots":["relative"],"postToolUse":{"toolName":"write_to_file","success":true,"parameters":{"path":"main.go"}}}`, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := Parse("PostToolUse", []byte(tt.body), "/repo")
+			got, err := Parse("PostToolUse", []byte(tt.body), testpath.Abs("/repo"))
 			if err != nil || len(got) != 1 {
 				t.Fatalf("events: %+v, %v", got, err)
 			}
@@ -188,14 +191,14 @@ func TestMultiFileReads(t *testing.T) {
 		name, params string
 		want         []string
 	}{
-		{"file requests", `{"files":[{"path":"a.go"},{"file_path":"b.go"},{"filePath":"a.go"},{"path":"cline://cache/secret"}]}`, []string{"/repo/sub/a.go", "/repo/sub/b.go"}},
-		{"alternate lists", `{"file_paths":["a.go","b.go"],"paths":["b.go","c.go"]}`, []string{"/repo/sub/b.go", "/repo/sub/c.go", "/repo/sub/a.go"}},
-		{"bare array", `["a.go",{"path":"b.go"}]`, []string{"/repo/sub/a.go", "/repo/sub/b.go"}},
-		{"bare string", `"a.go"`, []string{"/repo/sub/a.go"}},
+		{"file requests", `{"files":[{"path":"a.go"},{"file_path":"b.go"},{"filePath":"a.go"},{"path":"cline://cache/secret"}]}`, []string{testpath.Abs("/repo/sub/a.go"), testpath.Abs("/repo/sub/b.go")}},
+		{"alternate lists", `{"file_paths":["a.go","b.go"],"paths":["b.go","c.go"]}`, []string{testpath.Abs("/repo/sub/b.go"), testpath.Abs("/repo/sub/c.go"), testpath.Abs("/repo/sub/a.go")}},
+		{"bare array", `["a.go",{"path":"b.go"}]`, []string{testpath.Abs("/repo/sub/a.go"), testpath.Abs("/repo/sub/b.go")}},
+		{"bare string", `"a.go"`, []string{testpath.Abs("/repo/sub/a.go")}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			body := `{"taskId":"s","workspaceRoots":["/repo/sub"],"postToolUse":{"toolName":"read_files","success":true,"parameters":` + tt.params + `}}`
-			got, err := Parse("PostToolUse", []byte(body), "/repo")
+			body := `{"taskId":"s","workspaceRoots":[` + testpath.JSON("/repo/sub") + `],"postToolUse":{"toolName":"read_files","success":true,"parameters":` + tt.params + `}}`
+			got, err := Parse("PostToolUse", []byte(body), testpath.Abs("/repo"))
 			if err != nil || len(got) != 1 || got[0].Kind != event.FileRead || !slices.Equal(got[0].Paths, tt.want) {
 				t.Fatalf("events: %+v, %v; want %v", got, err, tt.want)
 			}

@@ -137,17 +137,25 @@ func Override(program string) string {
 }
 
 // Program resolves a companion executable, honouring the TRACE_BRAIN_BIN and
-// TRACE_GRAPH_BIN overrides before PATH.
+// TRACE_GRAPH_BIN overrides before PATH and a sibling executable beside trace.
 func Program(program string) (string, error) {
-	name := program
 	if override := Override(program); override != "" {
-		name = override
+		exe, err := exec.LookPath(override)
+		if err != nil {
+			return "", err
+		}
+		return filepath.Abs(exe)
 	}
-	exe, err := exec.LookPath(name)
-	if err != nil {
-		return "", err
+	if exe, err := exec.LookPath(program); err == nil {
+		return filepath.Abs(exe)
 	}
-	return filepath.Abs(exe)
+	if self, err := os.Executable(); err == nil {
+		candidate := filepath.Join(filepath.Dir(self), platform.ProgramFile(program))
+		if info, stErr := os.Stat(candidate); stErr == nil && !info.IsDir() && platform.IsProgram(info) {
+			return filepath.Abs(candidate)
+		}
+	}
+	return "", exec.ErrNotFound
 }
 
 // run never starts a shell, exposes subprocess output in errors, or leaves a

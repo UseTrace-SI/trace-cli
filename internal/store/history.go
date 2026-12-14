@@ -21,7 +21,7 @@ func ImportTables() []string {
 
 var HistoryColumns = map[string][]string{
 	"sessions":          {"id", "agent", "agent_sid", "worktree", "started_at", "ended_at", "forked_from", "source"},
-	"turns":             {"id", "session_id", "seq", "prompt", "reasoning", "tool_calls", "files_read", "started_at", "ended_at", "tokens_in", "tokens_out", "cost_usd"},
+	"turns":             {"id", "session_id", "seq", "prompt", "reasoning", "tool_calls", "files_read", "started_at", "ended_at", "tokens_in", "tokens_out", "cost_usd", "model"},
 	"keyframes":         {"id", "turn_id", "seq", "manifest_hash", "git_head", "tag", "created_at"},
 	"ops":               {"id", "turn_id", "session_id", "path", "kind", "start_line", "end_line", "before_hash", "after_hash", "source", "at", "detail", "actor", "parent_op_id"},
 	"commits":           {"sha", "keyframe_id", "at", "patch_id", "rewrite_kind", "rewritten_from", "attribution"},

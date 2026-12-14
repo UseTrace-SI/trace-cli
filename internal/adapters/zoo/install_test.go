@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/UseTrace-SI/trace-cli/internal/fakebin"
 )
 
 func TestSetupArchiveAndPreservation(t *testing.T) {
@@ -88,11 +90,8 @@ func TestObserverFiltersWorkspacesAndForwardsTaskLifecycle(t *testing.T) {
 	}
 	dir := t.TempDir()
 	log := filepath.Join(dir, "events")
-	binary := filepath.Join(dir, "fake-trace")
-	if err := os.WriteFile(binary, []byte("#!/bin/sh\nprintf '%s ' \"$3\" >> \"$TRACE_ZOO_LOG\"\ncat >> \"$TRACE_ZOO_LOG\"\nprintf '\\n' >> \"$TRACE_ZOO_LOG\"\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	quoted, err := json.Marshal(binary)
+	// The bridge runs TRACE hook zoo KIND.
+	quoted, err := json.Marshal(fakebin.Path(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,8 +142,14 @@ setImmediate(() => {
   if (api.listenerCount('taskStarted') !== 0) throw Error('listeners not removed');
 })().catch(e => { console.error(e); process.exitCode=1; });`
 	cmd := exec.Command(node, "-e", script, bridge)
-	cmd.Env = append(os.Environ(), "TRACE_TEST_ROOT="+dir, "TRACE_ZOO_LOG="+log)
+	cmd.Env = append(append(os.Environ(), "TRACE_TEST_ROOT="+dir, "TRACE_ZOO_LOG="+log), fakebin.Env(log, 3)...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("observer lifecycle: %v: %s", err, out)
 	}
+}
+
+// TestMain lets the test binary stand in for trace in plugin tests.
+func TestMain(m *testing.M) {
+	fakebin.Main()
+	os.Exit(m.Run())
 }

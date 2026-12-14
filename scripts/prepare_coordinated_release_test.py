@@ -5,6 +5,7 @@ import pathlib
 import tarfile
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 from urllib.parse import urlsplit
 from prepare_coordinated_release import prepare
@@ -118,6 +119,27 @@ class ReleaseTest(unittest.TestCase):
         self.contents['/stack.json'] = json.dumps(self.stack).encode()
         with self.assertRaisesRegex(ValueError, 'incomplete coordinated'):prepare(self.version, self.root / 'release', self.origin)
         self.assertFalse((self.root / 'release').exists())
+
+    def test_windows_zip_bundles_are_validated_alongside_unix_tarballs(self):
+        sums = self.contents[self.sum_path].decode().splitlines()
+        for arch in ('arm64', 'amd64'):
+            name = f'trace_{self.version}_windows_{arch}.zip'
+            buffer = io.BytesIO()
+            with zipfile.ZipFile(buffer, 'w') as archive:
+                for file in ('trace.exe', 'trace-brain.exe', 'trace-graph.exe', 'stack.json', 'LICENSE', 'THIRD_PARTY_NOTICES'):
+                    value = json.dumps(self.stack).encode() if file == 'stack.json' else b'MZfixture'
+                    archive.writestr(file, value)
+            value = buffer.getvalue()
+            self.contents['/downloads/v' + self.version + '/' + name] = value
+            self.stack['artifacts'].append({'name': name, 'bytes': len(value)})
+            sums.append(hashlib.sha256(value).hexdigest().upper() + '  *' + name)
+        self.contents['/stack.json'] = json.dumps(self.stack).encode()
+        self.contents[self.sum_path] = ('\n'.join(sums) + '\n').encode()
+        out = self.root / 'release-with-windows'
+        stack = prepare(self.version, out, self.origin)
+        self.assertEqual(len(stack['artifacts']), 6)
+        for item in self.stack['artifacts']:
+            self.assertEqual((out / item['name']).read_bytes(), self.contents['/downloads/v' + self.version + '/' + item['name']])
 
     def test_requests_identify_the_release_tooling(self):
         prepare(self.version, self.root / 'release', self.origin)

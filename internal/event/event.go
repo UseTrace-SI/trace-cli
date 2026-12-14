@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
@@ -48,7 +49,10 @@ type Event struct {
 	Paths           []string   `json:"paths,omitempty"`
 	Lines           *LineRange `json:"lines,omitempty"`
 	TranscriptPath  string     `json:"transcript_path,omitempty"`
-	GitSHA          string     `json:"git_sha,omitempty"`
+	// Model is the model the agent reported for the turn, when it reports
+	// one. It is never inferred.
+	Model  string `json:"model,omitempty"`
+	GitSHA string `json:"git_sha,omitempty"`
 	// GitPrevious and GitAction come from the reflog entry for GitSHA (for
 	// example "commit (amend)" or "rebase (pick)"); GitSources names the
 	// commits a sequencer was copying. For git_rewrite, GitAction is the
@@ -122,6 +126,7 @@ func (e Event) Sanitized() Event {
 		e.ToolUseID = ""
 	}
 	e.Text = r.Text(e.Text)
+	e.Model = CleanModel(e.Model)
 	e.Raw = nil
 	paths := make([]string, 0, len(e.Paths))
 	for _, path := range e.Paths {
@@ -137,4 +142,30 @@ func (e Event) Sanitized() Event {
 		e.At = time.Now().UnixMilli()
 	}
 	return e
+}
+
+// MaxModelLen bounds a recorded model name.
+const MaxModelLen = 100
+
+// CleanModel returns model when it looks like a model identifier, such as
+// "claude-opus-5-5", "gpt-5.2-codex" or "openrouter/qwen/qwen3:8b", and ""
+// otherwise. Agents' placeholder names in angle brackets are rejected, and a
+// name the redactor would change is dropped rather than stored.
+func CleanModel(model string) string {
+	model = strings.TrimSpace(model)
+	if model == "" || len(model) > MaxModelLen {
+		return ""
+	}
+	for _, c := range model {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		case strings.ContainsRune("._:/@+-", c):
+		default:
+			return ""
+		}
+	}
+	if (redact.Redactor{}).Text(model) != model {
+		return ""
+	}
+	return model
 }

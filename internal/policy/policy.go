@@ -1,0 +1,396 @@
+// Package policy checks the lines a range of commits added against the
+// rules in a repository's committed .trace-policy file.
+package policy
+
+import (
+	"bufio"
+	"bytes"
+	"fmt"
+	"path"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/UseTrace-SI/trace-cli/internal/gitx"
+	"github.com/UseTrace-SI/trace-cli/internal/notesig"
+	"github.com/UseTrace-SI/trace-cli/internal/report"
+)
+
+// File is the policy file at the repository root.
+const File = ".trace-policy"
+
+// MaxBytes bounds a policy file.
+const MaxBytes = 64 << 10
+
+// Rule kinds.
+const (
+	RequireSignedNotes = "require-signed-notes"
+	MaxAIShare         = "max-ai-share"
+	ForbidAgent        = "forbid-agent"
+	ForbidModel        = "forbid-model"
+	RequireReview      = "require-review"
+)
+
+// ReviewTrailer is the commit trailer that records a human review.
+const ReviewTrailer = "Reviewed-by"
+
+// Rule is one line of a policy file.
+type Rule struct {
+	// Line is the rule's line in the policy file.
+	Line int    `json:"line"`
+	Kind string `json:"kind"`
+	// Glob limits the rule to matching paths; empty matches every path.
+	Glob string `json:"glob,omitempty"`
+	// Percent is max-ai-share's limit.
+	Percent float64 `json:"percent,omitempty"`
+	// Name is forbid-agent's agent or forbid-model's model pattern.
+	Name string `json:"name,omitempty"`
+}
+
+func (r Rule) String() string {
+	parts := []string{r.Kind}
+	switch r.Kind {
+	case MaxAIShare:
+		parts = append(parts, strconv.FormatFloat(r.Percent, 'f', -1, 64)+"%")
+	case ForbidAgent, ForbidModel:
+		parts = append(parts, r.Name)
+	}
+	if r.Glob != "" {
+		parts = append(parts, r.Glob)
+	}
+	return strings.Join(parts, " ")
+}
+
+// Parse reads a policy file: one rule per line, # starts a comment.
+//
+//	require-signed-notes
+//	max-ai-share PERCENT% [GLOB]
+//	forbid-agent AGENT [GLOB]
+//	forbid-model MODEL-PATTERN [GLOB]
+//	require-review GLOB
+func Parse(data []byte) ([]Rule, error) {
+	if len(data) > MaxBytes {
+		return nil, fmt.Errorf("%s is larger than %d bytes", File, MaxBytes)
+	}
+	var rules []Rule
+	sc := bufio.NewScanner(bytes.NewReader(data))
+	for n := 1; sc.Scan(); n++ {
+		text := sc.Text()
+		if i := strings.IndexByte(text, '#'); i >= 0 {
+			text = text[:i]
+		}
+		f := strings.Fields(text)
+		if len(f) == 0 {
+			continue
+		}
+		bad := func(format string, args ...any) error {
+			return fmt.Errorf("%s line %d: %s", File, n, fmt.Sprintf(format, args...))
+		}
+		r := Rule{Line: n, Kind: f[0]}
+		args := f[1:]
+		switch r.Kind {
+		case RequireSignedNotes:
+			if len(args) != 0 {
+				return nil, bad("%s takes no arguments", r.Kind)
+			}
+		case MaxAIShare:
+			if len(args) < 1 || len(args) > 2 {
+				return nil, bad("use: %s PERCENT%% [GLOB]", r.Kind)
+			}
+			p, err := strconv.ParseFloat(strings.TrimSuffix(args[0], "%"), 64)
+			if err != nil || !strings.HasSuffix(args[0], "%") || p < 0 || p > 100 {
+				return nil, bad("%q is not a percentage such as 60%%", args[0])
+			}
+			r.Percent = p
+			args = args[1:]
+		case ForbidAgent, ForbidModel:
+			if len(args) < 1 || len(args) > 2 {
+				return nil, bad("use: %s NAME [GLOB]", r.Kind)
+			}
+			r.Name = args[0]
+			if _, err := path.Match(r.Name, ""); err != nil {
+				return nil, bad("invalid pattern %q", r.Name)
+			}
+			args = args[1:]
+		case RequireReview:
+			if len(args) != 1 {
+				return nil, bad("use: %s GLOB", r.Kind)
+			}
+		default:
+			return nil, bad("unknown rule %q", r.Kind)
+		}
+		if len(args) == 1 {
+			if err := validGlob(args[0]); err != nil {
+				return nil, bad("%v", err)
+			}
+			r.Glob = args[0]
+		}
+		rules = append(rules, r)
+	}
+	if err := sc.Err(); err != nil {
+		return nil, err
+	}
+	if len(rules) == 0 {
+		return nil, fmt.Errorf("%s has no rules", File)
+	}
+	return rules, nil
+}
+
+func validGlob(g string) error {
+	if strings.HasPrefix(g, "/") || strings.Contains(g, "\\") {
+		return fmt.Errorf("glob %q must be a relative path with / separators", g)
+	}
+	for _, seg := range strings.Split(g, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return fmt.Errorf("glob %q has an empty, . or .. segment", g)
+		}
+		if seg == "**" {
+			continue
+		}
+		if strings.Contains(seg, "**") {
+			return fmt.Errorf("glob %q: ** must be a whole segment", g)
+		}
+		if _, err := path.Match(seg, ""); err != nil {
+			return fmt.Errorf("invalid glob %q", g)
+		}
+	}
+	return nil
+}
+
+// Match reports whether a repository-relative path matches glob: segments
+// match with path.Match, and a ** segment matches any number of segments.
+// An empty glob matches everything.
+func Match(glob, p string) bool {
+	if glob == "" {
+		return true
+	}
+	return matchSegments(strings.Split(glob, "/"), strings.Split(p, "/"))
+}
+
+func matchSegments(g, p []string) bool {
+	for len(g) > 0 {
+		if g[0] == "**" {
+			for i := 0; i <= len(p); i++ {
+				if matchSegments(g[1:], p[i:]) {
+					return true
+				}
+			}
+			return false
+		}
+		if len(p) == 0 {
+			return false
+		}
+		if ok, _ := path.Match(g[0], p[0]); !ok {
+			return false
+		}
+		g, p = g[1:], p[1:]
+	}
+	return len(p) == 0
+}
+
+// Load reads the policy committed at rev.
+func Load(root, rev string) ([]Rule, error) {
+	blob, ok, err := gitx.BlobAt(root, rev, File)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, fmt.Errorf("no %s at %s", File, rev[:min(12, len(rev))])
+	}
+	out, err := gitx.Output(root, "cat-file", "-s", blob)
+	if err != nil {
+		return nil, err
+	}
+	if size, err := strconv.Atoi(strings.TrimSpace(out)); err != nil || size > MaxBytes {
+		return nil, fmt.Errorf("%s is larger than %d bytes", File, MaxBytes)
+	}
+	data, err := gitx.Output(root, "cat-file", "blob", blob)
+	if err != nil {
+		return nil, err
+	}
+	return Parse([]byte(data))
+}
+
+// Violation is one rule a range broke.
+type Violation struct {
+	Rule       string `json:"rule"`
+	PolicyLine int    `json:"policy_line"`
+	Message    string `json:"message"`
+	Commit     string `json:"commit,omitempty"`
+	Path       string `json:"path,omitempty"`
+	StartLine  int    `json:"start_line,omitempty"`
+	EndLine    int    `json:"end_line,omitempty"`
+}
+
+// Input is what a check reads.
+type Input struct {
+	Root    string
+	Commits []string
+	Lines   []report.Line
+	Trust   notesig.Trust
+	// Approved records a review given outside Git, such as an approved pull
+	// request; it satisfies require-review.
+	Approved bool
+	// Tip is the range's last commit; its Reviewed-by trailer (a squash
+	// commit's message) covers the whole range.
+	Tip string
+}
+
+// Result is the outcome of a check.
+type Result struct {
+	Rules      []Rule      `json:"rules"`
+	Commits    int         `json:"commits"`
+	Lines      int         `json:"lines"`
+	Violations []Violation `json:"violations"`
+	Passed     bool        `json:"passed"`
+}
+
+// Check evaluates rules.
+func Check(rules []Rule, in Input) (Result, error) {
+	res := Result{Rules: rules, Commits: len(in.Commits), Lines: len(in.Lines), Violations: []Violation{}}
+	reviewed := map[string]bool{}
+	isReviewed := func(commit string) (bool, error) {
+		if v, ok := reviewed[commit]; ok {
+			return v, nil
+		}
+		out, err := gitx.Output(in.Root, "log", "-1", "--format=%(trailers:key="+ReviewTrailer+",valueonly)", commit, "--")
+		if err != nil {
+			return false, err
+		}
+		reviewed[commit] = strings.TrimSpace(out) != ""
+		return reviewed[commit], nil
+	}
+	for _, rule := range rules {
+		v := func(msg string) Violation { return Violation{Rule: rule.String(), PolicyLine: rule.Line, Message: msg} }
+		switch rule.Kind {
+		case RequireSignedNotes:
+			for _, sha := range in.Commits {
+				body, _, ok, err := gitx.ReadAnyNote(in.Root, sha)
+				if err != nil {
+					return res, err
+				}
+				if !ok {
+					continue
+				}
+				if r := notesig.Verify(body, in.Trust); r.Status != notesig.Valid {
+					x := v("the Trace note is " + string(r.Status))
+					if r.KeyID != "" {
+						x.Message += " (" + r.KeyID + ")"
+					}
+					x.Commit = sha
+					res.Violations = append(res.Violations, x)
+				}
+			}
+		case MaxAIShare:
+			total, ai := 0, 0
+			for _, l := range in.Lines {
+				if Match(rule.Glob, l.Path) {
+					total++
+					if l.Class == report.AI {
+						ai++
+					}
+				}
+			}
+			if total > 0 && float64(ai)*100 > rule.Percent*float64(total) {
+				scope := "added lines"
+				if rule.Glob != "" {
+					scope += " under " + rule.Glob
+				}
+				res.Violations = append(res.Violations, v(fmt.Sprintf("AI wrote %d of %d %s (%.1f%%), above %s%%",
+					ai, total, scope, float64(ai)*100/float64(total), strconv.FormatFloat(rule.Percent, 'f', -1, 64))))
+			}
+		case ForbidAgent, ForbidModel, RequireReview:
+			var hits []report.Line
+			for _, l := range in.Lines {
+				if l.Class != report.AI || !Match(rule.Glob, l.Path) {
+					continue
+				}
+				switch rule.Kind {
+				case ForbidAgent:
+					if !strings.EqualFold(l.Agent, rule.Name) {
+						continue
+					}
+				case ForbidModel:
+					if !modelMatches(rule.Name, l.Model) {
+						continue
+					}
+				case RequireReview:
+					if in.Approved {
+						continue
+					}
+					ok, err := isReviewed(l.Commit)
+					if err != nil {
+						return res, err
+					}
+					if !ok && in.Tip != "" {
+						if ok, err = isReviewed(in.Tip); err != nil {
+							return res, err
+						}
+					}
+					if ok {
+						continue
+					}
+				}
+				hits = append(hits, l)
+			}
+			for _, run := range runs(hits) {
+				x := v(message(rule, run[0]))
+				x.Commit, x.Path, x.StartLine, x.EndLine = run[0].Commit, run[0].Path, run[0].Line, run[len(run)-1].Line
+				res.Violations = append(res.Violations, x)
+			}
+		}
+	}
+	res.Passed = len(res.Violations) == 0
+	return res, nil
+}
+
+func message(rule Rule, l report.Line) string {
+	switch rule.Kind {
+	case ForbidAgent:
+		return "lines written by " + l.Agent
+	case ForbidModel:
+		return "lines written with " + l.Model
+	}
+	return "AI lines without a human review (a " + ReviewTrailer + " trailer or --approved)"
+}
+
+func modelMatches(pattern, model string) bool {
+	if model == "" {
+		return false
+	}
+	if ok, _ := path.Match(pattern, model); ok {
+		return true
+	}
+	if _, name, found := strings.Cut(model, "/"); found && !strings.Contains(pattern, "/") {
+		ok, _ := path.Match(pattern, name)
+		return ok
+	}
+	return false
+}
+
+// runs groups lines into contiguous ranges per path and commit, in path
+// order.
+func runs(lines []report.Line) [][]report.Line {
+	sort.Slice(lines, func(i, j int) bool {
+		a, b := lines[i], lines[j]
+		if a.Path != b.Path {
+			return a.Path < b.Path
+		}
+		if a.Commit != b.Commit {
+			return a.Commit < b.Commit
+		}
+		return a.Line < b.Line
+	})
+	var out [][]report.Line
+	for _, l := range lines {
+		if n := len(out); n > 0 {
+			last := out[n-1][len(out[n-1])-1]
+			if last.Commit == l.Commit && last.Path == l.Path && last.Line+1 == l.Line {
+				out[n-1] = append(out[n-1], l)
+				continue
+			}
+		}
+		out = append(out, []report.Line{l})
+	}
+	return out
+}

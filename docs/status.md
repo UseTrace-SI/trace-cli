@@ -31,7 +31,7 @@ from automated offline checks, so you can judge how much to rely on each part.
 | Factory Droid | Real Linux capture with `droid exec` (Droid 1.29.0, two self-hosted models), file edit, completed turn and keyframe | Any live run on macOS; interruption, resume and subagents; project and user-wide hooks together |
 | OpenCode | Real Linux capture of OpenCode 2.4.5 through the per-repository database reader, file edit, completed turn and keyframe | Any live run on macOS; interruption and resume; the user-wide observer plugin |
 | Antigravity CLI | Real Linux capture of 1.5.26 in an interactive session, file edit, completed turn and keyframe | Any live run on macOS; interruption and resume; print mode (`agy -p`) |
-| Codex (Preview in 0.0.1) | Earlier builds: real macOS rollout capture, active-turn interruption, daemon crash and restart, same-thread resume and exact file restoration | Not re-run for 0.0.1; any live run on Linux; a separate acceptance run in trusted-hook mode |
+| Codex (Preview in 0.0.1) | Earlier builds: real macOS rollout capture, active-turn interruption, daemon crash and restart, same-thread resume and exact file restoration. *After 0.0.1:* real Linux rollout capture of codex-cli 0.174.0 (file edit, completed turn and keyframe) | Interruption and resume on Linux; a separate acceptance run in trusted-hook mode |
 | All other adapters, SDK bridges, headless launchers and the ACP proxy | Preview | The same live lifecycle and delivery checks, required before an integration is labeled Verified |
 
 [Agent integrations](agents.md) lists every adapter with its setup and known
@@ -83,6 +83,23 @@ model, and Antigravity CLI 1.5.26. Two adapter changes came out of them:
   `PostInvocation` and `Stop` hooks, so the runner drives an interactive
   session, trusting only its fixture through session-only `--settings`.
 
+### Live runs on 14 December 2026 (Linux, after 0.0.1)
+
+With one unreleased build, `scripts/live_acceptance.py` passed for Claude Code
+2.1.346 and codex-cli 0.174.0. `scripts/live_features.py` then ran three
+headless Claude Code 2.1.346 sessions in a disposable repository:
+
+1. The first session's edit was recorded with its model and intent. Committing
+   it wrote a note naming the agent and model and holding no prompt text, and
+   `why` attributed the line.
+2. A second session, told not to use tools, named the edited file from its
+   session context alone.
+3. The control, a third session with the brief turned off, could not.
+
+The session brief for Codex was not run live: Codex reads hooks only from
+user-level configuration that must be reviewed in Codex, which a disposable
+fixture does not change.
+
 ### Payload contract checks
 
 Payload contracts were compared with the vendors' public documentation on
@@ -104,8 +121,15 @@ Payload contracts were compared with the vendors' public documentation on
 | *(after 0.0.1)* Unified search (`trace search --source`, `--compact`, JSON schema; MCP `search`) | Covered by offline tests | Unit tests with stub Brain and Graph binaries; the real companion binaries run in `make test-companions` when the sibling repositories are checked out |
 | `why` and `blame` across Git rewrites and formatting | Covered by offline tests | Amend, rebase with squash, fixup and reordering, cherry-pick, `git merge --squash`, formatter runs, and recovery by bundle import into a fresh clone |
 | *(after 0.0.1)* Backfill from other agents' chat stores (`trace import --from aider\|continue`) | Covered by offline tests | Fixtures of the documented Aider markdown and Continue session JSON formats, including malformed and partial histories; not verified against installed versions of either tool |
+| *(after 0.0.1)* Commit notes (`trace notes write\|show\|fetch\|push\|setup\|verify`, `trace keys export`, `trace config set notes`) and the per-turn model | Covered by offline tests; a note and the model verified live with Claude Code 2.1.346 | Notes for commit, existing-note, forced, dry-run and human-only commits, the absence of prompts and excluded paths in a note, config undo, and the store migration; the per-turn model was checked against a real Claude Code transcript and Codex fixtures. Reading notes in `why` and `blame`, including a clone without `.trace/`, `notes fetch`, `push` and `setup`, and signing (two installs, an untrusted key, a `.trace-keys` entry and a forged note) are covered by offline tests against a local bare remote |
 | *(after 0.0.1)* Durable operation log (`trace op log\|show\|restore`, `trace undo`) | Covered by offline tests | Append-only local `oplog` table with retention; every reversible covered command has an inverse test, and irreversible commands are documented |
-| `why` and `blame` after a hosting service rewrites a merge | Not yet verified | Such merges, and commits made without Trace's Git hooks, are explained only from recorded edits, identical patches and distinctive content |
+| *(after 0.0.1)* `report` (AI share by agent, model and path; durability; acceptance) | Covered by offline tests | Unit tests with backdated commits for durability and recorded edits for acceptance, a CLI test, and a run on the notes smoke repositories (notes-only and recorded clones) |
+| *(after 0.0.1)* `policy check` (`.trace-policy` rules, exit 2, SARIF) | Covered by offline tests | Rule parsing, glob matching, every rule against a Git repository with signed and unsigned notes and review trailers, and a CLI test that the base commit's policy and trusted keys are used |
+| *(after 0.0.1)* `actions/pull-request` GitHub Action (report comment, policy check, SARIF) | Covered by offline tests; not yet verified on GitHub | The action's script ran against a shallow `file://` clone with a stand-in `gh`: comment creation and update, approval through reviews, `fail-on-policy`, and a base without a policy |
+| *(after 0.0.1)* Session brief (`trace config set session-brief`) | Verified live with Claude Code 2.1.346 on Linux; Codex and Gemini CLI covered by offline tests | The brief from a store with turns, todos, findings, secrets and credential paths; the `SessionStart` replies for Claude Code, Codex and Gemini CLI as their hook documentation describes them; a real-binary run where the daemon refreshes the brief after a turn, Trace Brain supplies a recorded decision and each agent's hook returns it; and the brief in `make perf`. Cursor is not supported |
+| *(after 0.0.1)* Turn intent (`intent` in `log`, `sessions show`, `why`, `blame`, `search`, MCP, Markdown export; `trace config set notes-intent`) | Covered by offline tests | The intent rule over prompts with paragraphs, file names, control characters and long text; each view from one recorded turn, including a search result whose prompt is cut short; intents written to notes only when enabled, redacted, read back from an untrusted note as one bounded line, and kept by `notes carry` |
+| *(after 0.0.1)* `import --from agent-trace` | Covered by offline tests; not yet verified against another tool's output | JSON Lines, single and array input; version, VCS and revision checks with reasons; range-level contributor overrides; mixed and unknown ranges; credential and unportable paths; replacement on re-import; `blame` and `why` with and without `--with-imported`. The fixtures follow the 0.1.0 specification; no other tool's real records were available |
+| `why` and `blame` after a hosting service rewrites a merge | Covered by offline tests with notes; not yet verified on a live service | With pushed notes, `trace notes carry` and the `actions/notes-carry` Action give squash and rebase merge commits `inferred` notes; tests reproduce the merges with Git. Without notes, such merges and commits made without Trace's Git hooks are explained only from recorded edits, identical patches and distinctive content |
 | `rewind`, `rewind --undo`, `fork` | Covered by offline tests | Unit and end-to-end tests |
 | `resume` into another agent | Preview | Launch commands are tested with stub programs; a handoff into a live agent is not part of the live checks above |
 | `review` | Preview | Offline subprocess regression tests pass. *After 0.0.1:* the tests also cover the reviewer registry over adapters with headless launch paths, the strict structured-answer check, and the OpenAI-compatible endpoint against a local `httptest` server (success, malformed answer and timeout, with no endpoint by default), hierarchical `--rules` sources read from the base commit, the `--fail-on` severity gate and its exit status through `trail review`. Reviews run by live providers have not been verified |

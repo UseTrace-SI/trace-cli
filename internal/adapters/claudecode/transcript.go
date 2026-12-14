@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/UseTrace-SI/trace-cli/internal/adapters/transcriptio"
+	"github.com/UseTrace-SI/trace-cli/internal/event"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 	"github.com/UseTrace-SI/trace-cli/internal/repo"
@@ -24,11 +25,14 @@ type TranscriptContext struct {
 	FilesRead string
 	TokensIn  int64
 	TokensOut int64
+	// Model is the last model named by an assistant record of the turn.
+	Model string
 }
 
 type transcriptRecord struct {
 	Type    string `json:"type"`
 	Message struct {
+		Model   string `json:"model"`
 		Content []struct {
 			Type     string          `json:"type"`
 			Text     string          `json:"text"`
@@ -87,6 +91,9 @@ func ReadTranscript(path string, offset int64, root string) (TranscriptContext, 
 		var record transcriptRecord
 		if json.Unmarshal(line, &record) != nil || record.Type != "assistant" {
 			continue
+		}
+		if model := event.CleanModel(record.Message.Model); model != "" {
+			result.Model = model
 		}
 		tokensIn += record.Message.Usage.InputTokens
 		tokensOut += record.Message.Usage.OutputTokens

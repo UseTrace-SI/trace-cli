@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/event"
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
 func TestAgyTranscriptCompletesTurnAndRecoversToolEdit(t *testing.T) {
@@ -41,7 +42,7 @@ func TestAgyTranscriptCompletesTurnAndRecoversToolEdit(t *testing.T) {
 	if err := os.WriteFile(file, []byte("package main\nfunc guard() {}\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	planner := `{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","thinking":"The guard belongs here.","content":"Added it.","tool_calls":[{"name":"view_file","args":{"AbsolutePath":"` + file + `"}},{"name":"replace_file_content","args":{"TargetFile":"` + file + `","ReplacementContent":"not saved"}}]}` + "\n"
+	planner := `{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","thinking":"The guard belongs here.","content":"Added it.","tool_calls":[{"name":"view_file","args":{"AbsolutePath":` + testpath.Quote(file) + `}},{"name":"replace_file_content","args":{"TargetFile":` + testpath.Quote(file) + `,"ReplacementContent":"not saved"}}]}` + "\n"
 	f, err := os.OpenFile(transcript, os.O_APPEND|os.O_WRONLY, 0600)
 	if err != nil {
 		t.Fatal(err)

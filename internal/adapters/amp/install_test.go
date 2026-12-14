@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -15,7 +16,7 @@ func TestInstallUninstall(t *testing.T) {
 	}
 	path := filepath.Join(root, relative)
 	b, err := os.ReadFile(path)
-	if err != nil || !strings.Contains(string(b), root) || !strings.Contains(string(b), "agent.end") {
+	if err != nil || !strings.Contains(string(b), strconv.Quote(root)) || !strings.Contains(string(b), "agent.end") {
 		t.Fatalf("plugin = %s, %v", b, err)
 	}
 	if err := Uninstall(root); err != nil {

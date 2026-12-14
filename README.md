@@ -36,8 +36,8 @@ The installer verifies SHA-256 checksums and installs `trace`, its alias `trc`, 
 With Homebrew:
 
 ```sh
-brew tap usetrace-si/trace https://github.com/UseTrace-SI/trace-cli
-brew install usetrace-si/trace/trace
+brew tap UseTrace-SI/tap
+brew install trace
 ```
 
 From source (Go 1.26.0 or newer; builds the CLI only):
@@ -55,7 +55,7 @@ With Nix, from the clone (flakes enabled; builds the CLI only): `nix build`, the
 
 **Windows (preview):** the CLI and daemon compile for Windows on x64 and ARM64, but have not yet been verified on a Windows machine. No release contains Windows archives yet, so the only way to install today is `go build -o trace.exe ./cmd/trace` in a clone. The PowerShell installer in `scripts/install.ps1` and a Scoop manifest generator are in the repository for when Windows archives are published; the installer is not hosted at usetrace.si yet. [Windows](docs/windows.md) has the requirements and known limitations.
 
-**Upgrade** by running the installer again, or `brew upgrade usetrace-si/trace/trace`. **Uninstall** with `trace uninstall` in each repository (add `--purge` to delete its history), `trace setup --remove` for user-level hooks, then delete the installed programs. [Install](docs/install.md) covers every option, signature verification with cosign, upgrade and uninstall in detail.
+**Upgrade** by running the installer again, or `brew upgrade UseTrace-SI/tap/trace`. **Uninstall** with `trace uninstall` in each repository (add `--purge` to delete its history), `trace setup --remove` for user-level hooks, then delete the installed programs. [Install](docs/install.md) covers every option, signature verification with cosign, upgrade and uninstall in detail.
 
 ## Quick start
 

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -103,7 +104,8 @@ func TestAtomicWrite(t *testing.T) {
 					t.Fatalf("content = %q, %v", data, err)
 				}
 				info, err := os.Stat(path)
-				if err != nil || info.Mode().Perm() != tc.wantMode {
+				// Windows has no Unix modes to check.
+				if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != tc.wantMode) {
 					t.Fatalf("mode = %v, want %v (%v)", info, tc.wantMode, err)
 				}
 			} else {
@@ -133,6 +135,9 @@ func TestInstallPreservesConfigMode(t *testing.T) {
 	p := filepath.Join(root, ".gemini", "settings.json")
 	if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
 		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no Unix modes to preserve")
 	}
 	if err := os.WriteFile(p, []byte("{\n  \"unrelated\": true\n}\n"), 0644); err != nil {
 		t.Fatal(err)
