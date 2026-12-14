@@ -2,6 +2,7 @@ package agy
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -63,6 +64,8 @@ func TestTranscriptContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The fixture names /repo/main.go; on Windows the same file under C:\repo.
+	source = bytes.ReplaceAll(source, []byte(`"/repo/`), []byte(strings.TrimSuffix(testpath.JSON("/repo/"), `"`)))
 	path := filepath.Join(t.TempDir(), "transcript.jsonl")
 	if err := os.WriteFile(path, source, 0600); err != nil {
 		t.Fatal(err)
@@ -71,7 +74,7 @@ func TestTranscriptContext(t *testing.T) {
 	if err != nil || prompt != "Update main.go" || offset != 0 {
 		t.Fatalf("prompt=%q offset=%d err=%v", prompt, offset, err)
 	}
-	ctx, next, err := ReadTranscript(path, offset, "/repo")
+	ctx, next, err := ReadTranscript(path, offset, testpath.Abs("/repo"))
 	if err != nil {
 		t.Fatal(err)
 	}
