@@ -18,7 +18,7 @@ test-sync-integration:
 	go test -count=1 -race -tags syncintegration ./internal/syncclient
 	npm --prefix ../trace-platform run check
 lint:
-	python3 -c "import ast; from pathlib import Path; ast.parse(Path('scripts/companions_e2e.py').read_text()); ast.parse(Path('scripts/attribution_bench.py').read_text()); ast.parse(Path('scripts/search_eval.py').read_text())"
+	python3 -c "import ast; from pathlib import Path; ast.parse(Path('scripts/companions_e2e.py').read_text()); ast.parse(Path('scripts/attribution_bench.py').read_text()); ast.parse(Path('scripts/search_eval.py').read_text()); ast.parse(Path('scripts/live_features.py').read_text())"
 	go vet ./...
 	staticcheck ./...
 e2e:
