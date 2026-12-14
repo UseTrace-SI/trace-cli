@@ -139,6 +139,12 @@ Changes after the 0.0.1 source (`5e8126a`, pinned in the platform's
 
 ### Fixed
 
+- **Imported notes in CRLF checkouts.** With `core.autocrlf=true`, the Git
+  for Windows default, working-tree lines end in CRLF while the committed
+  blob has LF, so `trace why --with-imported` and `trace blame
+  --with-imported` dropped every imported Git AI hint as a mismatch. A
+  trailing carriage return is now the only difference they ignore.
+
 - `trace search --fuzzy` matched words exactly instead of as prefixes,
   `--rank relevance` was ignored with the default `--scope all`, and
   `--rank relevance --scope messages` failed with an SQL error. Relevance
