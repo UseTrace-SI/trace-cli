@@ -1,35 +1,60 @@
 {
   "sessionId": "cont-1",
   "title": "Retry work",
-  "workspaceDirectory": "/work/repo",
-  "dateCreated": "2026-01-02T03:04:05Z",
+  "workspaceDirectory": "file:///work/repo",
   "history": [
     {
       "message": { "role": "user", "content": "add retry" },
-      "contextItems": [{ "type": "file", "filepath": "client.go" }]
+      "contextItems": [
+        {
+          "content": "package client",
+          "name": "client.go",
+          "description": "client.go",
+          "id": { "providerTitle": "file", "itemId": "item-1" },
+          "uri": { "type": "file", "value": "file:///work/repo/client.go" }
+        },
+        {
+          "content": "Retry guidance",
+          "name": "Docs",
+          "description": "https://example.invalid/docs",
+          "id": { "providerTitle": "url", "itemId": "item-2" },
+          "uri": { "type": "url", "value": "https://example.invalid/docs" }
+        }
+      ]
+    },
+    {
+      "message": { "role": "thinking", "content": "A loop with backoff fits." },
+      "contextItems": []
     },
     {
       "message": {
         "role": "assistant",
         "content": "Done.",
-        "toolCalls": [{ "function": { "name": "edit_file" } }]
-      }
+        "toolCalls": [
+          { "id": "call-1", "type": "function", "function": { "name": "edit_existing_file", "arguments": "{}" } }
+        ]
+      },
+      "contextItems": []
     },
-    { "message": { "role": "tool", "content": "ok" } },
+    {
+      "message": { "role": "tool", "content": "ok", "toolCallId": "call-1" },
+      "contextItems": []
+    },
     {
       "message": {
         "role": "user",
         "content": [
           { "type": "text", "text": "now test" },
-          { "type": "image", "text": "" }
+          { "type": "imageUrl", "imageUrl": { "url": "data:image/png;base64,AAAA" } }
         ]
-      }
+      },
+      "contextItems": []
     },
     {
-      "message": {
-        "role": "assistant",
-        "content": [{ "type": "text", "text": "Tests pass." }]
-      }
+      "message": { "role": "assistant", "content": [{ "type": "text", "text": "Tests pass." }] },
+      "contextItems": []
     }
-  ]
+  ],
+  "mode": "agent",
+  "chatModelTitle": "Claude"
 }

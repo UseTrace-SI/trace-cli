@@ -141,7 +141,29 @@ func importAgentHistory(c *cobra.Command, root, source, input string, jsonOutput
 	summary := interop.ConversationImportReport{Source: source}
 	seen := map[string]bool{}
 	var conversations []interop.ImportedConversation
+	realRoot := root
+	if r, err := filepath.EvalSymlinks(root); err == nil {
+		realRoot = r
+	}
+	// Continue keeps every workspace's sessions in one folder, and dates
+	// them only in its session list.
+	dates := map[string]map[string]int64{}
+	datesIn := func(dir string) map[string]int64 {
+		if d, ok := dates[dir]; ok {
+			return d
+		}
+		var d map[string]int64
+		if data, err := os.ReadFile(filepath.Join(dir, "sessions.json")); err == nil {
+			d = interop.ContinueSessionDates(data)
+		}
+		dates[dir] = d
+		return d
+	}
+	otherWorkspaces, noWorkspace := 0, 0
 	for _, file := range files {
+		if source == "continue" && filepath.Base(file) == "sessions.json" {
+			continue // the session list, read by datesIn
+		}
 		info, err := os.Stat(file)
 		if err != nil {
 			return fmt.Errorf("reading %s history %s: %w", source, file, err)
@@ -172,6 +194,34 @@ func importAgentHistory(c *cobra.Command, root, source, input string, jsonOutput
 		}
 		summary.Files++
 		summary.Skipped += skipped
+		if source == "continue" {
+			kept := parsed[:0]
+			for _, conversation := range parsed {
+				workspace := interop.ContinueLocalPath(conversation.Worktree)
+				switch {
+				case workspace == "" && strings.TrimSpace(conversation.Worktree) != "":
+					// A remote or otherwise non-local workspace is not
+					// this repository.
+					otherWorkspaces++
+					continue
+				case workspace == "" && input == "" && !insideDir(realRoot, file):
+					// The global store mixes workspaces; a session that
+					// names none may belong to any of them.
+					noWorkspace++
+					continue
+				case workspace != "" && !insideDir(realRoot, workspace):
+					otherWorkspaces++
+					continue
+				}
+				conversation.SetStart(datesIn(filepath.Dir(file))[conversation.AgentSID])
+				conversation.SetStart(info.ModTime().UnixMilli())
+				for i := range conversation.Turns {
+					conversation.Turns[i].FilesRead = repoFiles(realRoot, conversation.Turns[i].FilesRead)
+				}
+				kept = append(kept, conversation)
+			}
+			parsed = kept
+		}
 		for _, conversation := range parsed {
 			key := conversation.AgentSID
 			if key == "" {
@@ -184,6 +234,12 @@ func importAgentHistory(c *cobra.Command, root, source, input string, jsonOutput
 			seen[key] = true
 			conversations = append(conversations, conversation)
 		}
+	}
+	if otherWorkspaces > 0 {
+		summary.Details = append(summary.Details, fmt.Sprintf("%d Continue sessions of other workspaces", otherWorkspaces))
+	}
+	if noWorkspace > 0 {
+		summary.Details = append(summary.Details, fmt.Sprintf("%d Continue sessions that name no workspace (pass --path to import them)", noWorkspace))
 	}
 	if len(conversations) == 0 {
 		if len(summary.Details) > 0 {
@@ -219,6 +275,34 @@ func importAgentHistory(c *cobra.Command, root, source, input string, jsonOutput
 		}
 	}
 	return nil
+}
+
+// insideDir reports whether path is dir or inside it, following symlinks
+// where the path exists.
+func insideDir(dir, path string) bool {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+// repoFiles keeps the files inside root, as slash-separated paths relative
+// to it.
+func repoFiles(root string, files []string) []string {
+	var out []string
+	for _, file := range files {
+		if !insideDir(root, file) {
+			continue
+		}
+		if real, err := filepath.EvalSymlinks(file); err == nil {
+			file = real
+		}
+		if rel, err := filepath.Rel(root, file); err == nil && rel != "." {
+			out = append(out, filepath.ToSlash(rel))
+		}
+	}
+	return out
 }
 
 // agentHistoryFiles resolves the files to read for an import: an explicit
