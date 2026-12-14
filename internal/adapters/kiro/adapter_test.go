@@ -44,7 +44,7 @@ func TestGlobalUpgradeAndProjectOverlap(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Older Trace installs included SessionEnd; accept them for upgrade.
-	legacy := append(top["hooks"].([]any), map[string]any{"name": marker + " SessionEnd", "trigger": "SessionEnd", "action": map[string]any{"type": "command", "command": "/old/trace hook kiro SessionEnd"}})
+	legacy := append(top["hooks"].([]any), map[string]any{"name": marker + " SessionEnd", "trigger": "SessionEnd", "action": map[string]any{"type": "command", "command": testpath.ShellAbs("/old/trace") + " hook kiro SessionEnd"}})
 	top["hooks"] = legacy
 	legacyBytes, err := json.Marshal(top)
 	if err != nil {

@@ -33,3 +33,13 @@ func Quote(s string) string {
 	}
 	return string(b)
 }
+
+// ShellAbs returns Abs(slash) as hook commands write an executable path for a
+// POSIX shell: bare on Unix, and in single quotes on Windows, where the
+// backslashes would otherwise be interpreted. slash must not hold a quote.
+func ShellAbs(slash string) string {
+	if runtime.GOOS == "windows" {
+		return "'" + Abs(slash) + "'"
+	}
+	return slash
+}

@@ -60,7 +60,7 @@ func TestSetupRewritesMovedExecutable(t *testing.T) {
 			idx := 0
 			for i, line := range lines {
 				if strings.HasPrefix(line, "      command: ") {
-					encoded, _ := json.Marshal("/old/trace hook poolside " + names[idx])
+					encoded, _ := json.Marshal(testpath.ShellAbs("/old/trace") + " hook poolside " + names[idx])
 					lines[i] = "      command: " + string(encoded)
 					idx++
 				}

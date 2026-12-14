@@ -3,6 +3,7 @@ package cline
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -40,7 +41,8 @@ func TestInstallPreservesUserHook(t *testing.T) {
 		t.Fatalf("hook %s %v", b, err)
 	}
 	info, err := os.Stat(p)
-	if err != nil || info.Mode()&0100 == 0 {
+	// Windows has no executable bit; Cline runs the hook through a shell.
+	if err != nil || (runtime.GOOS != "windows" && info.Mode()&0100 == 0) {
 		t.Fatalf("hook not executable: %v", err)
 	}
 	if err := Uninstall(root); err != nil {
@@ -97,7 +99,7 @@ func TestManagedHooksPreserveEditsAndAllowRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := path(root, "TaskStart")
-	old := hookBody("/old/path/trace", root, "TaskStart")
+	old := hookBody(testpath.Abs("/old/path/trace"), root, "TaskStart")
 	if err := os.WriteFile(p, []byte(old), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +117,7 @@ func TestManagedHooksPreserveEditsAndAllowRefresh(t *testing.T) {
 	if HasProjectHook(root, "TaskStart") {
 		t.Fatal("modified project hook suppressed global capture")
 	}
-	if err := os.WriteFile(p, []byte(hookBody("/usr/local/bin/trace", "/old/repository", "TaskStart")), 0700); err != nil {
+	if err := os.WriteFile(p, []byte(hookBody(testpath.Abs("/usr/local/bin/trace"), testpath.Abs("/old/repository"), "TaskStart")), 0700); err != nil {
 		t.Fatal(err)
 	}
 	if HasProjectHook(root, "TaskStart") {
