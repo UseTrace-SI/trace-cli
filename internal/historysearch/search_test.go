@@ -161,10 +161,106 @@ func BenchmarkSearch(b *testing.B) {
 		{Query: "parser retry", Limit: 20},
 		{Query: "parser retry", Limit: 20, Rank: "relevance"},
 		{Query: "pars", Limit: 20, Fuzzy: true},
+		{Query: "parser retry", Limit: 20, Imported: true},
+		{Query: "parser retry", Limit: 20, Rank: "relevance", Imported: true},
 	} {
-		b.Run(opt.Rank+fmt.Sprint(opt.Fuzzy), func(b *testing.B) {
+		b.Run(fmt.Sprintf("%s-fuzzy=%t-imported=%t", opt.Rank, opt.Fuzzy, opt.Imported), func(b *testing.B) {
 			for b.Loop() {
 				if _, err := Search(db, opt); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+// Imported turns (no keyframe, a session with a source) are searched only
+// when asked, interleaved by time or score, and never when paging by step
+// or filtering by edited path. An unfinished local turn stays out.
+func TestSearchImportedTurns(t *testing.T) {
+	db := seed(t, []string{"recorded parser work early", "recorded parser work late"}, nil)
+	// Recorded keyframes are at times 1 and 2 (seed); imports at 0 and 5.
+	for _, q := range []string{
+		`INSERT INTO sessions(id,agent,worktree,started_at,source) VALUES('imp','aider','/r',0,'aider')`,
+		`INSERT INTO turns(id,session_id,seq,prompt,started_at,ended_at) VALUES('i1','imp',101,'imported parser idea',0,0)`,
+		`INSERT INTO turns(id,session_id,seq,prompt,started_at,ended_at) VALUES('i2','imp',102,'imported parser parser parser fix',5,5)`,
+		`INSERT INTO turns(id,session_id,seq,prompt,started_at) VALUES('open','s',103,'unfinished parser turn',9)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	type row struct {
+		step    int64
+		session string
+	}
+	got := func(opt Options) []row {
+		t.Helper()
+		if opt.Limit == 0 {
+			opt.Limit = 10
+		}
+		hits, err := Search(db, opt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := []row{}
+		for _, h := range hits {
+			out = append(out, row{h.Step, h.Session})
+			if h.Session != "" && (h.Source != "aider" || h.Agent != "aider" || h.Snippet == "") {
+				t.Errorf("imported hit = %+v", h)
+			}
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		name string
+		opt  Options
+		want []row
+	}{
+		{"not unless asked", Options{Query: "parser"}, []row{{2, ""}, {1, ""}}},
+		{"newest first across both", Options{Query: "parser", Imported: true}, []row{{0, "imp"}, {2, ""}, {1, ""}, {0, "imp"}}},
+		{"limit applies to the merged list", Options{Query: "parser", Imported: true, Limit: 2}, []row{{0, "imp"}, {2, ""}}},
+		{"relevance across both", Options{Query: "parser", Imported: true, Rank: "relevance", Limit: 1}, []row{{0, "imp"}}},
+		{"paging by step skips imports", Options{Query: "parser", Imported: true, Before: 2}, []row{{1, ""}}},
+		{"edited path skips imports", Options{EditedPath: "*.go", Imported: true}, []row{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if g := got(tc.opt); !reflect.DeepEqual(g, tc.want) {
+				t.Fatalf("hits = %v, want %v", g, tc.want)
+			}
+		})
+	}
+}
+
+// BenchmarkSearchWithImports searches 20,000 recorded and 2,000 imported
+// turns together.
+func BenchmarkSearchWithImports(b *testing.B) {
+	words := []string{"parser", "client", "retry", "tokens", "login", "cache", "schema", "deploy"}
+	prompts := make([]string, 20000)
+	for i := range prompts {
+		prompts[i] = fmt.Sprintf("turn %d: change the %s and the %s", i, words[i%len(words)], words[(i/7)%len(words)])
+	}
+	db := seed(b, prompts, nil)
+	tx, err := db.Begin()
+	if err != nil {
+		b.Fatal(err)
+	}
+	if _, err := tx.Exec(`INSERT INTO sessions(id,agent,worktree,started_at,source) VALUES('imp','aider','/r',0,'aider')`); err != nil {
+		b.Fatal(err)
+	}
+	for i := 0; i < 2000; i++ {
+		if _, err := tx.Exec(`INSERT INTO turns(id,session_id,seq,prompt,started_at,ended_at) VALUES(?,?,?,?,?,?)`,
+			fmt.Sprintf("imp%d", i), "imp", 100000+i, fmt.Sprintf("imported %d: the %s", i, words[i%len(words)]), i, i); err != nil {
+			b.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		b.Fatal(err)
+	}
+	for _, rank := range []string{"recency", "relevance"} {
+		b.Run(rank, func(b *testing.B) {
+			for b.Loop() {
+				if _, err := Search(db, Options{Query: "parser retry", Limit: 20, Rank: rank, Imported: true}); err != nil {
 					b.Fatal(err)
 				}
 			}

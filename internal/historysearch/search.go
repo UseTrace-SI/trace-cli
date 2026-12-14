@@ -20,6 +20,11 @@ type Options struct {
 	Rank         string
 	PromptLimit  int
 	OmitSnippets bool
+	// Imported also searches turns imported from other agents' chat
+	// histories (trace import --from aider|continue). They have no step:
+	// such a hit has Step 0 and names its Session. Ignored with Before
+	// (paging is by step) and EditedPath (imports record no edits).
+	Imported bool
 }
 
 type Hit struct {
@@ -29,6 +34,14 @@ type Hit struct {
 	Intent  string `json:"intent"`
 	Snippet string `json:"snippet,omitempty"`
 	Repo    string `json:"repo,omitempty"`
+	// Session and Source are set for an imported turn: its session ID
+	// (for trace messages --session) and the tool it came from.
+	Session string `json:"session,omitempty"`
+	Source  string `json:"source,omitempty"`
+
+	turnID string
+	at     int64
+	score  float64
 }
 
 // Search finds completed turns by text or edited path. Text terms use AND,
@@ -51,10 +64,61 @@ func Search(db *sql.DB, opt Options) ([]Hit, error) {
 		return nil, fmt.Errorf("provide search terms or an edited path")
 	}
 	relevance := opt.Rank == "relevance" && query != ""
-	const columns = `SELECT k.seq,COALESCE(s.agent,''),COALESCE(t.prompt,''),COALESCE(substr(t.prompt,1,4000),'')
+	hits, err := searchTurns(db, opt, query, relevance, false)
+	if err != nil {
+		return nil, err
+	}
+	if opt.Imported && query != "" && opt.EditedPath == "" && opt.Before == 0 && hasImports(db) {
+		imported, err := searchTurns(db, opt, query, relevance, true)
+		if err != nil {
+			return nil, err
+		}
+		hits = merge(hits, imported, relevance, opt.Limit)
+	}
+	if opt.Query != "" && !opt.OmitSnippets {
+		term := strings.Fields(opt.Query)[0]
+		for i := range hits {
+			text := hits[i].Prompt
+			var reasoning string
+			if db.QueryRow(`SELECT COALESCE(reasoning,'') FROM turns WHERE id=?`, hits[i].turnID).Scan(&reasoning) == nil {
+				text += " " + reasoning
+			}
+			hits[i].Snippet = makeSnippet(text, term)
+		}
+	}
+	return hits, nil
+}
+
+// searchTurns searches recorded turns (those with a keyframe, newest step
+// first), or, with imported, turns of imported sessions, which have none
+// (newest first by start time).
+func searchTurns(db *sql.DB, opt Options, query string, relevance, imported bool) ([]Hit, error) {
+	score := "0.0"
+	if relevance {
+		score = "b.score"
+	}
+	columns := `SELECT k.seq,COALESCE(s.agent,''),COALESCE(t.prompt,''),COALESCE(substr(t.prompt,1,4000),''),
+		k.created_at,` + score + `,'','',t.id
 		FROM keyframes k JOIN turns t ON t.id=k.turn_id JOIN sessions s ON s.id=t.session_id`
-	statement := columns + " WHERE 1=1"
+	order := "k.seq DESC"
+	if imported {
+		columns = `SELECT 0,COALESCE(s.agent,''),COALESCE(t.prompt,''),COALESCE(substr(t.prompt,1,4000),''),
+		t.started_at,` + score + `,t.session_id,s.source,t.id
+		FROM turns t JOIN sessions s ON s.id=t.session_id`
+		order = "t.started_at DESC, t.seq DESC"
+	}
+	if opt.PromptLimit > 0 {
+		columns = strings.Replace(columns, "COALESCE(t.prompt,'')", fmt.Sprintf("substr(COALESCE(t.prompt,''),1,%d)", opt.PromptLimit), 1)
+	}
 	var params []any
+	var with, join string
+	var where []string
+	if imported {
+		// Sets evaluated once: neither column has an index for a per-row
+		// lookup.
+		where = append(where, `t.session_id IN (SELECT id FROM sessions WHERE COALESCE(source,'')<>'')`,
+			`t.id NOT IN (SELECT turn_id FROM keyframes WHERE turn_id IS NOT NULL)`)
+	}
 	switch {
 	case query != "" && relevance:
 		// Rank each matching turn by its best BM25 score (lower is better)
@@ -72,9 +136,10 @@ func Search(db *sql.DB, opt Options) ([]Hit, error) {
 			scored = append(scored, `SELECT m.turn_id AS turn_id, mh.score FROM mh JOIN messages m ON m.rowid=mh.rowid`)
 			params = append(params, query)
 		}
-		statement = `WITH ` + strings.Join(ctes, ", ") + `,
-			best AS (SELECT turn_id, MIN(score) AS score FROM (` + strings.Join(scored, " UNION ALL ") + `) GROUP BY turn_id)
-			` + columns + ` JOIN best b ON b.turn_id=t.id WHERE 1=1`
+		with = `WITH ` + strings.Join(ctes, ", ") + `,
+			best AS (SELECT turn_id, MIN(score) AS score FROM (` + strings.Join(scored, " UNION ALL ") + `) GROUP BY turn_id) `
+		join = ` JOIN best b ON b.turn_id=t.id`
+		order = "b.score, " + order
 	case query != "":
 		// Newest first needs no scores: filter, and stop at the limit.
 		turnMatch := `t.rowid IN (SELECT rowid FROM turn_fts WHERE turn_fts MATCH ?)`
@@ -82,33 +147,30 @@ func Search(db *sql.DB, opt Options) ([]Hit, error) {
 			JOIN messages m ON m.rowid=message_fts.rowid WHERE message_fts MATCH ?)`
 		switch opt.Scope {
 		case "turns":
-			statement += " AND " + turnMatch
+			where = append(where, turnMatch)
 			params = append(params, query)
 		case "messages":
-			statement += " AND " + messageMatch
+			where = append(where, messageMatch)
 			params = append(params, query)
 		default:
-			statement += " AND (" + turnMatch + " OR " + messageMatch + ")"
+			where = append(where, "("+turnMatch+" OR "+messageMatch+")")
 			params = append(params, query, query)
 		}
 	}
 	if opt.EditedPath != "" {
-		statement += ` AND EXISTS (SELECT 1 FROM ops o WHERE o.turn_id=t.id AND o.path GLOB ?)`
+		where = append(where, `EXISTS (SELECT 1 FROM ops o WHERE o.turn_id=t.id AND o.path GLOB ?)`)
 		params = append(params, opt.EditedPath)
 	}
-	if opt.Before > 0 {
-		statement += " AND k.seq<?"
+	if opt.Before > 0 && !imported {
+		where = append(where, "k.seq<?")
 		params = append(params, opt.Before)
 	}
-	if relevance {
-		statement += " ORDER BY b.score, k.seq DESC LIMIT ?"
-	} else {
-		statement += " ORDER BY k.seq DESC LIMIT ?"
+	statement := with + columns + join + " WHERE 1=1"
+	for _, w := range where {
+		statement += " AND " + w
 	}
+	statement += " ORDER BY " + order + " LIMIT ?"
 	params = append(params, opt.Limit)
-	if opt.PromptLimit > 0 {
-		statement = strings.ReplaceAll(statement, "COALESCE(t.prompt,'')", fmt.Sprintf("substr(COALESCE(t.prompt,''),1,%d)", opt.PromptLimit))
-	}
 	rows, err := db.Query(statement, params...)
 	if err != nil {
 		return nil, fmt.Errorf("searching history: %w", err)
@@ -118,7 +180,7 @@ func Search(db *sql.DB, opt Options) ([]Hit, error) {
 	for rows.Next() {
 		var h Hit
 		var head string
-		if err := rows.Scan(&h.Step, &h.Agent, &h.Prompt, &head); err != nil {
+		if err := rows.Scan(&h.Step, &h.Agent, &h.Prompt, &head, &h.at, &h.score, &h.Session, &h.Source, &h.turnID); err != nil {
 			return nil, fmt.Errorf("reading search result: %w", err)
 		}
 		// The intent comes from the prompt's start, not from a prompt cut
@@ -129,24 +191,41 @@ func Search(db *sql.DB, opt Options) ([]Hit, error) {
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("reading search results: %w", err)
 	}
-	if opt.Query != "" && !opt.OmitSnippets {
-		term := strings.Fields(opt.Query)[0]
-		for i := range hits {
-			text := hits[i].Prompt
-			rows2, err := db.Query(`SELECT COALESCE(t.reasoning,'') FROM turns t JOIN keyframes k ON k.turn_id=t.id WHERE k.seq=?`, hits[i].Step)
-			if err == nil {
-				for rows2.Next() {
-					var r string
-					if err := rows2.Scan(&r); err == nil {
-						text += " " + r
-					}
-				}
-				rows2.Close()
+	return hits, nil
+}
+
+// hasImports reports whether any session was imported from another
+// agent's chat history.
+func hasImports(db *sql.DB) bool {
+	var one int
+	return db.QueryRow(`SELECT 1 FROM sessions WHERE COALESCE(source,'')<>'' LIMIT 1`).Scan(&one) == nil
+}
+
+// merge interleaves recorded and imported hits, each list keeping its own
+// order: by score with relevance, otherwise newest first (a recorded turn's
+// keyframe time against an imported turn's start time).
+func merge(recorded, imported []Hit, relevance bool, limit int) []Hit {
+	out := make([]Hit, 0, min(limit, len(recorded)+len(imported)))
+	i, j := 0, 0
+	for len(out) < limit && (i < len(recorded) || j < len(imported)) {
+		takeRecorded := j >= len(imported)
+		if i < len(recorded) && j < len(imported) {
+			r, m := recorded[i], imported[j]
+			if relevance && r.score != m.score {
+				takeRecorded = r.score < m.score
+			} else {
+				takeRecorded = r.at >= m.at
 			}
-			hits[i].Snippet = makeSnippet(text, term)
+		}
+		if takeRecorded {
+			out = append(out, recorded[i])
+			i++
+		} else {
+			out = append(out, imported[j])
+			j++
 		}
 	}
-	return hits, nil
+	return out
 }
 
 func terms(query string, fuzzy bool) (string, error) {

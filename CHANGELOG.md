@@ -74,7 +74,8 @@ Changes after the 0.0.1 source (`5e8126a`, pinned in the platform's
   hierarchical rules directory scoped by path globs, and `--fail-on` adds a
   severity gate for CI.
 - **Import.** Backfill of Aider and Continue chat histories
-  (`trace import --from aider|continue`).
+  (`trace import --from aider|continue`). `trace search` finds imported
+  turns and lists them by session, for `trace messages --session`.
 - **Commit notes.** `trace notes write [--rev RANGE] [--dry-run] [--force]`
   attaches each commit's attribution, as one Agent Trace record, to the
   commit as a Git note under `refs/notes/trace`, so it can travel with
