@@ -39,7 +39,12 @@ func gcCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if *jsonOutput {
 			return json.NewEncoder(c.OutOrStdout()).Encode(result)
 		}
-		_, err = fmt.Fprintf(c.OutOrStdout(), "Removed %d keyframes and %d blobs\n", result.RemovedKeyframes, result.RemovedBlobs)
+		if _, err := fmt.Fprintf(c.OutOrStdout(), "Removed %d keyframes and %d blobs\n", result.RemovedKeyframes, result.RemovedBlobs); err != nil {
+			return err
+		}
+		if result.BusyBlobs > 0 {
+			_, err = fmt.Fprintf(c.OutOrStdout(), "Kept %d unused blobs another process has open; the next gc removes them\n", result.BusyBlobs)
+		}
 		return err
 	}}
 	cmd.Flags().IntVar(&days, "keep-days", 30, "retain history for this many days")

@@ -31,7 +31,12 @@ func cleanCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			_, err = fmt.Fprintf(c.OutOrStdout(), "Would remove %d unlinked keyframes. Run trace clean --force to apply.\n", res.RemovedKeyframes)
 			return err
 		}
-		_, err = fmt.Fprintf(c.OutOrStdout(), "Removed %d keyframes and %d blobs.\n", res.RemovedKeyframes, res.RemovedBlobs)
+		if _, err := fmt.Fprintf(c.OutOrStdout(), "Removed %d keyframes and %d blobs.\n", res.RemovedKeyframes, res.RemovedBlobs); err != nil {
+			return err
+		}
+		if res.BusyBlobs > 0 {
+			_, err = fmt.Fprintf(c.OutOrStdout(), "Kept %d unused blobs another process has open; the next clean removes them.\n", res.BusyBlobs)
+		}
 		return err
 	}}
 	cmd.Flags().BoolVar(&force, "force", false, "remove unlinked local history after preview")

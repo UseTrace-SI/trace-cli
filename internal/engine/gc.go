@@ -10,14 +10,18 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
 	"github.com/UseTrace-SI/trace-cli/internal/id"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/UseTrace-SI/trace-cli/internal/repo"
 )
 
 type GCResult struct {
-	RemovedKeyframes int  `json:"removed_keyframes"`
-	RemovedBlobs     int  `json:"removed_blobs"`
-	RemovedSessions  int  `json:"removed_sessions"`
-	DryRun           bool `json:"dry_run"`
+	RemovedKeyframes int `json:"removed_keyframes"`
+	RemovedBlobs     int `json:"removed_blobs"`
+	// BusyBlobs counts unreferenced objects left in place because another
+	// process had them open (Windows); the next collection removes them.
+	BusyBlobs       int  `json:"busy_blobs,omitempty"`
+	RemovedSessions int  `json:"removed_sessions"`
+	DryRun          bool `json:"dry_run"`
 }
 
 // GCOptions selects what GC removes.
@@ -263,6 +267,13 @@ func (e *Engine) GCWith(opts GCOptions) (GCResult, error) {
 			}
 		}
 		if err := os.Remove(p); err != nil {
+			// Windows cannot remove a file another process has open, such as
+			// a blob a concurrent restore is reading. It stays unreferenced,
+			// so the next collection removes it.
+			if platform.IsSharingViolation(err) {
+				result.BusyBlobs++
+				return nil
+			}
 			return fmt.Errorf("removing unused blob: %w", err)
 		}
 		result.RemovedBlobs++
