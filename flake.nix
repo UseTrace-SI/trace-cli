@@ -2,7 +2,8 @@
   description = "Trace CLI: local keyframes of coding-agent turns, with rewind, fork and line-level attribution";
 
   inputs = {
-    # go_1_27 on this branch is Go 1.27.4, the toolchain pinned in go.mod.
+    # go_1_27 on this branch is Go 1.27.4. go.mod selects Go 1.27.5, which a
+    # Nix build does not download; update this input once its go_1_27 is 1.27.5.
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     # nixpkgs 26.11 no longer evaluates for Intel macOS. 26.05 is the last
     # branch that does, and its go_1_27 is the same Go 1.27.4.

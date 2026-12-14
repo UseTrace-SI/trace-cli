@@ -39,7 +39,7 @@ unverified.
 ### Build from a clone (works today)
 
 This is the only way to get a Windows build today. It needs Go 1.26.0 or
-newer; the module selects the Go 1.27.4 toolchain, which Go downloads when
+newer; the module selects the Go 1.27.5 toolchain, which Go downloads when
 necessary.
 
 ```powershell
