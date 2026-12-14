@@ -172,8 +172,10 @@ func TestGCMinBlobAgeKeepsFreshUnreferencedObjects(t *testing.T) {
 	if _, err := e.GCWith(GCOptions{KeepDays: 30, MinBlobAge: time.Hour}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.Blobs.Get(fresh); err != nil {
+	if r, err := e.Blobs.Get(fresh); err != nil {
 		t.Fatalf("fresh unreferenced object removed: %v", err)
+	} else {
+		_ = r.Close()
 	}
 	if _, err := os.Stat(stalePath); !os.IsNotExist(err) {
 		t.Fatalf("stale unreferenced object kept: %v", err)

@@ -160,7 +160,7 @@ func runAutoGC(state *autoGCState, root string, e *engine.Engine, logger *slog.L
 		return false, fmt.Errorf("automatic GC: %w", err)
 	}
 	state.notice = ""
-	logger.Info("automatic gc", "reason", reason, "removed_keyframes", result.RemovedKeyframes, "removed_blobs", result.RemovedBlobs, "removed_sessions", result.RemovedSessions, "size_bytes_before", size)
+	logger.Info("automatic gc", "reason", reason, "removed_keyframes", result.RemovedKeyframes, "removed_blobs", result.RemovedBlobs, "busy_blobs", result.BusyBlobs, "removed_sessions", result.RemovedSessions, "size_bytes_before", size)
 	return true, nil
 }
 
