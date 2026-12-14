@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="853" height="366" viewBox="0 0 853 366" role="img" aria-label="A terminal running trace blame and trace why">
+<rect width="853" height="366" rx="8" fill="#1e1e2e"/>
+<circle cx="18" cy="15" r="5.5" fill="#f38ba8"/><circle cx="36" cy="15" r="5.5" fill="#f9e2af"/><circle cx="54" cy="15" r="5.5" fill="#a6e3a1"/>
+<g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" xml:space="preserve" style="white-space:pre">
+<text x="18" y="62"><tspan fill="#a6e3a1">$</tspan><tspan fill="#ffffff" font-weight="bold"> git log --oneline</tspan></text>
+<text x="18" y="82" fill="#cdd6f4">8f23d48 (HEAD -&gt; main) Add total and tax rate</text>
+<text x="18" y="102" fill="#cdd6f4">84d3740 start</text>
+<text x="18" y="122" fill="#cdd6f4"></text>
+<text x="18" y="142"><tspan fill="#a6e3a1">$</tspan><tspan fill="#ffffff" font-weight="bold"> trace blame cart.py</tspan></text>
+<text x="18" y="162" fill="#cdd6f4">    1 baseline           84d3740c  exact      | # Shopping cart</text>
+<text x="18" y="182" fill="#89b4fa">    2 claude-code #1     8f23d48b* exact      | def total(items):</text>
+<text x="18" y="202" fill="#89b4fa">    3 claude-code #1     8f23d48b* exact      |     return sum(i.price * i.qty for i in items)</text>
+<text x="18" y="222" fill="#cdd6f4">    4 human              8f23d48b  exact      | </text>
+<text x="18" y="242" fill="#cdd6f4">    5 human              8f23d48b  exact      | TAX_RATE = 0.2  # set by finance</text>
+<text x="18" y="262" fill="#cdd6f4"></text>
+<text x="18" y="282"><tspan fill="#a6e3a1">$</tspan><tspan fill="#ffffff" font-weight="bold"> trace why cart.py:3</tspan></text>
+<text x="18" y="302" fill="#cdd6f4">Model: claude-opus-5-5</text>
+<text x="18" y="322" fill="#cdd6f4">Commit: 8f23d48b2870, rewritten 4c131e2ddb95 -&gt; 8f23d48b2870 (amend)</text>
+<text x="18" y="342" fill="#89b4fa">Step 1: claude-code — Add a total() helper to the cart that respects quantities</text>
+</g></svg>
