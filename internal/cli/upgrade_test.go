@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/UseTrace-SI/trace-cli/internal/release"
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
 func writeExecutable(t *testing.T, path string) string {
@@ -141,7 +142,7 @@ func newUpgradeFixture(t *testing.T, stack string) *upgradeFixture {
 	// The stack server's client must also trust the installer server.
 	newUpdateClient().Transport.(*http.Transport).TLSClientConfig.RootCAs.AddCert(installer.Certificate())
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testpath.SetHome(t, home)
 	f.install = filepath.Join(home, ".local", "bin")
 	f.exe = writeExecutable(t, filepath.Join(f.install, "trace"))
 	f.install = filepath.Dir(f.exe)

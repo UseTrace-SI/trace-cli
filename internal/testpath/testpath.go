@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"runtime"
+	"testing"
 )
 
 // Abs returns slash, an absolute slash-separated path such as /repo/a.go,
@@ -42,4 +43,14 @@ func ShellAbs(slash string) string {
 		return "'" + Abs(slash) + "'"
 	}
 	return slash
+}
+
+// SetHome points os.UserHomeDir at dir for the rest of the test: it sets HOME
+// and, on Windows, where os.UserHomeDir reads it instead, USERPROFILE.
+func SetHome(t testing.TB, dir string) {
+	t.Helper()
+	t.Setenv("HOME", dir)
+	if runtime.GOOS == "windows" {
+		t.Setenv("USERPROFILE", dir)
+	}
 }

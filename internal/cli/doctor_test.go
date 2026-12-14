@@ -13,6 +13,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/adapters/claudecode"
 	"github.com/UseTrace-SI/trace-cli/internal/adapters/hookcmd"
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
 func doctorChecks(t *testing.T, root string, args ...string) map[string]struct {
@@ -107,7 +108,7 @@ func TestDoctorChecksRedactionKey(t *testing.T) {
 func isolateUserConfig(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testpath.SetHome(t, home)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	t.Setenv("TRACE_HOME", filepath.Join(home, ".trace"))
 	return home

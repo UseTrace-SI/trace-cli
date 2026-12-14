@@ -5,13 +5,14 @@ import (
 	"testing"
 
 	"github.com/UseTrace-SI/trace-cli/internal/adapters/copilot"
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
 // Copilot CLI runs .claude/settings*.json hooks too. Its calls are dropped
 // when Trace's own Copilot hook records the same event.
 func TestClaudeCodeSkipsCopilotDuplicates(t *testing.T) {
 	home, root := t.TempDir(), t.TempDir()
-	t.Setenv("HOME", home)
+	testpath.SetHome(t, home)
 	t.Setenv("COPILOT_HOME", "")
 	t.Setenv("TRACE_HOME", t.TempDir())
 	call := func(event, body string) *HookCall {

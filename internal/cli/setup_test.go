@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/UseTrace-SI/trace-cli/internal/adapters"
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
 // globalAgent returns the user-level installer that `trace setup --agent
@@ -109,7 +110,7 @@ func TestClaudeGlobalSetupRespectsConfigDirectory(t *testing.T) {
 }
 
 func TestCodexSetupJSONReportsTrustReview(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	t.Setenv("CODEX_HOME", t.TempDir())
 	output := new(bytes.Buffer)
 	jsonOutput := true
@@ -133,7 +134,7 @@ func TestCodexSetupJSONReportsTrustReview(t *testing.T) {
 
 func TestGeminiSetupReportsHookEnablement(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testpath.SetHome(t, home)
 	t.Setenv("GEMINI_CLI_HOME", home)
 	output := new(bytes.Buffer)
 	jsonOutput := true
@@ -169,7 +170,7 @@ func TestGeminiSetupReportsHookEnablement(t *testing.T) {
 }
 
 func TestQwenSetupReportsHookRequirement(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	output := new(bytes.Buffer)
 	jsonOutput := true
 	cmd := setupCommand(&jsonOutput)
@@ -192,7 +193,7 @@ func TestQwenSetupReportsHookRequirement(t *testing.T) {
 
 func TestWindsurfSetupJSONReportsRestart(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testpath.SetHome(t, home)
 	output := new(bytes.Buffer)
 	jsonOutput := true
 	cmd := setupCommand(&jsonOutput)
@@ -221,7 +222,7 @@ func TestWindsurfSetupJSONReportsRestart(t *testing.T) {
 func TestPoolsideSetupReportsVersionAndRestart(t *testing.T) {
 	home := t.TempDir()
 	bin := t.TempDir()
-	t.Setenv("HOME", home)
+	testpath.SetHome(t, home)
 	t.Setenv("PATH", bin)
 	pool := filepath.Join(bin, "pool")
 	if err := os.WriteFile(pool, []byte("#!/bin/sh\nprintf '1.0.14\\n'\n"), 0700); err != nil {
