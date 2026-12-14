@@ -4,6 +4,8 @@ Trace records every turn of your coding agents in the repository they work in, s
 
 It is a single local program for macOS and Linux, with a [Windows preview](docs/windows.md). History stays in a `.trace/` directory that Git ignores; no account is needed.
 
+![trace blame names the agent turn behind each line after an amend, and trace why gives its prompt](docs/images/trace-demo.svg)
+
 The product is six pillars: **Capture** (`trace` records every agent turn), **Memory** (Trace Brain), **Code map** (Trace Graph), **Review** (`trace review` and the Trace VS Code extension), **Skills** (Trace Skills for agents) and **Distribution** (install script, Homebrew, Scoop, dev container feature, `setup-trace`).
 
 > **Project status:** 0.0.1 is the first public version line and is early software. Claude Code (macOS and Linux), Factory Droid, OpenCode and Antigravity CLI (Linux) are verified against the real agents; every other integration, Codex included, is a Preview. [Status](docs/status.md) lists what has and has not been verified.
@@ -18,7 +20,8 @@ The product is six pillars: **Capture** (`trace` records every agent turn), **Me
 - **Rewind and fork per turn.** Every completed turn is a restorable snapshot. Rewind the working tree to any turn (with an undo), or fork a turn into a separate Git worktree.
 - **Resume in a different agent.** Continue a Claude Code session in Codex, or the other way round, with a redacted handoff of the goal, the turns so far, the changed files and the open items.
 - **Local context for agents over MCP.** A read-only MCP server gives agents the recorded history. Two optional local companions add memory (Trace Brain) and a code map (Trace Graph).
-- **Many agents, one history.** 32 integrations share one timeline: 2 verified and 30 in Preview, plus any Agent Client Protocol agent.
+- **Attribution that travels with the code.** Signed Git notes carry each commit's line attribution to every clone and through a hosting service's squash merge. `trace report` shows the AI share by agent, model and path, and `trace policy check` gates pull requests in CI. In a [benchmark](docs/benchmark.md) against Git AI and agentdiff, Trace kept all 16 agent lines and marked none of 11 human lines as AI.
+- **Many agents, one history.** 32 integrations share one timeline: 4 verified against the real agents and 28 in Preview, plus any Agent Client Protocol agent.
 - **Local-first and open source.** No telemetry and no uploads unless you sign in to the optional hosted dashboard. Known secret formats are redacted before text is stored. Apache-2.0.
 
 ## Install
@@ -99,6 +102,21 @@ trace blame main.go
 ```
 
 Each line shows its origin (an agent and step, `human` or `baseline`), the commit, and a confidence: `exact`, `normalized` after reformatting, `inferred` or `uncertain`. `*` marks a commit that was rewritten. Unmatched lines are reported as uncertain and never inherit an agent. See [attribution and its limits](docs/attribution-limits.md).
+
+### Share attribution with your team
+
+`.trace/` stays on your machine; commit notes carry the attribution, never prompt text, next to each commit:
+
+```sh
+trace notes setup               # a plain git fetch brings in teammates' notes
+trace config set notes on       # write a signed note for every commit
+trace keys export >> .trace-keys   # commit this so others trust your notes
+trace notes push
+trace report --rev origin/main..HEAD
+trace policy check --rev origin/main..HEAD   # rules in a committed .trace-policy
+```
+
+A teammate's clone answers `trace why` and `trace blame` from the notes, without `.trace/`. `trace notes carry` keeps attribution through a squash or rebase merge made by a hosting service, and the [`actions/pull-request`](actions/pull-request/README.md) GitHub Action comments the report on each pull request and runs the policy check. See [commit notes](docs/cli.md#commit-notes), [AI-share report](docs/cli.md#ai-share-report) and [policy check](docs/cli.md#policy-check).
 
 ### Rewind and fork
 
@@ -182,7 +200,7 @@ How to enable one depends on its row: `trace init --agent NAME` records one repo
 - History lives in `.trace/` inside the repository and is excluded from Git. The daemon listens only on a Unix socket with mode `0600` (on Windows, file access is not restricted or checked by Trace; see [Windows](docs/windows.md#known-limitations)).
 - Prompts and responses are redacted before they are stored: API keys and tokens, private keys, credentialed URLs and text you wrap in `<private>` tags.
 - Credential files such as `.env*`, key files and cloud credentials are never read. A `.traceignore` file excludes more paths.
-- No telemetry. Trace itself uses the network only for `trace update-check` and for the sign-in, sync and hosted commands you run.
+- No telemetry. On its own, Trace uses the network only to check for a new release: at most once a day, when you run a command in a terminal, it fetches `https://usetrace.si/stack.json`, sending no identifiers. The automatic check never runs in CI or for `--json` output, and `TRACE_NO_UPDATE_CHECK=1` turns it off. Otherwise it uses the network only for `trace update-check` and the sign-in, sync and hosted commands you run.
 - `trace init` writes `.mcp.json` and, for Claude Code, `.claude/settings.local.json` into the repository. They contain paths of your machine; decide whether to commit them.
 
 Read [privacy](docs/privacy.md) for the details. Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
@@ -206,6 +224,7 @@ Common causes of missing history are an agent whose hooks still need to be trust
 | [CLI reference](docs/cli.md) | All commands, exports, commit trailers, environment variables |
 | [Agent integrations](docs/agents.md) | Setup and limits of every agent |
 | [Status](docs/status.md) | What is verified, Preview or Experimental |
+| [Benchmark](docs/benchmark.md) | Line attribution compared with Git AI and agentdiff, with the scripts to rerun it |
 | [Attribution and its limits](docs/attribution-limits.md) | How `why` and `blame` work and where they stop |
 | [How it works](docs/how-it-works.md) | Daemon, keyframes, storage and restore |
 | [Independent review](docs/review.md) | Multi-agent review, judge, SARIF, GitHub pull requests |

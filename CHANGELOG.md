@@ -140,6 +140,12 @@ Changes after the 0.0.1 source (`5e8126a`, pinned in the platform's
 
 ### Fixed
 
+- **Privacy statement.** The README and [privacy](docs/privacy.md) said that
+  without an account Trace contacts the network only when you run `trace
+  update-check`. Since the update notice was added, a release build also
+  fetches `https://usetrace.si/stack.json` on its own, at most once a day
+  and only in a terminal; both pages now say so. `TRACE_NO_UPDATE_CHECK=1`
+  still turns it off.
 - **Imported notes in CRLF checkouts.** With `core.autocrlf=true`, the Git
   for Windows default, working-tree lines end in CRLF while the committed
   blob has LF, so `trace why --with-imported` and `trace blame

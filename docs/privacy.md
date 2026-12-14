@@ -11,9 +11,13 @@ In short:
 - The daemon listens only on a Unix socket with mode `0600`. In the Windows
   preview, Trace neither restricts nor checks file access; files rely on the
   permissions of their directory (see [Windows](windows.md#known-limitations)).
-- Without an account, the only network request Trace makes is the version
-  lookup of `trace update-check`, which you run yourself;
-  `TRACE_NO_UPDATE_CHECK=1` disables it.
+- Without an account, the only network request Trace makes is a version
+  lookup: an HTTPS `GET` of `https://usetrace.si/stack.json` with no
+  identifiers. `trace update-check` makes it when you run it, and a release
+  build makes it on its own at most once a day, when a command runs in a
+  terminal, to print a notice about a newer or security release. The
+  automatic check never runs in CI or for `--json` output.
+  `TRACE_NO_UPDATE_CHECK=1` turns off both.
 - There is no telemetry, no remote code fetch, no grammar or parser download
   during indexing and no hosted model call. `trace review`, `trace fork` and
   `trace resume` start agent programs you have installed, which talk to their
