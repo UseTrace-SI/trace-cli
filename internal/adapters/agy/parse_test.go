@@ -90,7 +90,7 @@ func TestCurrentFileToolNames(t *testing.T) {
 		{"write_file", "acceptance.txt", testpath.Abs("/repo/acceptance.txt")},
 		{"edit_file", testpath.Abs("/repo/main.go"), testpath.Abs("/repo/main.go")},
 	} {
-		body := `{"conversationId":"c","toolCall":{"name":"` + tc.tool + `","args":{"Path":"` + tc.path + `"}}}`
+		body := `{"conversationId":"c","toolCall":{"name":"` + tc.tool + `","args":{"Path":` + testpath.Quote(tc.path) + `}}}`
 		evs, err := Parse("PostToolUse", []byte(body), testpath.Abs("/repo"))
 		if err != nil || len(evs) != 1 || evs[0].ToolName != tc.tool || len(evs[0].Paths) != 1 || evs[0].Paths[0] != tc.want {
 			t.Fatalf("%s: %+v, %v", tc.tool, evs, err)

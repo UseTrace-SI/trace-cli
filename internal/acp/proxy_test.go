@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/event"
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
 // The test binary doubles as the fake ACP agent: Run starts os.Args[0] with
@@ -282,7 +283,7 @@ func (h *harness) session() {
 	c := h.client
 	c.send(`{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":true,"writeTextFile":true},"terminal":true},"clientInfo":{"name":"zed","title":"Zed","version":"0.200.0"}}}`)
 	c.until("0")
-	c.send(`{"jsonrpc":"2.0","id":1,"method":"session/new","params":{"cwd":"` + h.dir + `","mcpServers":[{"name":"filesystem","command":"/path/to/mcp-server","args":["--stdio"],"env":[]}]}}`)
+	c.send(`{"jsonrpc":"2.0","id":1,"method":"session/new","params":{"cwd":` + testpath.Quote(h.dir) + `,"mcpServers":[{"name":"filesystem","command":"/path/to/mcp-server","args":["--stdio"],"env":[]}]}}`)
 	c.until("1")
 	c.send(`{"jsonrpc":"2.0","id":2,"method":"session/prompt","params":{"sessionId":"sess_abc123def456","prompt":[{"type":"text","text":"` + h.prompt + `"},{"type":"resource","resource":{"uri":"file:///home/user/project/main.py","mimeType":"text/x-python","text":"def process_data(items):\n    for item in items:\n        print(item)"}}]}}`)
 	c.until("2")

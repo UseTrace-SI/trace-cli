@@ -15,6 +15,9 @@ func TestAbsIsAbsoluteAndRoundTripsThroughJSON(t *testing.T) {
 		if err := json.Unmarshal([]byte(JSON(p)), &got); err != nil || got != Abs(p) {
 			t.Fatalf("JSON(%q) = %s decodes to %q, %v", p, JSON(p), got, err)
 		}
+		if err := json.Unmarshal([]byte(Quote(`C:\a "b"\c`)), &got); err != nil || got != `C:\a "b"\c` {
+			t.Fatalf("Quote does not round-trip: %q, %v", got, err)
+		}
 		if filepath.ToSlash(filepath.Dir(Abs(p+"/x"))) != filepath.ToSlash(Abs(p)) {
 			t.Fatalf("Abs(%q) does not join like a directory", p)
 		}

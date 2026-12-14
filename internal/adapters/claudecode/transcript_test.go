@@ -5,13 +5,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
 func TestReadTranscriptCompleteLinesAndRedaction(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "session.jsonl")
 	secret := "ghp_" + strings.Repeat("a", 36)
-	first := `{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"checking ` + secret + `"},{"type":"tool_use","name":"Read","input":{"file_path":"` + filepath.Join(root, "main.go") + `"}}]}}` + "\n"
+	first := `{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"checking ` + secret + `"},{"type":"tool_use","name":"Read","input":{"file_path":` + testpath.Quote(filepath.Join(root, "main.go")) + `}}]}}` + "\n"
 	partial := `{"type":"assistant","message":{"content":[{"type":"text","text":"done"}]}}`
 	if err := os.WriteFile(path, []byte(first+partial), 0600); err != nil {
 		t.Fatal(err)
@@ -45,7 +47,7 @@ func TestReadTranscriptCompleteLinesAndRedaction(t *testing.T) {
 func TestReadTranscriptSkipsSecretFilePath(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "session.jsonl")
-	line := `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"` + filepath.Join(root, ".env") + `"}}]}}` + "\n"
+	line := `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":` + testpath.Quote(filepath.Join(root, ".env")) + `}}]}}` + "\n"
 	if err := os.WriteFile(path, []byte(line), 0600); err != nil {
 		t.Fatal(err)
 	}

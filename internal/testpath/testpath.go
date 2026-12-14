@@ -21,8 +21,13 @@ func Abs(slash string) string {
 
 // JSON returns Abs(slash) as a JSON string literal, quotes included, for
 // building fixtures.
-func JSON(slash string) string {
-	b, err := json.Marshal(Abs(slash))
+func JSON(slash string) string { return Quote(Abs(slash)) }
+
+// Quote returns s as a JSON string literal, quotes included. Use it to put a
+// real path, such as one under t.TempDir(), into a JSON fixture: a Windows
+// path's backslashes are not valid JSON unescaped.
+func Quote(s string) string {
+	b, err := json.Marshal(s)
 	if err != nil {
 		panic(err)
 	}

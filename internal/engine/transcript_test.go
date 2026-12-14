@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/event"
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
 func TestClaudeTurnPersistsOnlyNewTranscriptContext(t *testing.T) {
@@ -34,7 +35,7 @@ func TestClaudeTurnPersistsOnlyNewTranscriptContext(t *testing.T) {
 	if err := e.Process(ev); err != nil {
 		t.Fatal(err)
 	}
-	newLine := `{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"because test needs it"},{"type":"tool_use","name":"Read","input":{"file_path":"` + filepath.Join(root, "main.go") + `"}}]}}` + "\n"
+	newLine := `{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"because test needs it"},{"type":"tool_use","name":"Read","input":{"file_path":` + testpath.Quote(filepath.Join(root, "main.go")) + `}}]}}` + "\n"
 	f, err := os.OpenFile(transcript, os.O_APPEND|os.O_WRONLY, 0600)
 	if err != nil {
 		t.Fatal(err)

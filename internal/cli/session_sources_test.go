@@ -13,6 +13,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/adapters/claudecode"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/event"
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
 func TestCodexSourcesPreferHooksPerSession(t *testing.T) {
@@ -260,11 +261,11 @@ func TestClaudeHookDedupeRecordsOneTurn(t *testing.T) {
 	if err := os.WriteFile(file, []byte("package a\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	deliverTwice("PostToolUse", `{"session_id":"dup","hook_event_name":"PostToolUse","tool_name":"Write","tool_use_id":"toolu_1","tool_input":{"file_path":"`+file+`"}}`)
+	deliverTwice("PostToolUse", `{"session_id":"dup","hook_event_name":"PostToolUse","tool_name":"Write","tool_use_id":"toolu_1","tool_input":{"file_path":`+testpath.Quote(file)+`}}`)
 	if err := os.WriteFile(file, []byte("package a\n\nfunc A() {}\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	deliverTwice("PostToolUse", `{"session_id":"dup","hook_event_name":"PostToolUse","tool_name":"Edit","tool_use_id":"toolu_2","tool_input":{"file_path":"`+file+`"}}`)
+	deliverTwice("PostToolUse", `{"session_id":"dup","hook_event_name":"PostToolUse","tool_name":"Edit","tool_use_id":"toolu_2","tool_input":{"file_path":`+testpath.Quote(file)+`}}`)
 	deliverTwice("Stop", `{"session_id":"dup","hook_event_name":"Stop","last_assistant_message":"done"}`)
 	var turns, ops int
 	var toolCalls string
