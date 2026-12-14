@@ -246,11 +246,11 @@ The [notes design](notes-design.md) lists what comes next.
 - **Durability**: of the AI lines committed at least 7, 30 and 90 days ago, how many are still at the range's tip, by `git blame`. A changed or deleted line, or one in a file renamed since, counts as gone.
 - **Acceptance** (needs `.trace/`): AI lines committed compared with lines recorded turns added or changed, from a week before the first commit to the last. A line rewritten in several turns counts each time, so this is a lower bound on how much agent output was kept.
 
-`--format markdown` writes a pull request comment with escaped tables; `--json` (or `--format json`) adds per-commit shares. Nothing is sent anywhere and no prompt text is read.
+`--trust-rev REV` verifies notes against `.trace-keys` as committed at `REV` (such as the pull request's base) instead of the working tree. `--format markdown` writes a pull request comment with escaped tables; `--json` (or `--format json`) adds per-commit shares. Nothing is sent anywhere and no prompt text is read.
 
 ## Policy check
 
-`trace policy check --rev BASE..HEAD` checks the lines a range of commits added (attributed as in [`trace report`](#ai-share-report)) against the rules in `.trace-policy`, a committed file at the repository root. By default the file is read as committed at `BASE`, so a pull request cannot loosen its own gate; `--policy-rev REV` reads it at another revision and `--policy FILE` from a file. `--rev COMMIT` checks one commit, with the policy from its parent. One rule per line, `#` starts a comment:
+`trace policy check --rev BASE..HEAD` checks the lines a range of commits added (attributed as in [`trace report`](#ai-share-report)) against the rules in `.trace-policy`, a committed file at the repository root. By default the file is read as committed at `BASE`, so a pull request cannot loosen its own gate; `--policy-rev REV` reads it at another revision and `--policy FILE` from a file. The keys notes are verified against are read from `.trace-keys` at the same commit (with `--policy FILE`, from the working tree), so a pull request cannot trust a key it adds; `--trust-rev REV` reads them elsewhere. `--rev COMMIT` checks one commit, with the policy from its parent. One rule per line, `#` starts a comment:
 
 ```
 require-signed-notes              # every Trace note in the range is signed by a key in .trace-keys
@@ -261,7 +261,7 @@ forbid-model openai/* vendor/**   # no lines from matching models; a pattern wit
 require-review crypto/**          # AI lines need a Reviewed-by trailer on their commit or the range's last commit, or --approved
 ```
 
-Globs match repository-relative paths segment by segment; `**` matches any number of segments (`crypto/**`, `**/*.go`), and `*.md` matches only root files. The command prints each violation with its path, lines and commit, exits 2 when any rule is broken (1 on an error such as a missing or invalid policy, 0 when it passes), and writes `--json` or SARIF 2.1.0 (`--format sarif`) for code scanning. In CI, pass `--approved` when the pull request has an approving review.
+Globs match repository-relative paths segment by segment; `**` matches any number of segments (`crypto/**`, `**/*.go`), and `*.md` matches only root files. The command prints each violation with its path, lines and commit, exits 2 when any rule is broken (1 on an error such as a missing or invalid policy, 0 when it passes), and writes `--json` or SARIF 2.1.0 (`--format sarif`) for code scanning. In CI, pass `--approved` when the pull request has an approving review. The [`actions/pull-request`](../actions/pull-request/README.md) GitHub Action runs `trace report` and `trace policy check` on pull requests, comments the report and uploads SARIF.
 
 ## Commit trailers
 

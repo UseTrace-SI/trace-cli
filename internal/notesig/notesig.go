@@ -16,7 +16,10 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
+
+	"github.com/UseTrace-SI/trace-cli/internal/gitx"
 )
 
 // Algorithm is the only signature algorithm Trace writes or accepts.
@@ -262,8 +265,43 @@ func RepositoryTrust(root string) (Trust, []error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		problems = append(problems, err)
 	}
+	t.addOwnKey()
+	return t, problems
+}
+
+func (t *Trust) addOwnKey() {
 	if key, ok, err := LoadKey(); err == nil && ok {
 		t.Add(key.Public().(ed25519.PublicKey))
 	}
+}
+
+// CommittedTrust returns the keys TrustFile lists as committed at rev, plus
+// this install's own key. A gate reads keys this way so that the change it
+// checks cannot add a key of its own.
+func CommittedTrust(root, rev string) (Trust, []error) {
+	var t Trust
+	var problems []error
+	blob, ok, err := gitx.BlobAt(root, rev, TrustFile)
+	switch {
+	case err != nil:
+		problems = append(problems, err)
+	case ok:
+		size, err := gitx.Output(root, "cat-file", "-s", blob)
+		if err != nil {
+			problems = append(problems, err)
+			break
+		}
+		if n, err := strconv.Atoi(strings.TrimSpace(size)); err != nil || n > maxTrustBytes {
+			problems = append(problems, fmt.Errorf("%s is larger than %d bytes", TrustFile, maxTrustBytes))
+			break
+		}
+		data, err := gitx.Output(root, "cat-file", "blob", blob)
+		if err != nil {
+			problems = append(problems, err)
+			break
+		}
+		t, problems = ParseTrust([]byte(data))
+	}
+	t.addOwnKey()
 	return t, problems
 }

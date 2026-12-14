@@ -242,7 +242,13 @@ func ImportGitAI(ctx context.Context, db *sql.DB, root string) (Report, error) {
 // It reads the notes only when the ref has moved since the last refresh and
 // reports whether any Trace note hints are available afterwards.
 func RefreshTraceNotes(ctx context.Context, db *sql.DB, root string) (Report, bool, error) {
-	report, _, err := importNotes(ctx, db, root, traceNotesFor(root), true)
+	trust, _ := notesig.RepositoryTrust(root)
+	return RefreshTraceNotesWith(ctx, db, root, trust)
+}
+
+// RefreshTraceNotesWith is RefreshTraceNotes with the given trusted keys.
+func RefreshTraceNotesWith(ctx context.Context, db *sql.DB, root string, trust notesig.Trust) (Report, bool, error) {
+	report, _, err := importNotes(ctx, db, root, traceNotesWith(trust), true)
 	if err != nil {
 		return report, false, err
 	}
@@ -256,6 +262,10 @@ func RefreshTraceNotes(ctx context.Context, db *sql.DB, root string) (Report, bo
 // that could be read still count.
 func traceNotesFor(root string) notesSource {
 	trust, _ := notesig.RepositoryTrust(root)
+	return traceNotesWith(trust)
+}
+
+func traceNotesWith(trust notesig.Trust) notesSource {
 	src := traceNotes
 	src.parse = func(commit string, note []byte) ([]Hint, error) { return ParseVerifiedTraceNote(commit, note, trust) }
 	src.keySuffix = "trust " + trust.Fingerprint() + "\n"

@@ -78,7 +78,12 @@ Changes after the 0.0.1 source (`5e8126a`, pinned in the platform's
   `max-ai-share PERCENT% [GLOB]`, `forbid-agent`, `forbid-model` and
   `require-review GLOB` (a `Reviewed-by` trailer or `--approved`). The
   policy is read at the range's base, so a pull request cannot loosen its
-  own gate. It exits 2 on a violation and writes text, JSON or SARIF.
+  own gate; trusted keys are read from `.trace-keys` at the same commit, so
+  a pull request cannot trust a key it adds (`trace report --trust-rev`
+  does the same for reports). It exits 2 on a violation and writes text,
+  JSON or SARIF. The `actions/pull-request` GitHub Action comments the
+  report on each pull request, runs the policy check (an approving review
+  satisfies `require-review`) and writes SARIF for code scanning.
 - **AI-share report.** `trace report [--rev COMMIT|A..B] [--since 30d]`
   attributes the lines a range of commits added, from recorded turns and
   Trace notes, and reports the AI share by agent, model and directory, the

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -175,5 +176,53 @@ func TestSigningKeyFromEnvironment(t *testing.T) {
 		if _, err := LoadOrCreateKey(); err == nil {
 			t.Fatalf("%q: a bad seed was accepted", bad)
 		}
+	}
+}
+
+func TestCommittedTrust(t *testing.T) {
+	t.Setenv("TRACE_HOME", t.TempDir())
+	for _, kv := range [][2]string{{"GIT_AUTHOR_NAME", "t"}, {"GIT_AUTHOR_EMAIL", "t@example.invalid"},
+		{"GIT_COMMITTER_NAME", "t"}, {"GIT_COMMITTER_EMAIL", "t@example.invalid"}, {"GIT_CONFIG_GLOBAL", os.DevNull}} {
+		t.Setenv(kv[0], kv[1])
+	}
+	root := t.TempDir()
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %s", args, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	run("init", "-q", "-b", "main")
+	run("commit", "-q", "--allow-empty", "-m", "empty")
+	empty := run("rev-parse", "HEAD")
+	listed, other := newKey(t), newKey(t)
+	if err := os.WriteFile(filepath.Join(root, TrustFile), []byte(TrustLine(listed.Public().(ed25519.PublicKey))+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run("add", TrustFile)
+	run("commit", "-q", "-m", "keys")
+	keys := run("rev-parse", "HEAD")
+	// The working tree lists another key; only the committed file counts.
+	if err := os.WriteFile(filepath.Join(root, TrustFile), []byte(TrustLine(other.Public().(ed25519.PublicKey))+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tr, problems := CommittedTrust(root, keys)
+	if len(problems) != 0 || !tr.Has(listed.Public().(ed25519.PublicKey)) || tr.Has(other.Public().(ed25519.PublicKey)) {
+		t.Fatalf("committed keys: %v", problems)
+	}
+	if tr, problems := CommittedTrust(root, empty); len(problems) != 0 || tr.Has(listed.Public().(ed25519.PublicKey)) {
+		t.Fatalf("no trust file: %v", problems)
+	}
+	own, err := LoadOrCreateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tr, _ := CommittedTrust(root, empty); !tr.Has(own.Public().(ed25519.PublicKey)) {
+		t.Fatal("this install's key is not trusted")
+	}
+	if _, problems := CommittedTrust(root, strings.Repeat("0", 40)); len(problems) == 0 {
+		t.Fatal("a missing commit reported no problem")
 	}
 }

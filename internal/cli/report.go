@@ -7,12 +7,13 @@ import (
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/attribution"
+	"github.com/UseTrace-SI/trace-cli/internal/notesig"
 	"github.com/UseTrace-SI/trace-cli/internal/report"
 	"github.com/spf13/cobra"
 )
 
 func reportCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
-	var rev, since, path, format string
+	var rev, since, path, format, trustRev string
 	var depth int
 	var imported bool
 	cmd := &cobra.Command{Use: "report", Short: "Report the AI share of committed lines by agent, model and path, and how long AI lines last",
@@ -41,7 +42,11 @@ func reportCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				}
 				opts.Since = t
 			}
-			src, err := openAttribution(c.Context(), *repoPath, c.ErrOrStderr())
+			var trustFor func(string) (notesig.Trust, error)
+			if trustRev != "" {
+				trustFor = committedTrust(trustRev, c.ErrOrStderr())
+			}
+			src, err := openAttributionWith(c.Context(), *repoPath, c.ErrOrStderr(), trustFor)
 			if err != nil {
 				return err
 			}
@@ -86,5 +91,6 @@ func reportCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	cmd.Flags().IntVar(&depth, "depth", 1, "directory levels to group by_path by")
 	cmd.Flags().StringVar(&format, "format", "text", "text, json or markdown (for a pull request comment)")
 	cmd.Flags().BoolVar(&imported, "with-imported", false, "also use git-ai notes")
+	cmd.Flags().StringVar(&trustRev, "trust-rev", "", "verify notes against "+notesig.TrustFile+" as committed at this revision, such as a pull request's base")
 	return cmd
 }

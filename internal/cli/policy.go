@@ -22,12 +22,12 @@ func (policyGateExit) Error() string { return "the policy check failed" }
 
 func policyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	cmd := &cobra.Command{Use: "policy", Short: "Check commits against the rules in " + policy.File}
-	var rev, policyFile, policyRev, format string
+	var rev, policyFile, policyRev, trustRev, format string
 	var approved bool
 	check := &cobra.Command{Use: "check --rev BASE..HEAD", Short: "Check the lines a range of commits added against " + policy.File,
 		Long: "Reads the rules in " + policy.File + " as committed at the range's base (so a pull request cannot change its own " +
 			"gate), or from --policy-rev or --policy FILE, attributes the lines the range added as `trace report` does, and " +
-			"checks them. Rules, one per line: require-signed-notes; max-ai-share PERCENT% [GLOB]; forbid-agent AGENT [GLOB]; " +
+			"checks them. Trusted keys are read from " + notesig.TrustFile + " at the same commit as the policy. Rules, one per line: require-signed-notes; max-ai-share PERCENT% [GLOB]; forbid-agent AGENT [GLOB]; " +
 			"forbid-model MODEL-PATTERN [GLOB]; require-review GLOB (AI lines need a Reviewed-by trailer on their commit or the " +
 			"range's last commit, or --approved). It exits 2 when a rule is broken and 1 on any other error.",
 		Args: cobra.NoArgs, SilenceUsage: true,
@@ -41,17 +41,16 @@ func policyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			if policyFile != "" && policyRev != "" {
 				return errors.New("--policy and --policy-rev cannot be combined")
 			}
-			src, err := openAttribution(c.Context(), *repoPath, c.ErrOrStderr())
+			root, err := rootFromFlag(*repoPath)
 			if err != nil {
 				return err
 			}
-			defer src.Close()
-			root := src.root
 			reportRev, base, err := policyRange(root, rev)
 			if err != nil {
 				return err
 			}
 			var rules []policy.Rule
+			from := ""
 			switch {
 			case policyFile != "":
 				data, err := os.ReadFile(policyFile)
@@ -63,7 +62,7 @@ func policyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 					return err
 				}
 			default:
-				from := base
+				from = base
 				if policyRev != "" {
 					if from, err = resolveOne(root, policyRev); err != nil {
 						return err
@@ -76,6 +75,20 @@ func policyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 					return fmt.Errorf("%w (the policy is read from the range's base; pass --policy-rev or --policy to use another)", err)
 				}
 			}
+			// Trusted keys come from the same commit as the policy, so the
+			// range cannot add a key of its own.
+			if trustRev == "" {
+				trustRev = from
+			}
+			var trustFor func(string) (notesig.Trust, error)
+			if trustRev != "" {
+				trustFor = committedTrust(trustRev, c.ErrOrStderr())
+			}
+			src, err := openAttributionWith(c.Context(), *repoPath, c.ErrOrStderr(), trustFor)
+			if err != nil {
+				return err
+			}
+			defer src.Close()
 			var lines []report.Line
 			e := src.engine
 			explain := func(sha, file string, ls []int) ([]attribution.Origin, error) {
@@ -96,11 +109,7 @@ func policyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			for i, cs := range r.Commits {
 				commits[i] = cs.Commit
 			}
-			trust, problems := notesig.RepositoryTrust(root)
-			for _, p := range problems {
-				fmt.Fprintf(c.ErrOrStderr(), "warning: %s\n", p)
-			}
-			res, err := policy.Check(rules, policy.Input{Root: root, Commits: commits, Lines: lines, Trust: trust,
+			res, err := policy.Check(rules, policy.Input{Root: root, Commits: commits, Lines: lines, Trust: src.trust,
 				Approved: approved, Tip: r.Range.Tip})
 			if err != nil {
 				return err
@@ -143,6 +152,7 @@ func policyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	check.Flags().StringVar(&rev, "rev", "", "BASE..HEAD, or one commit (checked alone)")
 	check.Flags().StringVar(&policyFile, "policy", "", "read the rules from this file instead of the committed "+policy.File)
 	check.Flags().StringVar(&policyRev, "policy-rev", "", "read "+policy.File+" as committed at this revision")
+	check.Flags().StringVar(&trustRev, "trust-rev", "", "read "+notesig.TrustFile+" as committed at this revision (default: where the policy is read; the working tree with --policy)")
 	check.Flags().StringVar(&format, "format", "text", "text, json or sarif")
 	check.Flags().BoolVar(&approved, "approved", false, "a human approved the change outside Git (such as an approved pull request)")
 	cmd.AddCommand(check)

@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"os"
@@ -8,6 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/UseTrace-SI/trace-cli/internal/gitx"
+	"github.com/UseTrace-SI/trace-cli/internal/notesig"
 )
 
 func TestPolicyCheck(t *testing.T) {
@@ -97,5 +102,75 @@ func TestPolicyCheck(t *testing.T) {
 	}
 	if exitCode(err) != 2 || json.Unmarshal([]byte(out), &res) != nil || res.Passed || res.Commits != 2 || len(res.Violations) != 2 {
 		t.Fatalf("json: %v\n%s", err, out)
+	}
+}
+
+// A pull request that lists its own key in .trace-keys cannot make its notes
+// trusted: the gate reads keys at the base, like the policy.
+func TestPolicyTrustComesFromTheBase(t *testing.T) {
+	for _, kv := range [][2]string{{"GIT_AUTHOR_NAME", "t"}, {"GIT_AUTHOR_EMAIL", "t@example.invalid"},
+		{"GIT_COMMITTER_NAME", "t"}, {"GIT_COMMITTER_EMAIL", "t@example.invalid"}, {"GIT_CONFIG_GLOBAL", os.DevNull}} {
+		t.Setenv(kv[0], kv[1])
+	}
+	t.Setenv("TRACE_HOME", t.TempDir())
+	root := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %s: %v", args, out, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	write := func(name, s string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, name), []byte(s), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("init", "-q", "-b", "main")
+	write(".trace-policy", "require-signed-notes\n")
+	git("add", ".trace-policy")
+	git("commit", "-q", "-m", "policy")
+	base := git("rev-parse", "HEAD")
+	_, forger, _ := ed25519.GenerateKey(rand.Reader)
+	write(".trace-keys", notesig.TrustLine(forger.Public().(ed25519.PublicKey))+"\n")
+	write("f.txt", "line\n")
+	git("add", ".trace-keys", "f.txt")
+	git("commit", "-q", "-m", "trust me")
+	head := git("rev-parse", "HEAD")
+	note := `{"version":"0.1","id":"x","timestamp":"2026-12-14T00:00:00Z","vcs":{"type":"git","revision":"` + head + `"},` +
+		`"files":[{"path":"f.txt","conversations":[{"url":"trace://turn/t","contributor":{"type":"ai"},"ranges":[{"start_line":1,"end_line":1}]}]}],` +
+		`"metadata":{"dev.usetrace":{"schema":"trace.notes/v1"}}}` + "\n"
+	signed, _, err := notesig.Sign([]byte(note), forger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := gitx.WriteNote(root, head, signed, false); err != nil {
+		t.Fatal(err)
+	}
+	jsonOut := false
+	out, err := runTestCommand(t, policyCommand(&root, &jsonOut), "check", "--rev", base+"..HEAD")
+	if exitCode(err) != 2 || !strings.Contains(out, "the Trace note is unknown-key") {
+		t.Fatalf("a key the pull request added was trusted: %v\n%s", err, out)
+	}
+	if out, err := runTestCommand(t, policyCommand(&root, &jsonOut), "check", "--rev", base+"..HEAD", "--trust-rev", "HEAD"); err != nil {
+		t.Fatalf("explicit --trust-rev HEAD: %v\n%s", err, out)
+	}
+	jsonOut = true
+	for rev, want := range map[string]int{"": 1, base: 0} {
+		args := []string{"--rev", base + "..HEAD"}
+		if rev != "" {
+			args = append(args, "--trust-rev", rev)
+		}
+		out, err := runTestCommand(t, reportCommand(&root, &jsonOut), args...)
+		var r struct {
+			Evidence struct {
+				Verified int `json:"verified_notes"`
+			} `json:"ai_evidence"`
+		}
+		if err != nil || json.Unmarshal([]byte(out), &r) != nil || r.Evidence.Verified != want {
+			t.Fatalf("report --trust-rev %q: %v\n%s", rev, err, out)
+		}
 	}
 }

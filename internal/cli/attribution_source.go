@@ -13,6 +13,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
 	"github.com/UseTrace-SI/trace-cli/internal/interop"
+	"github.com/UseTrace-SI/trace-cli/internal/notesig"
 	"github.com/UseTrace-SI/trace-cli/internal/store"
 )
 
@@ -28,6 +29,8 @@ type attributionSource struct {
 	// notesOnly is true when no local Trace history exists.
 	notesOnly bool
 	cleanup   func() error
+	// trust is the set of keys notes were verified against.
+	trust notesig.Trust
 }
 
 func (s *attributionSource) Close() error {
@@ -42,9 +45,23 @@ func (s *attributionSource) Close() error {
 // hints from its Trace notes. A notes problem is reported on warn and does
 // not stop a repository with local history from answering.
 func openAttribution(ctx context.Context, repoFlag string, warn io.Writer) (*attributionSource, error) {
+	return openAttributionWith(ctx, repoFlag, warn, nil)
+}
+
+// openAttributionWith is openAttribution with the trusted keys trustFor
+// returns, instead of the working tree's .trace-keys, when it is set.
+func openAttributionWith(ctx context.Context, repoFlag string, warn io.Writer, trustFor func(root string) (notesig.Trust, error)) (*attributionSource, error) {
 	root, err := rootFromFlag(repoFlag)
 	if err != nil {
 		return nil, err
+	}
+	// Problems in the working tree's trust file are reported by `trace
+	// notes verify`; the keys that could be read still count.
+	trust, _ := notesig.RepositoryTrust(root)
+	if trustFor != nil {
+		if trust, err = trustFor(root); err != nil {
+			return nil, err
+		}
 	}
 	s := &attributionSource{root: root}
 	if _, statErr := os.Stat(filepath.Join(root, ".trace", "trace.db")); statErr == nil {
@@ -61,7 +78,8 @@ func openAttribution(ctx context.Context, repoFlag string, warn io.Writer) (*att
 			return nil, err
 		}
 	}
-	_, any, err := interop.RefreshTraceNotes(ctx, s.engine.DB.DB, root)
+	s.trust = trust
+	_, any, err := interop.RefreshTraceNotesWith(ctx, s.engine.DB.DB, root, trust)
 	if err != nil {
 		if s.notesOnly {
 			return nil, errors.Join(fmt.Errorf("reading Trace notes: %w", err), s.Close())
@@ -125,4 +143,20 @@ func importedSourceName(source string) string {
 		return "Trace note"
 	}
 	return "Git AI note"
+}
+
+// committedTrust returns a trustFor that reads the keys committed at rev and
+// reports problems with them on warn.
+func committedTrust(rev string, warn io.Writer) func(root string) (notesig.Trust, error) {
+	return func(root string) (notesig.Trust, error) {
+		sha, err := resolveOne(root, rev)
+		if err != nil {
+			return notesig.Trust{}, err
+		}
+		trust, problems := notesig.CommittedTrust(root, sha)
+		for _, p := range problems {
+			fmt.Fprintf(warn, "warning: %s at %s: %v\n", notesig.TrustFile, shortSHA(sha), p)
+		}
+		return trust, nil
+	}
 }
