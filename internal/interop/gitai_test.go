@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -204,6 +205,11 @@ func TestGitAINoteSnapshotHandlesFanout(t *testing.T) {
 }
 
 func TestImportGitAIRejectsMovedRefBeforePublishing(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// The shim is a shell script named git; Windows looks up git.exe and
+		// never runs it. The guard under test is platform-independent Go.
+		t.Skip("needs a shell-script git shim")
+	}
 	root := t.TempDir()
 	git(t, root, "init", "-q", "-b", "main")
 	git(t, root, "commit", "-q", "--allow-empty", "-m", "annotated commit")
