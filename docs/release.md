@@ -157,8 +157,8 @@ release inputs and recovery keys, including a copy kept off the build machine.
 
 ## Toolchain
 
-Production builds select the Go 1.27.4 toolchain to include the patched
-certificate verifier. CI pins this toolchain and runs Govulncheck. The language
+Production builds select the Go 1.27.5 toolchain to include the patched
+certificate verifier and the HTTP/2 fix for GO-2026-7052. CI pins this toolchain and runs Govulncheck. The language
 version remains Go 1.26.0; release builds reject a different toolchain.
 Runtime dependencies are pinned to their reviewed updates in `go.mod` and
 `go.sum`.
