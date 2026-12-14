@@ -142,7 +142,7 @@ func TestConfigUndo(t *testing.T) {
 
 func TestImportUndoRemovesImportedHistory(t *testing.T) {
 	root := competitiveRepo(t)
-	history := "# aider chat started at 2026-01-02 03:04:05\n\n> add retry\n\n#### I added retry.\n"
+	history := "\n# aider chat started at 2026-01-02 03:04:05\n\n> Aider v0.86.1  \n\n#### add retry  \n\nI added retry.\n\n> Applied edit to client.go  \n"
 	if err := os.WriteFile(filepath.Join(root, ".aider.chat.history.md"), []byte(history), 0600); err != nil {
 		t.Fatal(err)
 	}

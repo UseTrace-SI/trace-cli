@@ -1,4 +1,4 @@
-> only a prompt
-some continuation
 
-#### a late response
+#### only a prompt  
+
+a partial reply

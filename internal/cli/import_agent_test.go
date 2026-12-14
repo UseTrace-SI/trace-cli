@@ -23,7 +23,7 @@ func runImport(t *testing.T, root string, args ...string) (string, error) {
 
 func TestImportAiderHistoryCLI(t *testing.T) {
 	root := competitiveRepo(t)
-	history := "# aider chat started at 2026-01-02 03:04:05\n\n> add retry\n\n#### I added retry.\n"
+	history := "\n# aider chat started at 2026-01-02 03:04:05\n\n> Aider v0.86.1  \n\n#### add retry  \n\nI added retry.\n\n> Applied edit to client.go  \n"
 	if err := os.WriteFile(filepath.Join(root, ".aider.chat.history.md"), []byte(history), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -52,6 +52,13 @@ func TestImportAiderHistoryCLI(t *testing.T) {
 	}
 	if prompt != "add retry" {
 		t.Errorf("prompt = %q", prompt)
+	}
+	var reply string
+	if err := e.DB.QueryRow("SELECT content FROM messages WHERE role='assistant'").Scan(&reply); err != nil {
+		t.Fatal(err)
+	}
+	if reply != "I added retry." {
+		t.Errorf("reply = %q", reply)
 	}
 
 	out, err = runImport(t, root, "--from", "aider")

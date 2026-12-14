@@ -6,12 +6,15 @@ import (
 	"strings"
 )
 
-// Aider keeps chat transcripts as markdown: a "# aider chat started at
-// <time>" header, user input lines prefixed with "> " and assistant or tool
-// output prefixed with "#### ". Older files have no header, and Aider's input
-// history file holds only the user's lines. Both are parsed best effort: an
-// unknown line is kept as continuation text or counted as skipped, never
-// guessed into another role.
+// Aider keeps a chat transcript as markdown (aider/io.py): a "# aider chat
+// started at <time>" header per session, each line of the user's input
+// prefixed with "#### " (an empty input is "<blank>"), the model's reply as
+// plain text, and Aider's own messages (startup banner, token counts,
+// confirmations, applied edits) as "> " blockquotes. Input and blockquote
+// lines end in a markdown line break, two spaces. A reply can hold fenced
+// code, whose lines are reply text whatever they start with. Parsing is
+// best effort: a line outside any turn is counted as skipped, never guessed
+// into a role.
 
 const aiderHeader = "# aider chat started at "
 
@@ -33,64 +36,62 @@ func AiderConversations(ref string, data []byte) ([]ImportedConversation, int, e
 		}
 		return current
 	}
-	var turn ImportedTurn
-	var prompt, response string
-	hasTurn := false
-	inResponse := false
+	var prompt []string
+	var response strings.Builder
+	hasTurn, inPrompt, inFence := false, false, false
 	flush := func() {
-		if !hasTurn {
-			return
+		if hasTurn {
+			turn := ImportedTurn{Prompt: strings.TrimSpace(strings.Join(prompt, "\n")), Response: strings.TrimSpace(response.String())}
+			if turn.Prompt != "" || turn.Response != "" {
+				ensure().turns = append(ensure().turns, turn)
+			}
 		}
-		turn.Prompt = strings.TrimSpace(prompt)
-		turn.Response = strings.TrimSpace(response)
-		if turn.Prompt != "" || turn.Response != "" {
-			ensure().turns = append(ensure().turns, turn)
-		}
-		turn = ImportedTurn{}
-		prompt, response = "", ""
-		hasTurn, inResponse = false, false
+		prompt = nil
+		response.Reset()
+		hasTurn, inPrompt, inFence = false, false, false
 	}
 	for _, line := range lines {
+		if inFence {
+			response.WriteString(line + "\n")
+			if strings.HasPrefix(strings.TrimLeft(line, " "), "```") {
+				inFence = false
+			}
+			continue
+		}
 		switch {
 		case strings.HasPrefix(line, aiderHeader):
 			flush()
 			current = &session{startedAt: ImportTimestamp(strings.TrimPrefix(line, aiderHeader))}
 			sessions = append(sessions, current)
-		case strings.HasPrefix(line, "> "):
-			flush()
-			ensure()
-			hasTurn = true
-			prompt = strings.TrimPrefix(line, "> ")
-		case strings.HasPrefix(line, "#### "):
-			if !hasTurn {
-				if strings.TrimSpace(strings.TrimPrefix(line, "#### ")) != "" {
-					skipped++
-				}
-				continue
+		case line == "####" || strings.HasPrefix(line, "#### "):
+			// Consecutive input lines are one multi-line input.
+			if !inPrompt {
+				flush()
+				ensure()
+				hasTurn, inPrompt = true, true
 			}
-			block := strings.TrimPrefix(line, "#### ")
-			if strings.TrimSpace(response) != "" {
-				response = strings.TrimRight(response, "\n") + "\n\n" + block
-			} else {
-				response = block
+			text := strings.TrimRight(strings.TrimPrefix(strings.TrimPrefix(line, "####"), " "), " ")
+			if text == "<blank>" {
+				text = ""
 			}
-			inResponse = true
-		case strings.HasPrefix(line, "#"):
-			// Other markdown headings are Aider banners, not conversation.
-			if strings.TrimSpace(line) != "" {
-				skipped++
-			}
+			prompt = append(prompt, text)
+		case line == ">" || strings.HasPrefix(line, "> "):
+			// Aider's own message: neither the user's nor the model's words.
+			inPrompt = false
 		default:
+			if inPrompt && strings.TrimSpace(line) == "" {
+				continue // the blank line after an input
+			}
+			inPrompt = false
 			if !hasTurn {
 				if strings.TrimSpace(line) != "" {
 					skipped++
 				}
 				continue
 			}
-			if inResponse {
-				response += "\n" + line
-			} else {
-				prompt += "\n" + line
+			response.WriteString(line + "\n")
+			if strings.HasPrefix(strings.TrimLeft(line, " "), "```") {
+				inFence = true
 			}
 		}
 	}
@@ -113,26 +114,47 @@ func AiderConversations(ref string, data []byte) ([]ImportedConversation, int, e
 		})
 	}
 	if len(conversations) == 0 {
-		return nil, skipped, errors.New("no Aider chat messages found (expected '> ' user lines and '#### ' responses)")
+		return nil, skipped, errors.New("no Aider chat messages found (expected '#### ' input lines)")
 	}
 	return conversations, skipped, nil
 }
 
-// AiderInputConversations parses .aider.input.history, which stores one user
-// input per line and no responses. It is the fallback when the chat history
-// file is absent.
+// AiderInputConversations parses .aider.input.history, the fallback when
+// the chat history file is absent. Aider keeps it with prompt_toolkit's
+// FileHistory: each input is a "# <time>" line followed by its lines, each
+// prefixed with "+". It holds no responses.
 func AiderInputConversations(ref string, data []byte) ([]ImportedConversation, int, error) {
 	var turns []ImportedTurn
 	skipped := 0
-	for _, line := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
+	var entry []string
+	var at int64
+	open := false
+	flush := func() {
+		if open {
+			if prompt := strings.TrimSpace(strings.Join(entry, "\n")); prompt != "" {
+				turns = append(turns, ImportedTurn{Prompt: prompt, At: at})
+			}
 		}
-		turns = append(turns, ImportedTurn{Prompt: line})
+		entry, at, open = nil, 0, false
 	}
+	for _, line := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
+		switch {
+		case strings.HasPrefix(line, "+"):
+			open = true
+			entry = append(entry, line[1:])
+		case strings.HasPrefix(line, "# "):
+			flush()
+			at = ImportTimestamp(strings.TrimPrefix(line, "# "))
+		case strings.TrimSpace(line) == "":
+			flush()
+		default:
+			flush()
+			skipped++
+		}
+	}
+	flush()
 	if len(turns) == 0 {
-		return nil, skipped, errors.New("no Aider input history found (expected one user input per line)")
+		return nil, skipped, errors.New("no Aider input history found (expected '# <time>' lines followed by '+' input lines)")
 	}
 	return []ImportedConversation{{Source: "aider", Ref: ref, Turns: turns}}, skipped, nil
 }
