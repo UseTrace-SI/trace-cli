@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -136,8 +137,13 @@ func TestReadAndCap(t *testing.T) {
 	if _, ok := Read(root, now.Add(MaxAge+time.Hour)); ok {
 		t.Fatal("stale brief read")
 	}
-	if info, err := os.Stat(filepath.Join(root, ".trace", File)); err != nil || info.Mode().Perm() != 0600 {
-		t.Fatalf("mode: %v %v", info.Mode(), err)
+	info, err := os.Stat(filepath.Join(root, ".trace", File))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Windows has no Unix permission bits to check.
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
+		t.Fatalf("mode: %v", info.Mode())
 	}
 	long := capText(strings.Repeat("0123456789\n", 1000), MaxBytes)
 	if len(long) > MaxBytes || !strings.HasSuffix(long, "\n(brief shortened)\n") || !strings.HasPrefix(long, "0123456789\n") {
@@ -152,11 +158,13 @@ func TestReadAndCap(t *testing.T) {
 	if err := os.Remove(p); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(target, p); err != nil {
+	// Windows refuses symbolic links to users without the privilege.
+	if err := os.Symlink(target, p); err == nil {
+		if _, ok := Read(root, now); ok {
+			t.Fatal("followed a symlink")
+		}
+	} else if runtime.GOOS != "windows" {
 		t.Fatal(err)
-	}
-	if _, ok := Read(root, now); ok {
-		t.Fatal("followed a symlink")
 	}
 	if err := SetEnabled(root, false); err != nil {
 		t.Fatal(err)
