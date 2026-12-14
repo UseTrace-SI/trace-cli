@@ -73,6 +73,14 @@ Changes after the 0.0.1 source (`5e8126a`, pinned in the platform's
   The `actions/notes-carry` GitHub Action runs it on pushes to the default
   branch, signing with a key from `TRACE_NOTES_SIGNING_KEY`. See
   `docs/notes-design.md`.
+- **AI-share report.** `trace report [--rev COMMIT|A..B] [--since 30d]`
+  attributes the lines a range of commits added, from recorded turns and
+  Trace notes, and reports the AI share by agent, model and directory, the
+  evidence behind it (recorded, verified notes, unverified, inferred), how
+  many AI lines are still present 7, 30 and 90 days after they were
+  committed, and, with local history, AI lines committed against lines
+  recorded turns wrote. Text, `--json` and `--format markdown` for a pull
+  request comment; it runs in a clone that has only notes.
 - **Model per turn.** Trace records the model an agent reports for each turn:
   Claude Code from its transcript and Codex from its rollout. `trace show`,
   `trace why`, `trace blame --json` and the Agent Trace export

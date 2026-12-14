@@ -70,6 +70,7 @@ adapter; `trace uninstall` removes all integrations of the repository.
 | `trace turns --session ID [--limit N] --json` | List recent turns in a session with their keyframe steps |
 | `trace activity [--days N]` | Summarize local turns, sessions, changed files and agent activity |
 | `trace dispatch [--limit N]` | Print a chronological summary of recent local turns, without generating new text |
+| `trace report [--rev COMMIT\|A..B] [--since 30d\|DATE\|all] [--path P] [--depth N] [--format text\|json\|markdown]` | Report the AI share of committed lines by agent, model and path, how long AI lines last, and acceptance; see [AI-share report](#ai-share-report) |
 | `trace stats [--ai-attribution]` | Summarize local history, optionally with per-agent code attribution |
 | `trace tokens` | Analyze token usage across sessions and keyframes |
 | `trace timeline` | Show the fine-grained edit timeline |
@@ -235,6 +236,16 @@ A repository says whose notes it trusts in a committed `.trace-keys` file at its
 The [notes design](notes-design.md) lists what comes next.
 
 `trace why` and `trace blame` read notes. Before answering, they refresh local hints from `refs/notes/trace` and the fetched copies under `refs/notes/remotes/` when any of them has moved since the last read (only read-only Git commands run), and use a note for a line only when Trace has no recorded origin for it, at the commit and path Git blame names. A recorded turn always takes precedence, so the machine that wrote a note answers from its own history. The evidence appears in the `imported` field with `source` `trace-notes`, the agent as `tool`, the model, and the note's turn URL as `session`; text output marks such lines `trace note` (`blame`) or `Imported Trace note` (`why`), and a note never changes `confidence`. Notes are consulted before git-ai notes, which still need `--with-imported`. A note written for a different commit (for example one Git copied during a rewrite) is skipped, because its line numbers describe that commit. Your own note for a commit is preferred to a fetched one. In a clone without `.trace/` that has fetched Trace notes (with `trace notes fetch`, or `trace notes setup` and `git fetch`), both commands answer from the notes alone, using a temporary store that is removed afterwards; nothing is written to the clone, and every line no note explains is `unknown` and `uncertain`. Without notes or `.trace/`, they ask you to run `trace init` or fetch notes.
+
+## AI-share report
+
+`trace report` attributes every line that the commits of `--rev` added (a commit and its history, by default `HEAD` over the last 30 days; or an `A..B` range such as `origin/main..HEAD` for a pull request, with no time limit unless `--since` is given) the way `trace blame` does: from this machine's recorded turns, then from Trace notes, and from git-ai notes with `--with-imported`. It works in a clone without `.trace/` that has fetched notes, so CI can run it. Merge commits are skipped, as are secret and `.traceignore` paths; at most the newest 1000 commits are read. It reports:
+
+- **Committed lines**: AI, human and unknown lines, and the AI share, by agent, by model and by directory (`--depth` levels, `.` for root files). `ai_evidence` says how the AI lines are known: recorded turns, Trace notes signed by trusted keys, or unverified notes (unsigned, untrusted or git-ai), and how many were `inferred` (matched by content or carried across a squash merge).
+- **Durability**: of the AI lines committed at least 7, 30 and 90 days ago, how many are still at the range's tip, by `git blame`. A changed or deleted line, or one in a file renamed since, counts as gone.
+- **Acceptance** (needs `.trace/`): AI lines committed compared with lines recorded turns added or changed, from a week before the first commit to the last. A line rewritten in several turns counts each time, so this is a lower bound on how much agent output was kept.
+
+`--format markdown` writes a pull request comment with escaped tables; `--json` (or `--format json`) adds per-commit shares. Nothing is sent anywhere and no prompt text is read.
 
 ## Commit trailers
 

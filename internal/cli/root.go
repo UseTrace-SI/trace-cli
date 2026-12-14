@@ -86,6 +86,7 @@ func Execute(version, commit, date string) int {
 	root.AddCommand(configCommand(&repoPath, &jsonOutput))
 	root.AddCommand(notesCommand(&repoPath, &jsonOutput))
 	root.AddCommand(keysCommand(&jsonOutput))
+	root.AddCommand(reportCommand(&repoPath, &jsonOutput))
 	root.AddCommand(configureCommand(&repoPath, &jsonOutput))
 	root.AddCommand(commitTrailerHookCommand(&repoPath))
 	root.AddCommand(shadowCommand(&repoPath, &jsonOutput))

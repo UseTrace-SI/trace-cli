@@ -1,0 +1,244 @@
+package report
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/UseTrace-SI/trace-cli/internal/attribution"
+	"github.com/UseTrace-SI/trace-cli/internal/blob"
+	"github.com/UseTrace-SI/trace-cli/internal/store"
+)
+
+var now = time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+
+type fixture struct {
+	t    *testing.T
+	root string
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	for _, kv := range [][2]string{{"GIT_AUTHOR_NAME", "t"}, {"GIT_AUTHOR_EMAIL", "t@example.invalid"},
+		{"GIT_COMMITTER_NAME", "t"}, {"GIT_COMMITTER_EMAIL", "t@example.invalid"}, {"GIT_CONFIG_GLOBAL", os.DevNull}} {
+		t.Setenv(kv[0], kv[1])
+	}
+	f := &fixture{t: t, root: t.TempDir()}
+	f.git(now, "init", "-q", "-b", "main")
+	return f
+}
+
+func (f *fixture) git(at time.Time, args ...string) string {
+	f.t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", f.root}, args...)...)
+	date := at.Format(time.RFC3339)
+	cmd.Env = append(os.Environ(), "GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		f.t.Fatalf("git %v: %s: %v", args, out, err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// commit writes files and commits them daysAgo days before now.
+func (f *fixture) commit(daysAgo int, files map[string]string) string {
+	f.t.Helper()
+	for p, s := range files {
+		full := filepath.Join(f.root, p)
+		if err := os.MkdirAll(filepath.Dir(full), 0700); err != nil {
+			f.t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(s), 0600); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	at := now.AddDate(0, 0, -daysAgo)
+	f.git(at, "add", "-A")
+	f.git(at, "commit", "-q", "-m", fmt.Sprintf("%d days ago", daysAgo))
+	return f.git(at, "rev-parse", "HEAD")
+}
+
+// explainer attributes lines by their text: "ai:AGENT:MODEL ...", "human ..."
+// or "note ...", the last as a verified Trace note carried from elsewhere.
+func (f *fixture) explainer() Explainer {
+	return func(sha, path string, lines []int) ([]attribution.Origin, error) {
+		text := f.git(now, "show", sha+":"+path)
+		all := strings.Split(text, "\n")
+		out := make([]attribution.Origin, len(lines))
+		for i, l := range lines {
+			s := all[l-1]
+			switch {
+			case strings.HasPrefix(s, "ai:"):
+				parts := strings.SplitN(s, ":", 4)
+				out[i] = attribution.Origin{Agent: parts[1], Model: parts[2], Confidence: attribution.Exact}
+			case strings.HasPrefix(s, "human"):
+				out[i] = attribution.Origin{Agent: "human"}
+			case strings.HasPrefix(s, "note"):
+				out[i] = attribution.Origin{Agent: "unknown", Imported: &attribution.ImportedOrigin{Source: "trace-notes",
+					Contributor: "ai", Tool: "codex", Model: "openai/gpt-5", Signature: "valid", CarriedFrom: strings.Repeat("a", 40)}}
+			default:
+				out[i] = attribution.Origin{Agent: "unknown"}
+			}
+		}
+		return out, nil
+	}
+}
+
+func TestBuild(t *testing.T) {
+	f := newFixture(t)
+	f.commit(100, map[string]string{"README": "old\n"})
+	f.commit(40, map[string]string{"src/a/x.go": "ai:claude-code:claude-opus-5-5:1\nai:claude-code:claude-opus-5-5:2\nai:claude-code:claude-opus-5-5:3\nai:claude-code:claude-opus-5-5:4\nhuman 1\n"})
+	f.commit(10, map[string]string{"src/a/x.go": "ai:claude-code:claude-opus-5-5:1\nhuman rewrote 2\nai:claude-code:claude-opus-5-5:3\nai:claude-code:claude-opus-5-5:4\nhuman 1\n",
+		"docs/d.md": "note 1\nnote 2\nplain\n"})
+	f.commit(1, map[string]string{".env": "ai:claude-code:x:secret\n", "README": "old\nhuman 2\n"})
+
+	r, err := Build(f.root, f.explainer(), Options{Rev: "HEAD", Since: now.AddDate(0, 0, -60), Now: now, Depth: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Range.Commits != 3 || r.Range.Truncated {
+		t.Fatalf("range: %+v", r.Range)
+	}
+	// 40 days: 4 AI + 1 human; 10 days: 1 human + 2 notes + 1 unknown; 1 day: 1 human (.env is excluded).
+	if want := (Share{Total: 10, AI: 6, Human: 3, Unknown: 1, AIPercent: 60}); r.Lines != want {
+		t.Fatalf("lines: %+v", r.Lines)
+	}
+	if want := (Evidence{Recorded: 4, VerifiedNotes: 2, Inferred: 2}); r.Evidence != want {
+		t.Fatalf("evidence: %+v", r.Evidence)
+	}
+	if got := fmt.Sprint(r.ByAgent); got != "[{claude-code 4 66.7} {codex 2 33.3}]" {
+		t.Fatalf("agents: %s", got)
+	}
+	if got := fmt.Sprint(r.ByModel); got != "[{anthropic/claude-opus-5-5 4 66.7} {openai/gpt-5 2 33.3}]" {
+		t.Fatalf("models: %s", got)
+	}
+	var paths []string
+	for _, p := range r.ByPath {
+		paths = append(paths, fmt.Sprintf("%s=%d/%d", p.Path, p.AI, p.Total))
+	}
+	if got := strings.Join(paths, " "); got != "src/=4/6 docs/=2/3 .=0/1" {
+		t.Fatalf("paths: %s", got)
+	}
+	// One of the four AI lines committed 40 days ago was rewritten; the notes
+	// lines are only 10 days old.
+	if got := fmt.Sprint(r.Durability); got != "[{7 2 6 5 83.3} {30 1 4 3 75}]" {
+		t.Fatalf("durability: %s", got)
+	}
+
+	deeper, err := Build(f.root, f.explainer(), Options{Rev: "HEAD", Since: now.AddDate(0, 0, -60), Now: now, Depth: 3, Path: "src"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(deeper.ByPath) != 1 || deeper.ByPath[0].Path != "src/a/" || deeper.Lines.Total != 6 {
+		t.Fatalf("path filter and depth: %+v", deeper.ByPath)
+	}
+	ranged, err := Build(f.root, f.explainer(), Options{Rev: "HEAD~1..HEAD", Now: now})
+	if err != nil || ranged.Range.Commits != 1 || ranged.Lines.Total != 1 {
+		t.Fatalf("range: %v %+v", err, ranged)
+	}
+	if _, err := Build(f.root, f.explainer(), Options{Rev: "--all", Now: now}); err == nil {
+		t.Fatal("accepted an option as a revision")
+	}
+}
+
+func TestParseSince(t *testing.T) {
+	if got, err := ParseSince("30d", now); err != nil || !got.Equal(now.AddDate(0, 0, -30)) {
+		t.Fatalf("30d: %v %v", got, err)
+	}
+	if got, err := ParseSince("2026-11-01", now); err != nil || got.Year() != 2026 || got.Month() != 11 {
+		t.Fatalf("date: %v %v", got, err)
+	}
+	for _, bad := range []string{"", "0d", "-3d", "xd", "yesterday", "2026-13-01"} {
+		if _, err := ParseSince(bad, now); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+func TestRenderEscapesNames(t *testing.T) {
+	r := &Report{Range: Range{Rev: "HEAD", Tip: strings.Repeat("b", 40), Commits: 1}, Lines: Share{Total: 2, AI: 2, AIPercent: 100},
+		ByAgent: []Named{{Name: "evil|agent\n<script>", Lines: 2, Percent: 100}}, ByModel: []Named{{Name: "m", Lines: 2, Percent: 100}},
+		ByPath: []PathShare{{Path: "a`b/", Share: Share{Total: 2, AI: 2, AIPercent: 100}}}, Notes: []string{strings.Repeat("long note ", 20)}}
+	var md bytes.Buffer
+	if err := r.WriteMarkdown(&md); err != nil {
+		t.Fatal(err)
+	}
+	out := md.String()
+	for _, bad := range []string{"evil|agent", "<script>", "a`b"} {
+		if strings.Contains(out, bad) {
+			t.Fatalf("markdown kept %q:\n%s", bad, out)
+		}
+	}
+	if !strings.Contains(out, `evil\|agent &lt;script&gt;`) || !strings.Contains(out, strings.TrimSpace(strings.Repeat("long note ", 20))) {
+		t.Fatalf("markdown:\n%s", out)
+	}
+	var text bytes.Buffer
+	if err := r.WriteText(&text); err != nil || !strings.Contains(text.String(), "Committed lines: 2 · AI 2 (100.0%)") {
+		t.Fatalf("text: %v\n%s", err, text.String())
+	}
+}
+
+func TestAcceptance(t *testing.T) {
+	f := newFixture(t)
+	f.commit(1, map[string]string{"x.go": "ai:a:m:1\n"})
+	r, err := Build(f.root, f.explainer(), Options{Rev: "HEAD", Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Open(filepath.Join(t.TempDir(), "trace.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	bs, err := blob.Open(filepath.Join(t.TempDir(), "objects"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty := *r
+	if err := empty.AddAcceptance(f.root, db, bs, ""); err != nil || empty.Acceptance != nil ||
+		!strings.Contains(strings.Join(empty.Notes, " "), "acceptance is left out") {
+		t.Fatalf("no recorded edits: %+v %v", empty.Acceptance, err)
+	}
+	put := func(s string) string {
+		h, err := bs.PutBytes([]byte(s))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(h)
+	}
+	at := now.AddDate(0, 0, -1).UnixMilli()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{"INSERT INTO sessions(id,agent,worktree,started_at) VALUES('s','a','.',1)", nil},
+		{"INSERT INTO turns(id,session_id,seq,prompt,started_at) VALUES('t','s',1,'p',1)", nil},
+		// Two lines written, then one of them rewritten: three generated lines.
+		// The daemon stores an added file with an empty before hash, and one
+		// row per hunk plus structural rows for the same change.
+		{"INSERT INTO ops(id,turn_id,path,kind,before_hash,after_hash,source,at) VALUES('o1','t','x.go','add','',?,'tool',?)", []any{put("a\nb\n"), at - 1000}},
+		{"INSERT INTO ops(id,turn_id,path,kind,before_hash,after_hash,source,at) VALUES('o2','t','x.go','modify',?,?,'tool',?)", []any{put("a\nb\n"), put("a\nc\n"), at - 500}},
+		{"INSERT INTO ops(id,turn_id,path,kind,before_hash,after_hash,source,at) VALUES('o2b','t','x.go','contested',?,?,'tool',?)", []any{put("a\nb\n"), put("a\nc\n"), at - 500}},
+		{"INSERT INTO ops(id,turn_id,path,kind,detail,before_hash,after_hash,source,at) VALUES('o2c','t','x.go','func','F',?,?,'tool',?)", []any{put("a\nb\n"), put("a\nc\n"), at - 500}},
+		{"INSERT INTO ops(id,turn_id,path,kind,before_hash,after_hash,source,at) VALUES('o6','t','x.go','delete',?,'','tool',?)", []any{put("a\nc\n"), at - 400}},
+		// Excluded, too old, and not from a turn: not counted.
+		{"INSERT INTO ops(id,turn_id,path,kind,before_hash,after_hash,source,at) VALUES('o3','t','.env','create',NULL,?,'tool',?)", []any{put("K=v\n"), at}},
+		{"INSERT INTO ops(id,turn_id,path,kind,before_hash,after_hash,source,at) VALUES('o4','t','x.go','create',NULL,?,'tool',?)", []any{put("z\n"), at - 30*24*3600*1000}},
+		{"INSERT INTO ops(id,turn_id,path,kind,before_hash,after_hash,source,at) VALUES('o5',NULL,'x.go','create',NULL,?,'watch',?)", []any{put("w\n"), at}},
+	} {
+		if _, err := db.Exec(q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.AddAcceptance(f.root, db, bs, ""); err != nil {
+		t.Fatal(err)
+	}
+	if want := (Acceptance{Generated: 3, Committed: 1, Percent: 33.3}); r.Acceptance == nil || *r.Acceptance != want {
+		t.Fatalf("acceptance: %+v", r.Acceptance)
+	}
+}
