@@ -22,7 +22,7 @@ func TestInstallUninstall(t *testing.T) {
 		}
 	}
 	b, err := os.ReadFile(path)
-	if err != nil || !strings.Contains(string(b), marker) || !strings.Contains(string(b), root) || strings.Contains(string(b), "__TRACE_BIN__") {
+	if err != nil || !strings.Contains(string(b), marker) || !strings.Contains(string(b), strconv.Quote(root)) || strings.Contains(string(b), "__TRACE_BIN__") {
 		t.Fatalf("installed Pi extension = %s, %v", b, err)
 	}
 	if err := Uninstall(root); err != nil {

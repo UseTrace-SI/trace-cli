@@ -16,7 +16,7 @@ func TestInstallUninstall(t *testing.T) {
 	}
 	path := filepath.Join(root, relative)
 	b, err := os.ReadFile(path)
-	if err != nil || !strings.Contains(string(b), root) || !strings.Contains(string(b), "chat.message") {
+	if err != nil || !strings.Contains(string(b), strconv.Quote(root)) || !strings.Contains(string(b), "chat.message") {
 		t.Fatalf("plugin = %s, %v", b, err)
 	}
 	if err := Uninstall(root); err != nil {

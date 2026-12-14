@@ -3,6 +3,7 @@ package omp
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -14,7 +15,7 @@ func TestInstallUninstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(path)
-	if err != nil || !strings.Contains(string(b), `const agentName = "omp"`) || !strings.Contains(string(b), root) {
+	if err != nil || !strings.Contains(string(b), `const agentName = "omp"`) || !strings.Contains(string(b), strconv.Quote(root)) {
 		t.Fatalf("installed Oh My Pi extension = %s, %v", b, err)
 	}
 	if err := Uninstall(root); err != nil {
