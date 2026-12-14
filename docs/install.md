@@ -98,7 +98,7 @@ Homebrew-managed binaries with the script.
 
 ## Build from source
 
-Building needs Go 1.26.0 or newer; the module selects the Go 1.27.4 toolchain,
+Building needs Go 1.26.0 or newer; the module selects the Go 1.27.5 toolchain,
 which Go downloads automatically when necessary.
 
 ```sh
@@ -136,7 +136,8 @@ nix run . -- version   # build and run without keeping a result link
 nix develop            # a shell with the development tools
 ```
 
-- The package builds the CLI from source with Go 1.27.4 and reports version
+- The package builds the CLI from source with nixpkgs' Go 1.27.4 (not yet the
+  1.27.5 the module selects) and reports version
   `0.0.1`.
 - It installs `trace`, the `trc` alias and bash, fish and zsh completions. It
   does not include the companions `trace-brain` and `trace-graph`.

@@ -13,7 +13,7 @@ daemon. Bug reports, documentation fixes and pull requests are welcome.
 
 | Tool | Version | Needed for |
 | --- | --- | --- |
-| Go | 1.26.0 or newer. The module selects the Go 1.27.4 toolchain, which Go downloads when necessary | Everything |
+| Go | 1.26.0 or newer. The module selects the Go 1.27.5 toolchain, which Go downloads when necessary | Everything |
 | Git | Any recent version | Tests create repositories and worktrees |
 | Python 3 | Any recent version | `make lint` (syntax check of a script) and the script tests |
 | Staticcheck | v0.8.2 | `make lint` |
