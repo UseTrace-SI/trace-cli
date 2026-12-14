@@ -2,10 +2,11 @@ package cli
 
 import (
 	"encoding/json"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/store"
 )
@@ -17,7 +18,17 @@ func TestReportCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	// notesRepo records its edit at time 2; acceptance reads edits near the commit.
-	if _, err := db.Exec("UPDATE ops SET at=?", time.Now().UnixMilli()); err != nil {
+	// Stamp the edit with the commit time rather than the wall clock: on a slow
+	// machine the clock may be past the commit's window by the time this runs.
+	stamp, err := exec.Command("git", "-C", root, "log", "-1", "--format=%ct").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	at, err := strconv.ParseInt(strings.TrimSpace(string(stamp)), 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("UPDATE ops SET at=?", at*1000); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
