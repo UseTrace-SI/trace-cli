@@ -1,6 +1,9 @@
 name: Packaging
 on:
+  # Branch pushes run only on main, and tags still run, as in ci.yml.
   push:
+    branches: [main]
+    tags: ['**']
   pull_request:
   # Also starts the install-ps1-live job, which is not run for a push or a
   # pull request because it depends on the production site.

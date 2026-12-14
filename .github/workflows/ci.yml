@@ -1,6 +1,13 @@
 name: CI
 on:
+  # Branch pushes run only on main: a branch with a pull request is tested by
+  # the pull request run. A push run of that branch shares its concurrency
+  # group, so one cancelled the other, and GitHub counts the cancelled
+  # required checks against the merge. Tags still run, for the stack/<version>
+  # provenance tags (docs/release.md).
   push:
+    branches: [main]
+    tags: ['**']
   pull_request:
   workflow_dispatch:
     inputs:
