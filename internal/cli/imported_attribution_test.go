@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -108,5 +110,35 @@ func TestImportedEvidenceChecksHistoricalPolicyForSamePath(t *testing.T) {
 	got := runImportedCommand(t, whyCommand(&r.root, &jsonOutput), "--with-imported", "private.txt:1")
 	if bytes.Contains(got, []byte(`"imported"`)) {
 		t.Fatalf("historical exclusion was bypassed: %s", got)
+	}
+}
+
+// Git for Windows defaults to core.autocrlf=true, so a checkout has CRLF line
+// endings while the committed blob has LF. A note must still explain the
+// working file's lines.
+func TestImportedLineEvidenceSurvivesCRLFCheckout(t *testing.T) {
+	const name = "doc.txt"
+	r := newRewriteRepo(t, map[string]string{name: "The AI wrote this long first sentence.\nA human wrote this second sentence.\n"})
+	sha := r.git("rev-parse", "HEAD")
+	attachFixtureNote(r, sha, name, "  s_c9883b05a2487d::t_9f8e7d6c5b4a32 1\n  h_31dce776f88375 2")
+	r.git("config", "core.autocrlf", "true")
+	if err := os.Remove(filepath.Join(r.root, name)); err != nil {
+		t.Fatal(err)
+	}
+	r.git("checkout", "--", name)
+	if data, err := os.ReadFile(filepath.Join(r.root, name)); err != nil || !bytes.Contains(data, []byte("\r\n")) {
+		t.Fatalf("checkout did not convert line endings: %q, %v", data, err)
+	}
+	jsonOutput := true
+	runImportedCommand(t, importCommand(&r.root, &jsonOutput), "--from=git-ai")
+	for line, want := range map[string]string{"1": "ai", "2": "human"} {
+		data := runImportedCommand(t, whyCommand(&r.root, &jsonOutput), "--with-imported", name+":"+line)
+		var result []whyResult
+		if err := json.Unmarshal(data, &result); err != nil || len(result) != 1 {
+			t.Fatalf("why output: %s, %v", data, err)
+		}
+		if got := result[0].Imported; got == nil || got.Contributor != want || got.Commit != sha {
+			t.Fatalf("line %s in a CRLF checkout: %+v", line, got)
+		}
 	}
 }

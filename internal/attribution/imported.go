@@ -1,6 +1,8 @@
 package attribution
 
 import (
+	"strings"
+
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
 	"github.com/UseTrace-SI/trace-cli/internal/interop"
 )
@@ -166,10 +168,17 @@ func (r *resolver) importedFromBlame(blamed []gitx.BlameLine, current []string, 
 			at := group[i]
 			// Verify the captured line against the Git blob in case Git applied
 			// a clean filter while preparing the working file for blame.
-			if match.Hint != nil && at.line >= 1 && at.line <= len(original) && current[lines[at.index]-1] == original[at.line-1] {
+			if match.Hint != nil && at.line >= 1 && at.line <= len(original) && sameLine(current[lines[at.index]-1], original[at.line-1]) {
 				out[at.index].imported = importedOrigin(match.Hint, at.line)
 			}
 		}
 	}
 	return nil
+}
+
+// sameLine compares a working-tree line with a committed one. A checkout with
+// core.autocrlf or an eol attribute ends lines with CRLF while the blob has
+// LF; that conversion is the only difference ignored.
+func sameLine(working, committed string) bool {
+	return strings.TrimSuffix(working, "\r") == strings.TrimSuffix(committed, "\r")
 }
