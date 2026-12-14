@@ -16,7 +16,7 @@ Changes after the 0.0.1 source (`5e8126a`, pinned in the platform's
 
 - **Attribution benchmark.** `make bench` replays a recorded agent turn and
   a person's edit through commit, amend, rebase, cherry-pick, `git mv`, a
-  reformat and squash merges (including a teammate's clone before and after
+  reformat, lines added above the agent's, and squash merges (including a teammate's clone before and after
   `trace notes carry`) and prints how many agent lines `trace blame` keeps
   and how many human lines it marks as AI.
 - **Agent Trace import.** `trace import --from agent-trace --path FILE`

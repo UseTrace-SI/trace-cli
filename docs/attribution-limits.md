@@ -64,7 +64,8 @@ into a fresh clone.
 `make bench` (or `scripts/attribution_bench.py --trace PATH`) builds Trace and
 replays, in temporary repositories, one recorded agent turn and a person's
 edit through a plain commit, an amend, a rebase, a cherry-pick, `git mv`, a
-whitespace-only reformat and a squash merge, the last also as a hosting
+whitespace-only reformat, a later commit that adds lines above the agent's
+(so they move down) and a squash merge, the last also as a hosting
 service makes it and as a teammate's clone reads it from notes before and
 after `trace notes carry`. For each it prints how many agent lines `trace
 blame` still attributes to the agent, how many human lines it wrongly

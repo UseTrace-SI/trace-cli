@@ -226,6 +226,16 @@ def formatter(trace, base):
     return [score("formatter", r.blame("shop.py"), TRUTH)], r
 
 
+def edit_above(trace, base):
+    """A person adds lines above the agent's in a later commit, so the
+    agent's lines move down."""
+    r = base_repo(trace, base, "above")
+    r.git("commit", "-q", "-am", "total")
+    r.human_edit("shop.py", ["# Copyright the shop's authors", "import decimal"] + r.read("shop.py"))
+    r.git("commit", "-q", "-am", "header")
+    return [score("lines move down", r.blame("shop.py"), ["human", "human"] + TRUTH)], r
+
+
 def squash(trace, base):
     """A pull request of two commits squash-merged by the hosting service,
     which runs no Trace, read in a teammate's clone that has only the notes:
@@ -291,7 +301,7 @@ def local_squash(trace, base):
     return [score("squash merge (local)", r.blame("shop.py"), TRUTH)], r
 
 
-SCENARIOS = [plain_commit, amend, rebase, cherry_pick, rename, formatter, local_squash, squash]
+SCENARIOS = [plain_commit, amend, rebase, cherry_pick, rename, formatter, edit_above, local_squash, squash]
 
 
 def main():
