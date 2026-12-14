@@ -498,6 +498,7 @@ Trace. See [plugins](plugins.md).
 | Variable | Effect |
 | --- | --- |
 | `TRACE_HOME` | User-level Trace directory (default `~/.trace`); must be an absolute path. Holds the redaction key, login and generated integrations |
+| `TRACE_NOTES_SIGNING_KEY` | A 64-hex-digit Ed25519 seed that signs [commit notes](#commit-notes) instead of `notes-signing.key`; meant for CI secrets |
 | `TRACE_LOG_LEVEL` | Daemon log level: `debug`, `info`, `warn` or `error` |
 | `TRACE_MAX_FILE_BYTES` | Largest single file a capture accepts (default 64 MiB). A larger file fails the capture; exclude it in `.traceignore` or raise the limit |
 | `TRACE_MAX_CAPTURE_BYTES` | Largest total size of one capture (default 512 MiB) |
