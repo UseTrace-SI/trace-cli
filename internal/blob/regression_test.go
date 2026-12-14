@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"os"
+	"runtime"
 	"runtime/debug"
 	"testing"
 )
@@ -22,6 +23,9 @@ func TestRegressionChunkCloseAndIntegrity(t *testing.T) {
 	defer debug.SetGCPercent(old)
 	count := func() int {
 		t.Helper()
+		if runtime.GOOS == "windows" {
+			return 0 // no /dev/fd; the integrity checks below still run
+		}
 		// Read names without statting entries: /dev/fd can expose transient
 		// descriptors that are already closed by the time ReadDir stats them
 		// on macOS (EBADF). The directory's own descriptor is counted in both
