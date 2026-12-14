@@ -18,6 +18,13 @@ const SourceTraceNotes = "trace-notes"
 // TraceNotesSchema names the note format inside metadata["dev.usetrace"].
 const TraceNotesSchema = "trace.notes/v1"
 
+// CarriedFromType is the related-resource type a carried Trace note gives
+// each conversation; its URL is CarriedFromPrefix and the source commit.
+const (
+	CarriedFromType   = "trace.carried-from"
+	CarriedFromPrefix = "trace://commit/"
+)
+
 // HumanSession is the session recorded for human ranges of a Trace note,
 // which name no conversation.
 const HumanSession = "human"
@@ -119,6 +126,11 @@ func ParseTraceNote(commit string, note []byte) ([]Hint, error) {
 			default:
 				continue
 			}
+			for _, r := range c.Related {
+				if sha, ok := strings.CutPrefix(r.URL, CarriedFromPrefix); ok && r.Type == CarriedFromType && commitID(sha) {
+					h.CarriedFrom = sha
+				}
+			}
 			for _, r := range c.Ranges {
 				if r.StartLine < 1 || r.EndLine < r.StartLine {
 					continue
@@ -136,4 +148,17 @@ func ParseTraceNote(commit string, note []byte) ([]Hint, error) {
 		}
 	}
 	return hints, nil
+}
+
+// commitID reports whether s is a full lowercase SHA-1 or SHA-256 object ID.
+func commitID(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	for _, c := range s {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
 }

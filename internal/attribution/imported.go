@@ -42,6 +42,10 @@ type ImportedOrigin struct {
 	// signed it), unknown-key or unsigned. Signer is the signing key's ID.
 	Signature string `json:"signature,omitempty"`
 	Signer    string `json:"signer,omitempty"`
+	// CarriedFrom is the pull request commit a carried note took this line
+	// from. A carried line is inferred: it was matched by content after a
+	// squash or rebase merge, not recorded at this commit.
+	CarriedFrom string `json:"carried_from,omitempty"`
 }
 
 func canUseImported(v verdict) bool {
@@ -50,7 +54,7 @@ func canUseImported(v verdict) bool {
 
 func importedOrigin(h *interop.Hint, line int) *ImportedOrigin {
 	return &ImportedOrigin{Source: h.Source, Commit: h.Commit, Path: h.Path, Line: line,
-		Contributor: h.Contributor, Tool: h.Tool, Model: h.Model, Session: h.Session, Signature: h.Signature, Signer: h.Signer}
+		Contributor: h.Contributor, Tool: h.Tool, Model: h.Model, Session: h.Session, Signature: h.Signature, Signer: h.Signer, CarriedFrom: h.CarriedFrom}
 }
 
 func (r *resolver) importedAt(file commitFile, lines []int) ([]interop.LineHint, error) {

@@ -118,3 +118,26 @@ func TestRefreshTraceNotesReadsFetchedNotesAfterLocalOnes(t *testing.T) {
 		t.Fatalf("deleting the fetched ref was not noticed: %+v %v", report, err)
 	}
 }
+
+func TestParseCarriedTraceNote(t *testing.T) {
+	const commit = "0123456789abcdef0123456789abcdef01234567"
+	const source = "1111111111111111111111111111111111111111"
+	note := `{"version":"0.1","id":"x","timestamp":"2026-12-13T00:00:00Z","vcs":{"type":"git","revision":"` + commit + `"},` +
+		`"files":[{"path":"f.txt","conversations":[` +
+		`{"url":"trace://turn/t1","contributor":{"type":"ai"},"ranges":[{"start_line":2,"end_line":3}],"related":[{"type":"trace.carried-from","url":"trace://commit/` + source + `"}]},` +
+		`{"contributor":{"type":"human"},"ranges":[{"start_line":1,"end_line":1}],"related":[{"type":"trace.carried-from","url":"trace://commit/HEAD"}]},` +
+		`{"url":"trace://turn/t2","contributor":{"type":"ai"},"ranges":[{"start_line":4,"end_line":4}],"related":[{"type":"other","url":"trace://commit/` + source + `"}]}]}],` +
+		`"metadata":{"dev.usetrace":{"schema":"trace.notes/v1","scope":"carry"}}}` + "\n"
+	hints, err := ParseTraceNote(commit, []byte(note))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, h := range hints {
+		got = append(got, h.Session+"="+h.CarriedFrom)
+	}
+	// Only a well-formed carried-from link of the right type counts.
+	if want := "trace://turn/t1=" + source + ",human=,trace://turn/t2="; strings.Join(got, ",") != want {
+		t.Fatalf("got %s\nwant %s", strings.Join(got, ","), want)
+	}
+}

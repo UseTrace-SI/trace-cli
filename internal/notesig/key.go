@@ -21,6 +21,23 @@ import (
 // 0600, in TRACE_HOME next to the redaction key.
 const KeyFile = "notes-signing.key"
 
+// KeyEnv, when set, holds a hex Ed25519 seed that replaces the key file. CI
+// sets it from a secret so notes it writes carry a key the repository lists
+// in its trust file, instead of a new key per run.
+const KeyEnv = "TRACE_NOTES_SIGNING_KEY"
+
+func envKey() (ed25519.PrivateKey, bool, error) {
+	v, set := os.LookupEnv(KeyEnv)
+	if !set {
+		return nil, false, nil
+	}
+	seed, err := hex.DecodeString(strings.TrimSpace(v))
+	if err != nil || len(seed) != ed25519.SeedSize {
+		return nil, false, fmt.Errorf("%s must be 64 hex digits (an Ed25519 seed)", KeyEnv)
+	}
+	return ed25519.NewKeyFromSeed(seed), true, nil
+}
+
 // A test binary without its own TRACE_HOME signs with a per-process key and
 // never touches the real home directory.
 var testKey struct {
@@ -32,9 +49,12 @@ func isolatedTest() bool { return testing.Testing() && os.Getenv("TRACE_HOME") =
 
 func keyPath() (string, error) { return userstate.Path(KeyFile) }
 
-// LoadKey returns this install's signing key. ok is false when there is
-// none yet. It never creates or repairs a key.
+// LoadKey returns this install's signing key, from KeyEnv when it is set.
+// ok is false when there is none yet. It never creates or repairs a key.
 func LoadKey() (ed25519.PrivateKey, bool, error) {
+	if key, ok, err := envKey(); ok || err != nil {
+		return key, ok, err
+	}
 	if isolatedTest() {
 		return nil, false, nil
 	}
@@ -55,6 +75,9 @@ func LoadKey() (ed25519.PrivateKey, bool, error) {
 // key is an error and is never replaced, because a new key would change
 // this install's identity.
 func LoadOrCreateKey() (ed25519.PrivateKey, error) {
+	if key, ok, err := envKey(); ok || err != nil {
+		return key, err
+	}
 	if isolatedTest() {
 		testKey.once.Do(func() { _, testKey.key, _ = ed25519.GenerateKey(rand.Reader) })
 		return testKey.key, nil

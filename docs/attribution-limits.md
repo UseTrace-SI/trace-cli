@@ -66,10 +66,14 @@ into a fresh clone.
   repository that is recorded only through user-level agent hooks, are
   explained from recorded edits, identical patches and distinctive content
   only.
-- **Merges rewritten by a hosting service are not yet verified.** A squash or
-  rebase merge performed on a hosting service creates commits the local hooks
-  never saw. Trace falls back to the same content-based matching; that path
-  has not been verified against a live hosting service.
+- **Merges rewritten by a hosting service need notes.** A squash or rebase
+  merge performed on a hosting service creates commits the local hooks never
+  saw. Without notes, Trace falls back to the same content-based matching.
+  With notes pushed and `trace notes carry` (or the `actions/notes-carry`
+  GitHub Action) run after the merge, the new commits get `inferred` notes
+  from the pull request's notes. This is covered by offline tests that
+  reproduce the merges with Git; it has not been run against a live hosting
+  service.
 - **A squash commit with a custom message names no sources.** Its lines can be
   matched by content, with `inferred` confidence, or stay `uncertain`.
 - **A very large edit can leave a line's origin ambiguous.** `trace why` then

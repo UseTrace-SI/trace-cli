@@ -129,12 +129,21 @@ this machine's history or from a note, and from which signer.
   sets `notes.rewriteRef=refs/notes/trace`, so Git copies notes to rewritten
   commits. The `post-rewrite` hook then recomputes ranges for the new commit
   from local attribution and replaces the copied note.
-- **Hosting-service squash and merge commits.** These commits are made on the
+- **Hosting-service squash and rebase merges.** These commits are made on the
   server, so no local hook runs. `trace notes carry --from BASE..HEAD --to
-  COMMIT` builds the merge commit's note from the notes of the pull request's
-  commits, mapping ranges through the diff. Carried ranges are labeled
-  `inferred` and record their source commits. The planned GitHub Action runs
-  this on pushes to the default branch.
+  COMMIT` builds each new commit's note from the notes of the pull request's
+  commits: every line the commit added is located in the pull request head
+  through the diff between the two files, then attributed with `git blame
+  BASE..HEAD` to the pull request commit whose note covers it. Carried ranges
+  are labeled `inferred` and name their source commit in `related`
+  (`trace.carried-from`). Only notes signed by trusted keys are carried by
+  default; carrying unverified ranges leaves the new note unsigned, so a
+  carry never raises trust. A merge commit needs no carry, because the pull
+  request's commits stay in history. The `actions/notes-carry` GitHub Action
+  runs carry for each push to the default branch that came from a merged
+  pull request, with the push's `before..after` range as the targets, and
+  signs with a CI key from the `TRACE_NOTES_SIGNING_KEY` secret that
+  `.trace-keys` lists.
 
 ## Signing
 

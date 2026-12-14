@@ -592,5 +592,21 @@ INSERT OR IGNORE INTO schema_version(version) VALUES(24);`); err != nil {
 	}); err != nil {
 		return fmt.Errorf("adding imported note signatures: %w", err)
 	}
+	// The pull request commit a carried Trace note took a range from.
+	if err := migrateVersion(db, 28, func(tx *sql.Tx) error {
+		present, err := hasColumn(tx, "imported_attributions", "carried_from")
+		if err != nil {
+			return err
+		}
+		if !present {
+			if _, err := tx.Exec("ALTER TABLE imported_attributions ADD COLUMN carried_from TEXT NOT NULL DEFAULT ''"); err != nil {
+				return err
+			}
+		}
+		_, err = tx.Exec(`DELETE FROM imported_refs WHERE source='trace-notes'`)
+		return err
+	}); err != nil {
+		return fmt.Errorf("adding carried note sources: %w", err)
+	}
 	return nil
 }

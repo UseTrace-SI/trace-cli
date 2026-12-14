@@ -108,6 +108,9 @@ func blameCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 					// The model is in --json and `trace why`; the agent fits the column.
 					// Only a note a trusted key signed reads as a plain note.
 					label, evidence = line.Imported.Contributor, "trace note"
+					if line.Imported.CarriedFrom != "" {
+						evidence = "carried"
+					}
 					if line.Imported.Signature != "valid" {
 						evidence = "unverified"
 					}
@@ -118,6 +121,9 @@ func blameCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				spokenEvidence = "source " + importedSourceName(line.Imported.Source)
 				if sig := signatureLabel(line.Imported); sig != "" {
 					spokenEvidence += ", " + sig
+				}
+				if line.Imported.CarriedFrom != "" {
+					spokenEvidence += ", carried from commit " + shortSHA(line.Imported.CarriedFrom)
 				}
 			}
 			commit := "working"

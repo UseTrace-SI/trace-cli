@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -143,5 +144,36 @@ func TestSigningKeyFile(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(home, KeyFile)); string(b) != "damaged\n" {
 		t.Fatal("a damaged key was replaced")
+	}
+}
+
+func TestSigningKeyFromEnvironment(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("TRACE_HOME", home)
+	seed := strings.Repeat("ab", ed25519.SeedSize)
+	t.Setenv(KeyEnv, seed+"\n")
+	key, ok, err := LoadKey()
+	if err != nil || !ok {
+		t.Fatalf("LoadKey: %v %v", ok, err)
+	}
+	created, err := LoadOrCreateKey()
+	if err != nil || !created.Equal(key) {
+		t.Fatalf("LoadOrCreateKey: %v", err)
+	}
+	raw, _ := hex.DecodeString(seed)
+	if !key.Equal(ed25519.NewKeyFromSeed(raw)) {
+		t.Fatal("the key does not come from the seed")
+	}
+	if _, err := os.Stat(filepath.Join(home, KeyFile)); !os.IsNotExist(err) {
+		t.Fatal("a key file was written")
+	}
+	for _, bad := range []string{"", "zz", seed[:10]} {
+		t.Setenv(KeyEnv, bad)
+		if _, _, err := LoadKey(); err == nil || strings.Contains(err.Error(), seed) {
+			t.Fatalf("%q: %v", bad, err)
+		}
+		if _, err := LoadOrCreateKey(); err == nil {
+			t.Fatalf("%q: a bad seed was accepted", bad)
+		}
 	}
 }

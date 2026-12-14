@@ -64,7 +64,15 @@ Changes after the 0.0.1 source (`5e8126a`, pinned in the platform's
   per-install Ed25519 key: `trace keys export` prints the line to commit in a
   repository's `.trace-keys`, `trace notes verify [--strict]` checks
   signatures, and `why` and `blame` drop forged notes and label unsigned or
-  untrusted ones. See `docs/notes-design.md`.
+  untrusted ones. `trace notes carry --from BASE..HEAD --to COMMIT` builds
+  the notes of the commits a hosting service's squash or rebase merge made
+  from the pull request's notes, matching lines by content; carried ranges
+  are `inferred`, name their source commit, and show as `carried` in
+  `blame`. Only trusted source notes are carried unless
+  `--include-unverified` is given, and then the new note is left unsigned.
+  The `actions/notes-carry` GitHub Action runs it on pushes to the default
+  branch, signing with a key from `TRACE_NOTES_SIGNING_KEY`. See
+  `docs/notes-design.md`.
 - **Model per turn.** Trace records the model an agent reports for each turn:
   Claude Code from its transcript and Codex from its rollout. `trace show`,
   `trace why`, `trace blame --json` and the Agent Trace export
