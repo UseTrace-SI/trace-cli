@@ -59,6 +59,19 @@ origin.
 These cases are covered by offline tests, including recovery by bundle import
 into a fresh clone.
 
+## Measuring it
+
+`make bench` (or `scripts/attribution_bench.py --trace PATH`) builds Trace and
+replays, in temporary repositories, one recorded agent turn and a person's
+edit through a plain commit, an amend, a rebase, a cherry-pick, `git mv`, a
+whitespace-only reformat and a squash merge, the last also as a hosting
+service makes it and as a teammate's clone reads it from notes before and
+after `trace notes carry`. For each it prints how many agent lines `trace
+blame` still attributes to the agent, how many human lines it wrongly
+attributes to an agent, and the confidence reported. It needs only Python 3
+and Git, and touches nothing outside its temporary directory. The scenario
+without the carry is a control: it should find none of the agent lines.
+
 ## Limits
 
 - **The Git hooks are required for rewrite tracking.** `trace init` installs
