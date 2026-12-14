@@ -608,5 +608,21 @@ INSERT OR IGNORE INTO schema_version(version) VALUES(24);`); err != nil {
 	}); err != nil {
 		return fmt.Errorf("adding carried note sources: %w", err)
 	}
+	// The one-line turn intent a Trace note can carry.
+	if err := migrateVersion(db, 29, func(tx *sql.Tx) error {
+		present, err := hasColumn(tx, "imported_attributions", "intent")
+		if err != nil {
+			return err
+		}
+		if !present {
+			if _, err := tx.Exec("ALTER TABLE imported_attributions ADD COLUMN intent TEXT NOT NULL DEFAULT ''"); err != nil {
+				return err
+			}
+		}
+		_, err = tx.Exec(`DELETE FROM imported_refs WHERE source='trace-notes'`)
+		return err
+	}); err != nil {
+		return fmt.Errorf("adding imported turn intents: %w", err)
+	}
 	return nil
 }

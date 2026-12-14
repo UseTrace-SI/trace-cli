@@ -31,6 +31,7 @@ type logRow struct {
 	Time         int64  `json:"time"`
 	Agent        string `json:"agent"`
 	Prompt       string `json:"prompt"`
+	Intent       string `json:"intent"`
 	FilesChanged int    `json:"files_changed"`
 	Tag          string `json:"tag"`
 }
@@ -62,6 +63,7 @@ func logCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			if err := rows.Scan(&r.Step, &r.Time, &r.Agent, &r.Prompt, &r.Tag, &r.FilesChanged); err != nil {
 				return fmt.Errorf("reading history: %w", err)
 			}
+			r.Intent = textutil.Intent(r.Prompt)
 			r.Prompt = textutil.Truncate(r.Prompt, 60)
 			out = append(out, r)
 		}
@@ -76,12 +78,12 @@ func logCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}
 		for _, r := range out {
 			if accessible() {
-				if _, err := fmt.Fprintf(c.OutOrStdout(), "Step %d at %s by %s, %d files changed. Prompt: %s\n", r.Step, time.UnixMilli(r.Time).Format(time.RFC3339), r.Agent, r.FilesChanged, r.Prompt); err != nil {
+				if _, err := fmt.Fprintf(c.OutOrStdout(), "Step %d at %s by %s, %d files changed. Intent: %s\n", r.Step, time.UnixMilli(r.Time).Format(time.RFC3339), r.Agent, r.FilesChanged, r.Intent); err != nil {
 					return err
 				}
 				continue
 			}
-			if _, err := fmt.Fprintf(c.OutOrStdout(), "%d\t%s\t%s\t%d files\t%s\n", r.Step, time.UnixMilli(r.Time).Format(time.RFC3339), r.Agent, r.FilesChanged, r.Prompt); err != nil {
+			if _, err := fmt.Fprintf(c.OutOrStdout(), "%d\t%s\t%s\t%d files\t%s\n", r.Step, time.UnixMilli(r.Time).Format(time.RFC3339), r.Agent, r.FilesChanged, r.Intent); err != nil {
 				return err
 			}
 		}

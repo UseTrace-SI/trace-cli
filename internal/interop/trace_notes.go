@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/UseTrace-SI/trace-cli/internal/notesig"
+	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 )
 
 // SourceTraceNotes names hints read from Trace's own notes (refs/notes/trace)
@@ -56,7 +57,8 @@ type traceNote struct {
 		Trace struct {
 			Schema string `json:"schema"`
 			Turns  map[string]struct {
-				Agent string `json:"agent"`
+				Agent  string `json:"agent"`
+				Intent string `json:"intent"`
 			} `json:"turns"`
 		} `json:"dev.usetrace"`
 	} `json:"metadata"`
@@ -113,7 +115,10 @@ func ParseTraceNote(commit string, note []byte) ([]Hint, error) {
 			case "ai":
 				h.Model, h.Session = c.Contributor.ModelID, c.URL
 				if strings.HasPrefix(c.URL, "trace://turn/") {
-					h.Tool = rec.Metadata.Trace.Turns[c.URL].Agent
+					turn := rec.Metadata.Trace.Turns[c.URL]
+					// A note is untrusted input: the intent is made one
+					// bounded line again.
+					h.Tool, h.Intent = turn.Agent, textutil.Intent(turn.Intent)
 				} else if c.URL == "" {
 					for _, r := range c.Related {
 						if r.Type == "git-ai.session" {

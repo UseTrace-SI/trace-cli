@@ -355,6 +355,10 @@ func (c *Carrier) build(target string) (rec export.Record, used []string, unveri
 				index[key] = i
 				if strings.HasPrefix(key.session, "trace://turn/") && key.tool != "" {
 					turns[key.session] = map[string]any{"agent": key.tool}
+					// An intent the source note published travels with it.
+					if hint.Intent != "" {
+						turns[key.session]["intent"] = hint.Intent
+					}
 				}
 			}
 			conv := &file.Conversations[i]

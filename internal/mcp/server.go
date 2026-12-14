@@ -36,6 +36,7 @@ type Step struct {
 	Step         int64  `json:"step"`
 	Agent        string `json:"agent"`
 	Prompt       string `json:"prompt"`
+	Intent       string `json:"intent,omitempty"`
 	FilesChanged int    `json:"files_changed,omitempty"`
 }
 type ListInput struct {
@@ -56,6 +57,7 @@ type TurnOutput struct {
 	Step      int64    `json:"step"`
 	Agent     string   `json:"agent"`
 	Prompt    string   `json:"prompt"`
+	Intent    string   `json:"intent,omitempty"`
 	Reasoning string   `json:"reasoning"`
 	ToolCalls string   `json:"tool_calls"`
 	Files     []string `json:"files"`
@@ -82,6 +84,7 @@ type WhyOutput struct {
 	Step       int64  `json:"step,omitempty"`
 	Agent      string `json:"agent"`
 	Prompt     string `json:"prompt,omitempty"`
+	Intent     string `json:"intent,omitempty"`
 	Message    string `json:"message,omitempty"`
 	Commit     string `json:"commit,omitempty"`
 	Confidence string `json:"confidence,omitempty"`
@@ -155,6 +158,7 @@ func NewWithVersion(e *engine.Engine, version string) *mcp.Server {
 				return nil, out, err
 			}
 			r.Prompt = e.Redactor.Text(r.Prompt)
+			r.Intent = textutil.Intent(r.Prompt)
 			if len(r.Prompt) > 120 {
 				r.Prompt = textutil.Truncate(r.Prompt, 120)
 			}
@@ -171,6 +175,7 @@ func NewWithVersion(e *engine.Engine, version string) *mcp.Server {
 			return nil, out, err
 		}
 		out.Prompt = e.Redactor.Text(out.Prompt)
+		out.Intent = textutil.Intent(out.Prompt)
 		out.Reasoning = e.Redactor.Text(out.Reasoning)
 		out.ToolCalls = e.Redactor.Text(out.ToolCalls)
 		current, err := e.ManifestAt(in.Step)
@@ -214,7 +219,7 @@ func NewWithVersion(e *engine.Engine, version string) *mcp.Server {
 			return nil, WhyOutput{}, fmt.Errorf("no attribution found for %s:%d", file, in.Line)
 		}
 		origin := origins[0]
-		return nil, WhyOutput{Step: origin.Step, Agent: origin.Agent, Prompt: e.Redactor.Text(origin.Prompt), Message: e.Redactor.Text(origin.Message),
+		return nil, WhyOutput{Step: origin.Step, Agent: origin.Agent, Prompt: e.Redactor.Text(origin.Prompt), Intent: e.Redactor.Text(origin.Intent()), Message: e.Redactor.Text(origin.Message),
 			Commit: origin.Commit, Confidence: string(origin.Confidence), ContentTrust: ContentTrust}, nil
 	})
 	mcp.AddTool(s, &mcp.Tool{Name: "search_history", Description: "Search turn text, messages, and edited paths." + untrustedNotice}, func(_ context.Context, _ *mcp.CallToolRequest, in SearchInput) (*mcp.CallToolResult, SearchOutput, error) {
@@ -226,7 +231,7 @@ func NewWithVersion(e *engine.Engine, version string) *mcp.Server {
 		}
 		out := SearchOutput{Steps: []Step{}, ContentTrust: ContentTrust}
 		for _, hit := range hits {
-			r := Step{Step: hit.Step, Agent: hit.Agent, Prompt: e.Redactor.Text(hit.Prompt)}
+			r := Step{Step: hit.Step, Agent: hit.Agent, Prompt: e.Redactor.Text(hit.Prompt), Intent: textutil.Intent(e.Redactor.Text(hit.Intent))}
 			if len(r.Prompt) > 120 {
 				r.Prompt = textutil.Truncate(r.Prompt, 120)
 			}

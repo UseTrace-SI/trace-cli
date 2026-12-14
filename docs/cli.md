@@ -42,6 +42,7 @@ Contents: [commands](#commands) · [search and line lookup](#search-and-line-loo
 | `trace clean [--force]` | Preview removal of unlinked local history; apply with `--force`. Baseline and commit-linked keyframes are preserved |
 | `trace config get\|set commit-trailer [on\|off]` | Opt in to (or out of) `Trace-Turn:` [commit trailers](#commit-trailers); off by default |
 | `trace config get\|set notes [on\|off]` | Opt in to (or out of) automatic [commit notes](#commit-notes); off by default |
+| `trace config get\|set notes-intent [on\|off]` | Opt in to (or out of) each turn's one-line [intent](#turn-intent) in [commit notes](#commit-notes); off by default |
 | `trace config get\|set session-brief [on\|off]` | Opt in to (or out of) the [session brief](#session-brief) a new Claude Code, Codex or Gemini CLI session gets; off by default |
 | `trace configure` | View or interactively change the repository settings |
 | `trace uninstall [--purge]` | Remove the repository's integrations, MCP entry, Git hooks and `trace notes setup` config and stop the daemon; `--purge` also deletes `.trace/` |
@@ -217,7 +218,7 @@ To inspect or restore the reported keyframe in another checkout, recover or impo
 
 ## Commit notes
 
-`.trace/` stays on one machine. Commit notes put each commit's line attribution next to the commit, as a Git note under `refs/notes/trace`, so it can travel with the repository. A note is one [Agent Trace](https://agent-trace.dev) record, the same one `trace export --format agent-trace --rev COMMIT` writes, for the lines the commit introduced, with `metadata["dev.usetrace"].schema` set to `trace.notes/v1`. It names contributor types, agents, models (when the agent reported one) and turn IDs. It never contains prompt, reasoning or response text, and it leaves out credential files and `.traceignore` paths.
+`.trace/` stays on one machine. Commit notes put each commit's line attribution next to the commit, as a Git note under `refs/notes/trace`, so it can travel with the repository. A note is one [Agent Trace](https://agent-trace.dev) record, the same one `trace export --format agent-trace --rev COMMIT` writes, for the lines the commit introduced, with `metadata["dev.usetrace"].schema` set to `trace.notes/v1`. It names contributor types, agents, models (when the agent reported one) and turn IDs. It never contains prompt, reasoning or response text, and it leaves out credential files and `.traceignore` paths. With `trace config set notes-intent on` (off by default) it also names each turn's one-line [intent](#turn-intent), so `why` and `blame` show it in a clone that has only notes.
 
 `trace notes write` writes notes for `HEAD`, or for every non-merge commit of `--rev A..B` (at most 1000). For each commit it reports `written`, `exists` (a note is already there; `--force` replaces it), `no-agent-lines` (no note is written), `too-large` (over 20000 ranges, 2000 ranges per file or 1 MiB) or, with `--dry-run`, `would-write` followed by the record. `trace notes show [COMMIT]` prints a note; it and `trace notes verify` read `refs/notes/trace` and, for a commit without a note there, the fetched copies under `refs/notes/remotes/` (verify then names the copy). Neither needs `.trace/`.
 
@@ -263,6 +264,10 @@ require-review crypto/**          # AI lines need a Reviewed-by trailer on their
 ```
 
 Globs match repository-relative paths segment by segment; `**` matches any number of segments (`crypto/**`, `**/*.go`), and `*.md` matches only root files. The command prints each violation with its path, lines and commit, exits 2 when any rule is broken (1 on an error such as a missing or invalid policy, 0 when it passes), and writes `--json` or SARIF 2.1.0 (`--format sarif`) for code scanning. In CI, pass `--approved` when the pull request has an approving review. The [`actions/pull-request`](../actions/pull-request/README.md) GitHub Action runs `trace report` and `trace policy check` on pull requests, comments the report and uploads SARIF.
+
+## Turn intent
+
+Each turn has a one-line intent: the first sentence of the first paragraph of its redacted prompt, with whitespace collapsed, at most 100 characters (a sentence ends at `.`, `?` or `!` followed by a space, once at least 20 characters precede it, so `Hi.` and `main.go` do not end it). It is derived from the recorded prompt when it is shown, so it needs no new data and applies to history recorded before it existed. `trace log` and `trace sessions show` print it in place of a prompt cut mid-word; the JSON of `log`, `sessions show`, `why`, `blame`, `search` (and its `--compact` lines), the MCP tools and the Markdown export's index carry it as `intent`. The full prompt is unchanged where it was shown before.
 
 ## Session brief
 
@@ -386,6 +391,7 @@ Reversible operations, each with a tested inverse:
 | --- | --- |
 | `config set commit-trailer on\|off` | Set the previous value |
 | `config set notes on\|off` | Set the previous value; notes already written stay |
+| `config set notes-intent on\|off` | Set the previous value; notes already written keep what they carry |
 | `config set session-brief on\|off` | Set the previous value (turning it on writes the brief again) |
 | `trail create`, `trail update`, `trail close`, `trail extend` | Delete the created trail or restore its earlier row |
 | `trail eval` | Remove the recorded eval row |

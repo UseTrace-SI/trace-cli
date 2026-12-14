@@ -26,6 +26,7 @@ type whyResult struct {
 	Model     string `json:"model,omitempty"`
 	Time      int64  `json:"time"`
 	Prompt    string `json:"prompt,omitempty"`
+	Intent    string `json:"intent,omitempty"`
 	Reasoning string `json:"reasoning,omitempty"`
 	// Commit is the commit that currently contains the line; OriginCommit
 	// is where it was first committed when Git rewrites moved it since.
@@ -44,7 +45,7 @@ type whyResult struct {
 
 func newWhyResult(origin attribution.Origin) whyResult {
 	return whyResult{Step: origin.Step, Agent: origin.Agent, Model: origin.Model, Time: origin.Time, Prompt: origin.Prompt,
-		Reasoning: origin.Reasoning, Commit: origin.Commit, OriginCommit: origin.OriginCommit, Symbol: origin.Symbol,
+		Intent: origin.Intent(), Reasoning: origin.Reasoning, Commit: origin.Commit, OriginCommit: origin.OriginCommit, Symbol: origin.Symbol,
 		Message: origin.Message, Confidence: string(origin.Confidence), RewriteChain: origin.Rewrites, Imported: origin.Imported}
 }
 
@@ -150,6 +151,11 @@ func whyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				if _, err := fmt.Fprintf(c.OutOrStdout(), "Imported %s: %s · %q:%d at %s · session %s\n",
 					name, importedLabel(h), h.Path, h.Line, shortSHA(h.Commit), h.Session); err != nil {
 					return err
+				}
+				if h.Intent != "" && r.Step == 0 {
+					if _, err := fmt.Fprintf(c.OutOrStdout(), "Intent: %s\n", h.Intent); err != nil {
+						return err
+					}
 				}
 			}
 			if r.Step > 0 {

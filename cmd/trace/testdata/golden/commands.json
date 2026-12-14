@@ -264,7 +264,7 @@
       "on"
     ],
     "stdout": "",
-    "stderr": "unknown setting \"nope\" (known: commit-trailer, notes, session-brief)\n",
+    "stderr": "unknown setting \"nope\" (known: commit-trailer, notes, notes-intent, session-brief)\n",
     "exit": 1
   },
   "interop/05 --json export --format agent-trace --rev HEAD --out ../out/trace.jsonl": {

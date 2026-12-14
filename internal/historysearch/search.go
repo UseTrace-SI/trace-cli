@@ -6,6 +6,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 )
 
 type Options struct {
@@ -24,6 +26,7 @@ type Hit struct {
 	Step    int64  `json:"step"`
 	Agent   string `json:"agent"`
 	Prompt  string `json:"prompt"`
+	Intent  string `json:"intent"`
 	Snippet string `json:"snippet,omitempty"`
 	Repo    string `json:"repo,omitempty"`
 }
@@ -48,7 +51,7 @@ func Search(db *sql.DB, opt Options) ([]Hit, error) {
 		return nil, fmt.Errorf("provide search terms or an edited path")
 	}
 	relevance := opt.Rank == "relevance"
-	statement := `SELECT k.seq,COALESCE(s.agent,''),COALESCE(t.prompt,'')
+	statement := `SELECT k.seq,COALESCE(s.agent,''),COALESCE(t.prompt,''),COALESCE(substr(t.prompt,1,4000),'')
 		FROM keyframes k JOIN turns t ON t.id=k.turn_id JOIN sessions s ON s.id=t.session_id WHERE 1=1`
 	var params []any
 	if query != "" {
@@ -58,7 +61,7 @@ func Search(db *sql.DB, opt Options) ([]Hit, error) {
 		switch opt.Scope {
 		case "turns":
 			if relevance {
-				statement = `SELECT k.seq,COALESCE(s.agent,''),COALESCE(t.prompt,'')
+				statement = `SELECT k.seq,COALESCE(s.agent,''),COALESCE(t.prompt,''),COALESCE(substr(t.prompt,1,4000),'')
 					FROM keyframes k JOIN turns t ON t.id=k.turn_id JOIN sessions s ON s.id=t.session_id
 					JOIN turn_fts ON turn_fts.rowid=t.rowid WHERE turn_fts MATCH ?`
 				params = append(params, query)
@@ -68,7 +71,7 @@ func Search(db *sql.DB, opt Options) ([]Hit, error) {
 			}
 		case "messages":
 			if relevance {
-				statement = `SELECT k.seq,COALESCE(s.agent,''),COALESCE(t.prompt,'')
+				statement = `SELECT k.seq,COALESCE(s.agent,''),COALESCE(t.prompt,''),COALESCE(substr(t.prompt,1,4000),'')
 					FROM keyframes k JOIN turns t ON t.id=k.turn_id JOIN sessions s ON s.id=t.session_id
 					JOIN messages m ON m.turn_id=t.id JOIN message_fts ON message_fts.rowid=m.rowid
 					WHERE message_fts MATCH ?`
@@ -109,9 +112,13 @@ func Search(db *sql.DB, opt Options) ([]Hit, error) {
 	hits := make([]Hit, 0)
 	for rows.Next() {
 		var h Hit
-		if err := rows.Scan(&h.Step, &h.Agent, &h.Prompt); err != nil {
+		var head string
+		if err := rows.Scan(&h.Step, &h.Agent, &h.Prompt, &head); err != nil {
 			return nil, fmt.Errorf("reading search result: %w", err)
 		}
+		// The intent comes from the prompt's start, not from a prompt cut
+		// by PromptLimit.
+		h.Intent = textutil.Intent(head)
 		hits = append(hits, h)
 	}
 	if err := rows.Err(); err != nil {

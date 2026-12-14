@@ -307,3 +307,18 @@ func TestCompanionTimeout(t *testing.T) {
 		t.Fatalf("timeout took %s", elapsed)
 	}
 }
+
+func TestCompactLinePrefersIntent(t *testing.T) {
+	hits := []historysearch.Hit{{Step: 3, Agent: "codex", Prompt: "Teach the parser tabs. Then\nmore", Intent: "Teach the parser tabs."}}
+	r := FromHistory(hits)
+	if len(r) != 1 || r[0].Intent != "Teach the parser tabs." {
+		t.Fatalf("FromHistory: %+v", r)
+	}
+	if got := CompactLine("history", r[0]); got != "history  step 3  turn  Teach the parser tabs." {
+		t.Fatalf("CompactLine = %q", got)
+	}
+	r[0].Intent = ""
+	if got := CompactLine("history", r[0]); got != "history  step 3  turn  Teach the parser tabs. Then more" {
+		t.Fatalf("CompactLine without intent = %q", got)
+	}
+}

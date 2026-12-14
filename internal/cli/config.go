@@ -14,6 +14,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/brief"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
+	"github.com/UseTrace-SI/trace-cli/internal/notes"
 	"github.com/UseTrace-SI/trace-cli/internal/oplog"
 	"github.com/spf13/cobra"
 )
@@ -122,6 +123,7 @@ var switches = []onOffSwitch{
 		return gitx.DisableTrailer(root)
 	}},
 	{"notes", gitx.NotesEnabled, setNotes},
+	{"notes-intent", notes.IntentEnabled, notes.SetIntent},
 	{"session-brief", brief.Enabled, setSessionBrief},
 }
 

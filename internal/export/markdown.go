@@ -229,7 +229,7 @@ func SessionPRMarkdown(db attribution.Querier, root, sessionID string) (string, 
 	if len(turns) == 0 {
 		b.WriteString("_(no turns recorded)_\n")
 	} else {
-		b.WriteString("| # | Step | Prompt | Files |\n")
+		b.WriteString("| # | Step | Intent | Files |\n")
 		b.WriteString("| --- | --- | --- | --- |\n")
 		for i, t := range turns {
 			stepStr := "—"
@@ -245,7 +245,7 @@ func SessionPRMarkdown(db attribution.Querier, root, sessionID string) (string, 
 			if len(turnPaths) > 0 {
 				filesCell = strings.Join(turnPaths, ", ")
 			}
-			fmt.Fprintf(&b, "| %d | %s | %s | %s |\n", i+1, stepStr, tableCell(red.Text(t.prompt), 160), filesCell)
+			fmt.Fprintf(&b, "| %d | %s | %s | %s |\n", i+1, stepStr, tableCell(textutil.Intent(red.Text(t.prompt)), 160), filesCell)
 		}
 	}
 

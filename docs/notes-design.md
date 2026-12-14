@@ -60,9 +60,12 @@ already *reads* git-ai notes (`trace import --from git-ai`).
 
 ### What a note never contains
 
-- Prompt, reasoning, response or tool-call text. An opt-in
-  `trace config set notes-prompts summary` adds the turn's one-line intent,
-  redacted with the per-install key, and nothing else.
+- Prompt, reasoning, response or tool-call text. The opt-in
+  `trace config set notes-intent on` adds each turn's one-line intent as
+  `turns[URL].intent`: the first sentence of the redacted prompt, at most 100
+  characters (`textutil.Intent`), and nothing else. Readers treat it as
+  untrusted text and make it one bounded line again. `notes carry` keeps the
+  intents the pull request's notes published.
 - Paths excluded by the built-in credential rules or `.traceignore`.
 - Human names or emails.
 
@@ -171,6 +174,8 @@ this machine's history or from a note, and from which signer.
 - `trace notes write --dry-run` and `trace notes push --dry-run` show exactly
   what would be written or sent.
 - With notes off, Trace writes no refs and runs no `git notes` command.
+- With `notes-intent` off (the default), no prompt-derived text is written;
+  with it on, only the redacted one-line intent.
 
 ## Phasing
 
@@ -181,6 +186,7 @@ this machine's history or from a note, and from which signer.
 | 2 | Reading in `why` and `blame`; `notes fetch`, `push`, `setup` | In a fresh clone with no `.trace/`, `blame` matches the recording machine |
 | 3 | Signing, `keys export`, `notes verify`, `.trace-keys` | A tampered note fails verification and is not shown |
 | 4 | `notes carry` and the GitHub Action | A squash-merged pull request keeps correct `blame` on the default branch |
+| 5 | `notes-intent`: the turn's one-line intent in notes, shown by `why` and `blame` in a clone | A clone with only notes shows the intent; it is off by default |
 
 ## Open questions
 

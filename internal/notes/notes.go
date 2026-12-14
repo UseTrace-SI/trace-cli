@@ -3,8 +3,13 @@
 package notes
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/UseTrace-SI/trace-cli/internal/attribution"
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
@@ -12,6 +17,8 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
 	"github.com/UseTrace-SI/trace-cli/internal/interop"
 	"github.com/UseTrace-SI/trace-cli/internal/notesig"
+	"github.com/UseTrace-SI/trace-cli/internal/redact"
+	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 )
 
 // Schema names the note format inside metadata["dev.usetrace"].
@@ -71,7 +78,61 @@ func Build(db attribution.Querier, blobs *blob.Store, root, sha string) (rec exp
 	}
 	meta["schema"] = Schema
 	rec.Metadata["dev.usetrace"] = meta
+	if IntentEnabled(root) {
+		if err := addIntents(db, meta); err != nil {
+			return export.Record{}, false, err
+		}
+	}
 	return rec, ok, nil
+}
+
+// intentMarker opts a repository in to intents in notes.
+const intentMarker = "notes-intent"
+
+// IntentEnabled reports whether notes carry each turn's one-line intent.
+func IntentEnabled(root string) bool {
+	_, err := os.Stat(filepath.Join(root, ".trace", intentMarker))
+	return err == nil
+}
+
+// SetIntent turns intents in notes on or off. Notes already written keep
+// what they carry.
+func SetIntent(root string, on bool) error {
+	p := filepath.Join(root, ".trace", intentMarker)
+	if !on {
+		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+		return err
+	}
+	return os.WriteFile(p, []byte("1\n"), 0600)
+}
+
+// addIntents adds the one-line intent (textutil.Intent of the redacted
+// prompt) to each recorded turn the note names.
+func addIntents(db attribution.Querier, meta map[string]any) error {
+	turns, _ := meta["turns"].(map[string]map[string]any)
+	for url, turn := range turns {
+		id, ok := strings.CutPrefix(url, "trace://turn/")
+		if !ok {
+			continue
+		}
+		var prompt string
+		err := db.QueryRow(`SELECT COALESCE(prompt,'') FROM turns WHERE id=?`, id).Scan(&prompt)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("reading the intent of turn %s: %w", id, err)
+		}
+		if intent := textutil.Intent(redact.Redactor{}.Text(prompt)); intent != "" {
+			turn["intent"] = intent
+		}
+	}
+	return nil
 }
 
 // withinLimits reports whether a record fits the range limits.

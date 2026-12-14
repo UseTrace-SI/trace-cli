@@ -1,6 +1,7 @@
 package interop
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -139,5 +140,30 @@ func TestParseCarriedTraceNote(t *testing.T) {
 	// Only a well-formed carried-from link of the right type counts.
 	if want := "trace://turn/t1=" + source + ",human=,trace://turn/t2="; strings.Join(got, ",") != want {
 		t.Fatalf("got %s\nwant %s", strings.Join(got, ","), want)
+	}
+}
+
+// A note's intent is untrusted text: it comes back as one bounded line.
+func TestParseTraceNoteIntent(t *testing.T) {
+	commit := strings.Repeat("c", 40)
+	note := func(intent string) []byte {
+		b, _ := json.Marshal(map[string]any{"version": "0.1.0", "id": "x", "timestamp": "2026-12-14T00:00:00Z",
+			"vcs": map[string]any{"type": "git", "revision": commit},
+			"files": []any{map[string]any{"path": "a.go", "conversations": []any{map[string]any{"url": "trace://turn/t1",
+				"contributor": map[string]any{"type": "ai"}, "ranges": []any{map[string]any{"start_line": 1, "end_line": 2}}}}}},
+			"metadata": map[string]any{"dev.usetrace": map[string]any{"schema": TraceNotesSchema,
+				"turns": map[string]any{"trace://turn/t1": map[string]any{"agent": "codex", "intent": intent}}}}})
+		return b
+	}
+	for intent, want := range map[string]string{
+		"Fix the cache.":                      "Fix the cache.",
+		"line one\x1b[2J\nline two\n\nhidden": "line one [2J line two",
+		strings.Repeat("x", 500):              strings.Repeat("x", 99) + "…",
+		"":                                    "",
+	} {
+		hints, err := ParseTraceNote(commit, note(intent))
+		if err != nil || len(hints) != 1 || hints[0].Intent != want || hints[0].Tool != "codex" {
+			t.Errorf("intent %q: %+v %v", intent, hints, err)
+		}
 	}
 }

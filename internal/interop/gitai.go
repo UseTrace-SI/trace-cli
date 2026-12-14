@@ -43,6 +43,8 @@ type Hint struct {
 	// CarriedFrom is the pull request commit a carried Trace note took this
 	// range from; empty for a note written where the line was recorded.
 	CarriedFrom string
+	// Intent is the turn's one-line intent, when the Trace note carries it.
+	Intent string
 }
 
 // Report summarizes an import.
@@ -194,7 +196,7 @@ func SourceHintsFor(db querier, source, commit, path string) ([]Hint, error) {
 	if !safeNoteText(path) {
 		return nil, nil
 	}
-	rows, err := db.Query(`SELECT start_line,end_line,contributor,tool,model,conversation,signature,signer,carried_from FROM imported_attributions
+	rows, err := db.Query(`SELECT start_line,end_line,contributor,tool,model,conversation,signature,signer,carried_from,intent FROM imported_attributions
 		WHERE source=? AND commit_sha=? AND path=? ORDER BY start_line,end_line LIMIT ?`, source, commit, path, MaxHintsPerPath+1)
 	if err != nil {
 		return nil, fmt.Errorf("reading hints: %w", err)
@@ -202,7 +204,7 @@ func SourceHintsFor(db querier, source, commit, path string) ([]Hint, error) {
 	var out []Hint
 	for rows.Next() {
 		h := Hint{Source: source, Commit: commit, Path: path}
-		if err := rows.Scan(&h.StartLine, &h.EndLine, &h.Contributor, &h.Tool, &h.Model, &h.Session, &h.Signature, &h.Signer, &h.CarriedFrom); err != nil {
+		if err := rows.Scan(&h.StartLine, &h.EndLine, &h.Contributor, &h.Tool, &h.Model, &h.Session, &h.Signature, &h.Signer, &h.CarriedFrom, &h.Intent); err != nil {
 			rows.Close()
 			return nil, err
 		}

@@ -79,7 +79,7 @@ func TestSessionPRMarkdownRedacted(t *testing.T) {
 	for _, want := range []string{
 		"## Trace PR Summary",
 		"- **Session:** `s`",
-		"| # | Step | Prompt | Files |",
+		"| # | Step | Intent | Files |",
 		`fix \| table with`,
 		"`f.txt`",
 		"<details>",

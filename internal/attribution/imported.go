@@ -3,6 +3,7 @@ package attribution
 import (
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
 	"github.com/UseTrace-SI/trace-cli/internal/interop"
+	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 )
 
 // Notes selects imported Git notes that may explain lines Trace has no
@@ -46,6 +47,20 @@ type ImportedOrigin struct {
 	// from. A carried line is inferred: it was matched by content after a
 	// squash or rebase merge, not recorded at this commit.
 	CarriedFrom string `json:"carried_from,omitempty"`
+	// Intent is the turn's one-line intent, when the note carries it.
+	Intent string `json:"intent,omitempty"`
+}
+
+// Intent is the one-line intent of the turn behind o: from its recorded
+// prompt, or else from the Trace note the line was attributed by.
+func (o Origin) Intent() string {
+	if o.Prompt != "" {
+		return textutil.Intent(o.Prompt)
+	}
+	if o.Imported != nil {
+		return o.Imported.Intent
+	}
+	return ""
 }
 
 func canUseImported(v verdict) bool {
@@ -54,7 +69,7 @@ func canUseImported(v verdict) bool {
 
 func importedOrigin(h *interop.Hint, line int) *ImportedOrigin {
 	return &ImportedOrigin{Source: h.Source, Commit: h.Commit, Path: h.Path, Line: line,
-		Contributor: h.Contributor, Tool: h.Tool, Model: h.Model, Session: h.Session, Signature: h.Signature, Signer: h.Signer, CarriedFrom: h.CarriedFrom}
+		Contributor: h.Contributor, Tool: h.Tool, Model: h.Model, Session: h.Session, Signature: h.Signature, Signer: h.Signer, CarriedFrom: h.CarriedFrom, Intent: h.Intent}
 }
 
 func (r *resolver) importedAt(file commitFile, lines []int) ([]interop.LineHint, error) {

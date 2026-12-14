@@ -158,6 +158,7 @@ WHERE k.seq BETWEEN ? AND ? ORDER BY k.seq LIMIT 101`, t.BaseStep, t.HeadStep)
 				return nil, out, err
 			}
 			step.Prompt = e.Redactor.Text(step.Prompt)
+			step.Intent = textutil.Intent(step.Prompt)
 			if len(step.Prompt) > 120 {
 				step.Prompt = textutil.Truncate(step.Prompt, 120)
 			}

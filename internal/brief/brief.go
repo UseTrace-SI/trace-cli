@@ -15,6 +15,7 @@ import (
 
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
+	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 )
 
 const (
@@ -69,14 +70,6 @@ func clean(red redact.Redactor, s string, limit int) string {
 		return r
 	}, s)
 	s = strings.Join(strings.Fields(s), " ")
-	// Keep the first sentence: a stop followed by a space, so file names
-	// such as main.go are not cut.
-	for i := 20; i < len(s)-1; i++ {
-		if strings.IndexByte(".?!", s[i]) >= 0 && s[i+1] == ' ' {
-			s = s[:i+1]
-			break
-		}
-	}
 	if r := []rune(s); len(r) > limit {
 		s = string(r[:limit-1]) + "…"
 	}
@@ -157,7 +150,7 @@ func Build(db Querier, red redact.Redactor, now time.Time, x Extras) (string, er
 			line += fmt.Sprintf("step %d · ", t.step)
 		}
 		line += clean(red, t.agent, 40) + " · " + ago(now, t.at)
-		if p := clean(red, t.prompt, 100); p != "" {
+		if p := clean(red, textutil.Intent(red.Text(t.prompt)), textutil.IntentRunes); p != "" {
 			line += ": " + p
 		}
 		if len(files) > 0 {

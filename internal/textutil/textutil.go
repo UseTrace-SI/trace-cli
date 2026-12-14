@@ -2,7 +2,11 @@
 // the CLI and MCP surfaces.
 package textutil
 
-import "unicode/utf8"
+import (
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
 
 // Truncate returns the first maxRunes runes of s. It never splits a UTF-8
 // sequence.
@@ -38,4 +42,35 @@ func TruncateBytes(s string, maxBytes int) string {
 		b = b[:len(b)-1]
 	}
 	return string(b)
+}
+
+// IntentRunes caps Intent.
+const IntentRunes = 100
+
+// Intent returns a one-line summary of a prompt: the first sentence of its
+// first paragraph, with whitespace collapsed and control characters
+// removed, cut to IntentRunes runes (ending in "…" when cut). A sentence
+// ends at ".", "?" or "!" followed by a space once at least 20 characters
+// precede it, so a short opener such as "Hi." and names such as main.go
+// are kept. The prompt is expected to be redacted already.
+func Intent(prompt string) string {
+	text := strings.TrimSpace(strings.ReplaceAll(prompt, "\r\n", "\n"))
+	if i := strings.Index(text, "\n\n"); i >= 0 {
+		text = text[:i]
+	}
+	text = strings.Join(strings.FieldsFunc(text, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r)
+	}), " ")
+	n := 0
+	for i, r := range text {
+		if n >= 20 && (r == '.' || r == '?' || r == '!') && i+1 < len(text) && text[i+1] == ' ' {
+			text = text[:i+1]
+			break
+		}
+		n++
+	}
+	if utf8.RuneCountInString(text) > IntentRunes {
+		text = strings.TrimRight(Truncate(text, IntentRunes-1), " ") + "…"
+	}
+	return text
 }

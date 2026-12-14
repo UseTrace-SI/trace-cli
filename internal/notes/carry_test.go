@@ -50,7 +50,7 @@ func sourceNote(t *testing.T, root, sha string, key ed25519.PrivateKey, ranges .
 		c := export.Conversation{Contributor: &export.Contributor{Type: r.contributor}, Ranges: []export.Range{{StartLine: r.start, EndLine: r.end}}}
 		if r.contributor == "ai" {
 			c.URL, c.Contributor.ModelID = export.TurnURL(r.turn), "anthropic/claude-opus-5-5"
-			turns[c.URL] = map[string]any{"agent": r.agent}
+			turns[c.URL] = map[string]any{"agent": r.agent, "intent": "intent of " + r.turn}
 		}
 		files = append(files, export.File{Path: r.path, Conversations: []export.Conversation{c}})
 	}
@@ -167,6 +167,16 @@ func TestCarrySquashMerge(t *testing.T) {
 	want := []got{{"f.txt", "ai", "claude-code", 5, 6, r.c1}, {"g.txt", "human", "", 1, 1, r.c2}, {"g.txt", "ai", "codex", 2, 2, r.c2}}
 	if !reflect.DeepEqual(hints, want) {
 		t.Fatalf("carried hints:\n got %+v\nwant %+v", hints, want)
+	}
+	// Intents the pull request's notes published travel with the lines.
+	for _, h := range hintsOf(t, r.root, r.squash) {
+		want := ""
+		if h.Contributor == "ai" {
+			want = "intent of " + strings.TrimPrefix(h.Session, "trace://turn/")
+		}
+		if h.Intent != want {
+			t.Errorf("carried intent of %s:%d = %q, want %q", h.Path, h.StartLine, h.Intent, want)
+		}
 	}
 	body, _, _ := gitx.ReadNote(r.root, r.squash)
 	if v := notesig.Verify(body, trusting()); v.Status != notesig.UnknownKey || v.KeyID != res.KeyID {

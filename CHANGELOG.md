@@ -14,6 +14,13 @@ Changes after the 0.0.1 source (`5e8126a`, pinned in the platform's
 
 ### Added
 
+- **Turn intent.** Each turn's one-line intent (the first sentence of its
+  redacted prompt, at most 100 characters) replaces prompts cut mid-word in
+  `trace log` and `trace sessions show`, and is the `intent` field of `log`,
+  `sessions show`, `why`, `blame`, `search`, the MCP tools and the Markdown
+  export. It is derived from recorded prompts, so older history has it too.
+  `trace config set notes-intent on` (off by default) adds it to commit
+  notes, so a clone with only notes shows it; `notes carry` keeps it.
 - **Session brief.** `trace config set session-brief on` keeps
   `.trace/brief.md` up to date after each turn: a redacted summary of recent
   turns, the last turn's open todos, open review findings, Trace Brain

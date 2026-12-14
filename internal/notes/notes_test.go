@@ -10,6 +10,7 @@ import (
 
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
+	"github.com/UseTrace-SI/trace-cli/internal/interop"
 	"github.com/UseTrace-SI/trace-cli/internal/store"
 )
 
@@ -160,5 +161,52 @@ func TestCommitWithoutAgentLinesGetsNoNote(t *testing.T) {
 	}
 	if _, ok, _ := gitx.ReadNote(root, sha); ok {
 		t.Fatal("human commit got a note")
+	}
+}
+
+// With notes-intent on, a note names each turn's one-line intent, redacted,
+// and still no prompt beyond it.
+func TestWriteAddsIntentsWhenEnabled(t *testing.T) {
+	root, db, bs, sha := fixture(t)
+	if _, err := db.Exec("UPDATE turns SET prompt=? WHERE id='t1'",
+		"Add two lines with key AKIAIOSFODNN7EXAMPLE. "+promptMarker+" stays private."); err != nil {
+		t.Fatal(err)
+	}
+	rec, _, err := Build(db, bs, root, sha)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turns := rec.Metadata["dev.usetrace"].(map[string]any)["turns"].(map[string]map[string]any)
+	if _, ok := turns["trace://turn/t1"]["intent"]; ok {
+		t.Fatalf("intent while off: %v", turns)
+	}
+	if err := SetIntent(root, true); err != nil {
+		t.Fatal(err)
+	}
+	if !IntentEnabled(root) {
+		t.Fatal("not enabled")
+	}
+	if res, err := Write(db, bs, root, sha, true, false); err != nil || res.Status != Written {
+		t.Fatalf("write: %+v %v", res, err)
+	}
+	body, _, err := gitx.ReadNote(root, sha)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hints, err := interop.ParseTraceNote(sha, body)
+	if err != nil || len(hints) == 0 {
+		t.Fatalf("parse: %v %v", hints, err)
+	}
+	intent := hints[0].Intent
+	if !strings.HasPrefix(intent, "Add two lines with key ⟨redacted:") || !strings.HasSuffix(intent, ".") {
+		t.Fatalf("intent %q", intent)
+	}
+	for _, leak := range []string{"AKIAIOSFODNN7EXAMPLE", promptMarker, "thinking"} {
+		if strings.Contains(string(body), leak) {
+			t.Errorf("note contains %q: %s", leak, body)
+		}
+	}
+	if err := SetIntent(root, false); err != nil || IntentEnabled(root) {
+		t.Fatalf("turning off: %v", err)
 	}
 }
