@@ -1,14 +1,20 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/UseTrace-SI/trace-cli/internal/engine"
+	"github.com/UseTrace-SI/trace-cli/internal/event"
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
+	"github.com/UseTrace-SI/trace-cli/internal/interop"
 )
 
 // notesRepo commits two lines that a recorded claude-code turn wrote.
@@ -316,4 +322,182 @@ func TestSignedNotesAreTrustedOnlyThroughTraceKeys(t *testing.T) {
 		t.Fatalf("blame used a forged note: %v\n%s", err, out)
 	}
 	t.Setenv("TRACE_HOME", authorHome)
+}
+
+// End-to-end test proving that daemon note refresh keeps signed Trace notes
+// accurate across both `git commit --amend` and `git rebase` (even when
+// `notes.rewriteRef=refs/notes/trace` copies the old commit's note first), so
+// a fresh clone passes `trace notes verify --strict`, `trace policy check`, and
+// `trace blame`.
+func TestDaemonRefreshesNotesOnAmendAndRebase(t *testing.T) {
+	for _, kv := range [][2]string{{"GIT_AUTHOR_NAME", "t"}, {"GIT_AUTHOR_EMAIL", "t@example.invalid"},
+		{"GIT_COMMITTER_NAME", "t"}, {"GIT_COMMITTER_EMAIL", "t@example.invalid"},
+		{"GIT_CONFIG_GLOBAL", os.DevNull}, {"GIT_CONFIG_NOSYSTEM", "1"}} {
+		t.Setenv(kv[0], kv[1])
+	}
+	t.Setenv("TRACE_HOME", t.TempDir())
+	root := t.TempDir()
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %s: %v", args, out, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	jsonOut := false
+	keyLine, err := runTestCommand(t, keysCommand(&jsonOut), "export")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	git(root, "init", "-q", "-b", "main")
+	git(root, "config", "commit.gpgsign", "false")
+	git(root, "config", "notes.rewriteRef", gitx.NotesRef)
+	if err := os.WriteFile(filepath.Join(root, ".trace-policy"), []byte("require-signed-notes\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".trace-keys"), []byte(keyLine), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "f.txt"), []byte("header\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	git(root, "add", ".trace-policy", ".trace-keys", "f.txt")
+	git(root, "commit", "-q", "-m", "base")
+	base := git(root, "rev-parse", "HEAD")
+
+	if err := os.MkdirAll(filepath.Join(root, ".trace"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := addExclude(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := gitx.EnableNotes(root); err != nil {
+		t.Fatal(err)
+	}
+	e, err := engine.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	if err := e.Baseline(); err != nil {
+		t.Fatal(err)
+	}
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
+	processEvent := func(ev event.Event) {
+		t.Helper()
+		if err := e.Process(ev); err != nil {
+			t.Fatalf("e.Process(%s): %v", ev.Kind, err)
+		}
+		if gitx.NotesEnabled(root) {
+			writeDaemonNotes(e, root, ev, logger)
+		}
+		if logBuf.Len() > 0 {
+			t.Fatalf("daemon logged unexpected error on %s: %s", ev.Kind, logBuf.String())
+		}
+	}
+
+	// 1. Agent writes a line on a feature branch and commits.
+	git(root, "checkout", "-q", "-b", "feature")
+	processEvent(event.Event{Kind: event.SessionStart, Agent: "claude-code", AgentSessionID: "s1", Worktree: root, At: time.Now().UnixMilli()})
+	processEvent(event.Event{Kind: event.TurnStart, Agent: "claude-code", AgentSessionID: "s1", Worktree: root, Prompt: "add agent line", At: time.Now().UnixMilli()})
+	if err := os.WriteFile(filepath.Join(root, "f.txt"), []byte("header\nagent line\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	processEvent(event.Event{Kind: event.ToolEdit, Agent: "claude-code", AgentSessionID: "s1", Worktree: root, ToolName: "Edit", Paths: []string{filepath.Join(root, "f.txt")}, At: time.Now().UnixMilli()})
+	processEvent(event.Event{Kind: event.TurnEnd, Agent: "claude-code", AgentSessionID: "s1", Worktree: root, Model: "claude-opus-5-5", At: time.Now().UnixMilli()})
+	git(root, "add", "f.txt")
+	git(root, "commit", "-q", "-m", "agent commit")
+	orig := git(root, "rev-parse", "HEAD")
+	processEvent(event.Event{Kind: event.GitCommit, Agent: "git", Worktree: root, GitSHA: orig, At: time.Now().UnixMilli()})
+
+	// 2. Human adds a line and amends the commit. Git's notes.rewriteRef
+	// copies orig's note onto amended, post-commit runs before post-rewrite,
+	// and post-rewrite must refresh the note to describe `amended`.
+	if err := os.WriteFile(filepath.Join(root, "f.txt"), []byte("header\nagent line\nhuman line\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.RecordChanges([]string{filepath.Join(root, "f.txt")}); err != nil {
+		t.Fatal(err)
+	}
+	git(root, "add", "f.txt")
+	git(root, "commit", "-q", "--amend", "-m", "agent + human amended")
+	amended := git(root, "rev-parse", "HEAD")
+	processEvent(event.Event{Kind: event.GitCommit, Agent: "git", Worktree: root, GitSHA: amended, At: time.Now().UnixMilli()})
+	processEvent(event.Event{Kind: event.GitRewrite, Agent: "git", Worktree: root, GitAction: "amend",
+		GitRewrites: []event.Rewrite{{Old: orig, New: amended}}, At: time.Now().UnixMilli()})
+
+	amendedBody, ok, err := gitx.ReadNote(root, amended)
+	if err != nil || !ok {
+		t.Fatalf("amended note missing: ok=%v err=%v", ok, err)
+	}
+	if hints, err := interop.ParseTraceNote(amended, amendedBody); err != nil || len(hints) == 0 {
+		t.Fatalf("amended note stale after post-rewrite: err=%v body=%s", err, amendedBody)
+	}
+
+	// 3. Advance main with a pure-human commit (attested because .trace-policy
+	// has require-signed-notes), then rebase feature onto main (no post-commit
+	// fires on rebase — only post-rewrite).
+	git(root, "checkout", "-q", "main")
+	if err := os.WriteFile(filepath.Join(root, "upstream.txt"), []byte("upstream\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.RecordChanges([]string{filepath.Join(root, "upstream.txt")}); err != nil {
+		t.Fatal(err)
+	}
+	git(root, "add", "upstream.txt")
+	git(root, "commit", "-q", "-m", "upstream human")
+	upstream := git(root, "rev-parse", "HEAD")
+	processEvent(event.Event{Kind: event.GitCommit, Agent: "git", Worktree: root, GitSHA: upstream, At: time.Now().UnixMilli()})
+
+	git(root, "checkout", "-q", "feature")
+	git(root, "rebase", "-q", "main")
+	rebased := git(root, "rev-parse", "HEAD")
+	if rebased == amended {
+		t.Fatal("rebase did not create a new commit")
+	}
+	processEvent(event.Event{Kind: event.GitRewrite, Agent: "git", Worktree: root, GitAction: "rebase",
+		GitRewrites: []event.Rewrite{{Old: amended, New: rebased}}, At: time.Now().UnixMilli()})
+
+	rebasedBody, ok, err := gitx.ReadNote(root, rebased)
+	if err != nil || !ok {
+		t.Fatalf("rebased note missing: ok=%v err=%v", ok, err)
+	}
+	if hints, err := interop.ParseTraceNote(rebased, rebasedBody); err != nil || len(hints) == 0 {
+		t.Fatalf("rebased note stale after post-rewrite: err=%v body=%s", err, rebasedBody)
+	}
+
+	// 4. Verify in a fresh clone without .trace/ and with a different TRACE_HOME.
+	clone := filepath.Join(t.TempDir(), "clone")
+	git(filepath.Dir(clone), "clone", "-q", root, clone)
+	git(clone, "checkout", "-q", "feature")
+	git(clone, "fetch", "-q", "origin", gitx.NotesRef+":"+gitx.NotesRef)
+	t.Setenv("TRACE_HOME", t.TempDir())
+
+	if out, err := runTestCommand(t, notesCommand(&clone, &jsonOut), "verify", "--strict", "--rev", base+"..HEAD"); err != nil {
+		t.Fatalf("clone strict verify failed after amend+rebase: %v\n%s", err, out)
+	}
+	if out, err := runTestCommand(t, policyCommand(&clone, &jsonOut), "check", "--rev", base+"..HEAD"); err != nil || !strings.Contains(out, "policy passed") {
+		t.Fatalf("clone policy check failed after amend+rebase: %v\n%s", err, out)
+	}
+	jsonOut = true
+	out, err := runTestCommand(t, blameCommand(&clone, &jsonOut), "f.txt")
+	var cloned struct {
+		Lines []struct {
+			Imported *struct {
+				Source, Commit, Contributor, Tool, Model, Signature string
+			} `json:"imported"`
+		} `json:"lines"`
+	}
+	if err != nil || json.Unmarshal([]byte(out), &cloned) != nil || len(cloned.Lines) != 3 {
+		t.Fatalf("clone blame: %v\n%s", err, out)
+	}
+	if h := cloned.Lines[1].Imported; h == nil || h.Commit != rebased || h.Contributor != "ai" || h.Tool != "claude-code" || h.Signature != "valid" {
+		t.Fatalf("rebased AI line wrong in clone: %+v", h)
+	}
+	if h := cloned.Lines[2].Imported; h == nil || h.Commit != rebased || h.Contributor != "human" || h.Signature != "valid" {
+		t.Fatalf("rebased human line wrong in clone: %+v", h)
+	}
 }

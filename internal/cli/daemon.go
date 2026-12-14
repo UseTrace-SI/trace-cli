@@ -24,6 +24,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
 	"github.com/UseTrace-SI/trace-cli/internal/notes"
 	"github.com/UseTrace-SI/trace-cli/internal/platform"
+	"github.com/UseTrace-SI/trace-cli/internal/policy"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 	"github.com/UseTrace-SI/trace-cli/internal/userstate"
 	"github.com/UseTrace-SI/trace-cli/internal/watch"
@@ -205,14 +206,8 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				return nil
 			}
 			err := e.Process(ev)
-			if err == nil && ev.Kind == event.GitCommit && ev.GitSHA != "" && gitx.NotesEnabled(root) {
-				// Best effort: a note that cannot be written never blocks
-				// capture. `trace notes write --rev SHA` retries it.
-				if res, nerr := notes.Write(e.DB, e.Blobs, root, ev.GitSHA, false, false); nerr != nil {
-					logger.Error("writing commit note", "commit", ev.GitSHA, "error", nerr)
-				} else if res.Status == notes.TooLarge {
-					logger.Warn("commit note too large; not written", "commit", ev.GitSHA)
-				}
+			if err == nil && gitx.NotesEnabled(root) {
+				writeDaemonNotes(e, root, ev, logger)
 			}
 			if err == nil && (ev.Kind == event.TurnEnd || ev.Kind == event.SessionEnd) {
 				companionWorker.Notify()
@@ -373,4 +368,56 @@ func watchedCaptureAllowed(e *engine.Engine) bool {
 		return true
 	}
 	return err == nil && !userstate.AgentDisabled(agent)
+}
+
+// writeDaemonNotes attaches or refreshes Trace notes after GitCommit and
+// GitRewrite events when commit notes are enabled. Best effort: note errors
+// are logged and never block capture.
+func writeDaemonNotes(e *engine.Engine, root string, ev event.Event, logger *slog.Logger) {
+	if ev.Kind != event.GitCommit && ev.Kind != event.GitRewrite {
+		return
+	}
+	if logger == nil {
+		logger = slog.Default()
+	}
+	switch ev.Kind {
+	case event.GitCommit:
+		if ev.GitSHA == "" {
+			return
+		}
+		includeHuman := policyRequiresSignedNotes(root, ev.GitSHA)
+		if res, nerr := notes.WriteWithOptions(e.DB, e.Blobs, root, ev.GitSHA, notes.WriteOptions{IncludeHuman: includeHuman}); nerr != nil {
+			logger.Error("writing commit note", "commit", ev.GitSHA, "error", nerr)
+		} else if res.Status == notes.TooLarge {
+			logger.Warn("commit note too large; not written", "commit", ev.GitSHA)
+		}
+	case event.GitRewrite:
+		seen := make(map[string]bool, len(ev.GitRewrites))
+		for _, rewrite := range ev.GitRewrites {
+			sha := rewrite.New
+			if sha == "" || sha == rewrite.Old || seen[sha] {
+				continue
+			}
+			seen[sha] = true
+			includeHuman := policyRequiresSignedNotes(root, sha)
+			if res, nerr := notes.RefreshRewritten(e.DB, e.Blobs, root, sha, includeHuman); nerr != nil {
+				logger.Error("refreshing rewritten commit note", "commit", sha, "error", nerr)
+			} else if res.Status == notes.TooLarge {
+				logger.Warn("rewritten commit note too large; not written", "commit", sha)
+			}
+		}
+	}
+}
+
+func policyRequiresSignedNotes(root, sha string) bool {
+	rules, err := policy.Load(root, sha)
+	if err != nil {
+		return false
+	}
+	for _, r := range rules {
+		if r.Kind == policy.RequireSignedNotes {
+			return true
+		}
+	}
+	return false
 }

@@ -255,3 +255,40 @@ func WriteWithOptions(db attribution.Querier, blobs *blob.Store, root, sha strin
 	res.Status = Written
 	return res, nil
 }
+
+// RefreshRewritten recomputes and replaces the Trace note for a commit
+// created by amend or rebase. If the rewritten commit no longer warrants a
+// note (NoAgent) or exceeds note limits (TooLarge), any stale Trace note that
+// Git copied from an earlier commit (via notes.rewriteRef) or that was written
+// before commit_rewrites existed is removed so the commit does not retain an
+// outdated or wrong-commit note.
+func RefreshRewritten(db attribution.Querier, blobs *blob.Store, root, sha string, includeHuman bool) (Result, error) {
+	res, err := WriteWithOptions(db, blobs, root, sha, WriteOptions{Force: true, IncludeHuman: includeHuman})
+	if err != nil {
+		return res, err
+	}
+	if res.Status == NoAgent || res.Status == TooLarge {
+		body, exists, rerr := gitx.ReadNote(root, sha)
+		if rerr != nil {
+			return res, rerr
+		}
+		if exists && isTraceNote(body) {
+			if rerr := gitx.RemoveNote(root, sha); rerr != nil {
+				return res, fmt.Errorf("removing stale note on %s: %w", sha, rerr)
+			}
+		}
+	}
+	return res, nil
+}
+
+// isTraceNote reports whether body is a JSON Trace note (schema trace.notes/v1).
+func isTraceNote(body []byte) bool {
+	var envelope struct {
+		Metadata struct {
+			Trace struct {
+				Schema string `json:"schema"`
+			} `json:"dev.usetrace"`
+		} `json:"metadata"`
+	}
+	return json.Unmarshal(body, &envelope) == nil && envelope.Metadata.Trace.Schema == Schema
+}

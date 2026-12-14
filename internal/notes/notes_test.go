@@ -220,3 +220,73 @@ func TestWriteAddsIntentsWhenEnabled(t *testing.T) {
 		t.Fatalf("turning off: %v", err)
 	}
 }
+
+func TestRefreshRewrittenReplacesCopiedNoteAndRemovesStale(t *testing.T) {
+	root, db, bs, oldSHA := fixture(t)
+	// Write a signed note for the original commit.
+	res, err := Write(db, bs, root, oldSHA, false, false)
+	if err != nil || res.Status != Written {
+		t.Fatalf("write original: %+v %v", res, err)
+	}
+	oldBody, ok, err := gitx.ReadNote(root, oldSHA)
+	if err != nil || !ok {
+		t.Fatalf("read original note: ok=%v err=%v", ok, err)
+	}
+
+	// Simulate an amend that keeps the agent lines (newSHA != oldSHA), where
+	// Git's notes.rewriteRef copied oldSHA's note verbatim onto newSHA.
+	git(t, root, "commit", "-q", "--amend", "-m", "amended message")
+	newSHA := git(t, root, "rev-parse", "HEAD")
+	if err := gitx.WriteNote(root, newSHA, oldBody, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT OR IGNORE INTO commit_rewrites(id,old_sha,new_sha,kind,at) VALUES(?,?,?,'amend',10)", oldSHA+"-"+newSHA, oldSHA, newSHA); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := interop.ParseTraceNote(newSHA, oldBody); err == nil {
+		t.Fatal("stale copied note unexpectedly validated for newSHA")
+	}
+	refRes, err := RefreshRewritten(db, bs, root, newSHA, false)
+	if err != nil || refRes.Status != Written {
+		t.Fatalf("RefreshRewritten on agent amend: %+v %v", refRes, err)
+	}
+	refreshedBody, ok, err := gitx.ReadNote(root, newSHA)
+	if err != nil || !ok {
+		t.Fatalf("reading refreshed note: ok=%v err=%v", ok, err)
+	}
+	hints, err := interop.ParseTraceNote(newSHA, refreshedBody)
+	if err != nil || len(hints) == 0 {
+		t.Fatalf("refreshed note invalid for newSHA: err=%v hints=%+v body=%s", err, hints, refreshedBody)
+	}
+
+	// Now simulate an amend that replaces the commit with purely human content,
+	// where Git copied the old Trace note onto humanSHA: RefreshRewritten must
+	// remove the stale Trace note so policy/verify do not see a wrong-commit note.
+	if err := os.WriteFile(filepath.Join(root, "f.txt"), []byte("completely human rewrite\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	git(t, root, "add", "f.txt")
+	git(t, root, "commit", "-q", "--amend", "-m", "human only now")
+	humanSHA := git(t, root, "rev-parse", "HEAD")
+	if err := gitx.WriteNote(root, humanSHA, refreshedBody, false); err != nil {
+		t.Fatal(err)
+	}
+	refRes, err = RefreshRewritten(db, bs, root, humanSHA, false)
+	if err != nil || refRes.Status != NoAgent {
+		t.Fatalf("RefreshRewritten on human-only amend: %+v %v", refRes, err)
+	}
+	if _, exists, err := gitx.ReadNote(root, humanSHA); err != nil || exists {
+		t.Fatalf("stale copied Trace note was not removed: exists=%v err=%v", exists, err)
+	}
+
+	// Non-Trace notes (not schema trace.notes/v1) are never removed.
+	if err := gitx.WriteNote(root, humanSHA, []byte("custom user note\n"), false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RefreshRewritten(db, bs, root, humanSHA, false); err != nil {
+		t.Fatal(err)
+	}
+	if body, exists, err := gitx.ReadNote(root, humanSHA); err != nil || !exists || string(body) != "custom user note\n" {
+		t.Fatalf("non-Trace note was altered: exists=%v err=%v body=%q", exists, err, body)
+	}
+}

@@ -305,6 +305,50 @@ func TestInstallHookKeepsPostRewriteInput(t *testing.T) {
 	}
 }
 
+// Verify the post-rewrite hook's here-doc preserves shell metacharacters in
+// stdin verbatim without executing command substitutions or expanding vars.
+func TestPostRewriteHookDoesNotExpandMetacharacters(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("direct POSIX sh execution check runs on Unix")
+	}
+	root := t.TempDir()
+	hookGit(t, root, "init", "-q")
+	if err := os.MkdirAll(filepath.Join(root, ".trace"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	p, err := GitPath(root, "hooks/post-rewrite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(t.TempDir(), "captured")
+	pwned := filepath.Join(t.TempDir(), "pwned")
+	userHook := "#!/bin/sh\ncat > \"$MARKER\"\n"
+	writeHookFiles(t, filepath.Dir(p), map[string]string{"post-rewrite": userHook})
+	if err := InstallHook(root); err != nil {
+		t.Fatal(err)
+	}
+	oldSHA := strings.Repeat("a", 40)
+	newSHA := strings.Repeat("b", 40)
+	payload := oldSHA + " " + newSHA + " $(touch " + pwned + ") `touch " + pwned + "` $HOME \\x\nTRACE_REWRITES\n"
+	cmd := exec.Command("sh", p, "rebase")
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "MARKER="+marker)
+	cmd.Stdin = strings.NewReader(payload)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("running post-rewrite hook: %s: %v", out, err)
+	}
+	if _, err := os.Stat(pwned); !os.IsNotExist(err) {
+		t.Fatalf("post-rewrite hook evaluated command substitution in stdin!")
+	}
+	got, err := os.ReadFile(marker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != payload {
+		t.Fatalf("user hook received %q; want %q", string(got), payload)
+	}
+}
+
 func TestInstallHookCreatesBothHooks(t *testing.T) {
 	root := t.TempDir()
 	hookGit(t, root, "init", "-q")

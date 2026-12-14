@@ -127,6 +127,20 @@ func WriteNote(root, sha string, body []byte, force bool) error {
 	return nil
 }
 
+// RemoveNote removes commit sha's note from NotesRef if one exists.
+func RemoveNote(root, sha string) error {
+	if !ValidSHA(sha) {
+		return errors.New("invalid commit")
+	}
+	cmd := gitCommand(root, "notes", "--ref="+NotesRef, "remove", "--ignore-missing", sha)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("removing note: %s: %w", strings.TrimSpace(stderr.String()), err)
+	}
+	return nil
+}
+
 // HasNotes reports whether the repository has Trace notes, its own or
 // fetched from a remote.
 func HasNotes(root string) (bool, error) {
