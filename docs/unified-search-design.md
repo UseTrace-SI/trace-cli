@@ -163,3 +163,15 @@ Implementation notes:
   single-source and multi-source results.
 - Existing `trace search` flags and the `search_history` MCP tool keep working
   unchanged.
+
+## Evaluating search
+
+`scripts/search_eval.py --repo PATH --queries FILE` scores a labeled query set
+against a repository's recorded history: each line of `FILE` is
+`{"query": "...", "expect": "text of the intended prompt"}` (or
+`"expect_step": N`). It runs every query with `--rank recency` and
+`relevance`, each with and without `--fuzzy`, and prints recall@5 and MRR, so
+the default ranking is chosen from data. `make search-eval` runs it on a small
+history recorded through the real hooks, which checks the harness, not search
+quality. Imported Aider and Continue turns have no keyframes and are not
+searched.
