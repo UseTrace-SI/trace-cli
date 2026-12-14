@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
 	"github.com/UseTrace-SI/trace-cli/internal/notesig"
@@ -74,6 +75,23 @@ func TestMatch(t *testing.T) {
 	}
 }
 
+// Adversarial glob with many ** segments must complete in linear/polynomial
+// time instead of backtracking exponentially.
+func TestMatchNoReDoS(t *testing.T) {
+	glob := strings.Repeat("**/", 25) + "target.go"
+	p := strings.Repeat("a/", 40) + "other.go"
+	start := time.Now()
+	if Match(glob, p) {
+		t.Fatal("path should not match")
+	}
+	if elapsed := time.Since(start); elapsed > 200*time.Millisecond {
+		t.Fatalf("Match took %v on adversarial glob", elapsed)
+	}
+	if !Match(glob, strings.Repeat("a/", 40)+"target.go") {
+		t.Fatal("matching deep path failed")
+	}
+}
+
 func gitIn(t *testing.T, root string, args ...string) string {
 	t.Helper()
 	out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput()
@@ -100,11 +118,11 @@ func TestCheck(t *testing.T) {
 	reviewed := gitIn(t, root, "rev-parse", "HEAD")
 
 	// An unsigned note on plain, and a validly signed one on reviewed.
-	if err := gitx.WriteNote(root, plain, []byte(`{"metadata":{"dev.usetrace":{"schema":"trace.notes/v1"}}}`+"\n"), false); err != nil {
+	if err := gitx.WriteNote(root, plain, []byte(`{"vcs":{"type":"git","revision":"`+plain+`"},"metadata":{"dev.usetrace":{"schema":"trace.notes/v1"}}}`+"\n"), false); err != nil {
 		t.Fatal(err)
 	}
 	_, key, _ := ed25519.GenerateKey(rand.Reader)
-	signed, _, err := notesig.Sign([]byte(`{"metadata":{"dev.usetrace":{"schema":"trace.notes/v1"}}}`+"\n"), key)
+	signed, _, err := notesig.Sign([]byte(`{"vcs":{"type":"git","revision":"`+reviewed+`"},"metadata":{"dev.usetrace":{"schema":"trace.notes/v1"}}}`+"\n"), key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,6 +147,8 @@ func TestCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// By default, self-asserted Reviewed-by commit trailers do NOT satisfy
+	// require-review, so reviewed's AI line also triggers a violation.
 	in := Input{Root: root, Commits: []string{reviewed, plain}, Lines: lines, Trust: trust}
 	res, err := Check(rules, in)
 	if err != nil {
@@ -143,19 +163,23 @@ func TestCheck(t *testing.T) {
 		"max-ai-share 50% |  | 0-0 |  | AI wrote 4 of 6 added lines (66.7%), above 50%",
 		"forbid-model gpt-5 | crypto/aes.go | 4-4 | plain | lines written with openai/gpt-5",
 		"forbid-model gpt-5 | crypto/rsa.go | 1-1 | reviewed | lines written with openai/gpt-5",
-		"require-review crypto/** | crypto/aes.go | 1-2 | plain | AI lines without a human review (a Reviewed-by trailer or --approved)",
-		"require-review crypto/** | crypto/aes.go | 4-4 | plain | AI lines without a human review (a Reviewed-by trailer or --approved)",
+		"require-review crypto/** | crypto/aes.go | 1-2 | plain | AI lines without a verified human review (pass --approved)",
+		"require-review crypto/** | crypto/aes.go | 4-4 | plain | AI lines without a verified human review (pass --approved)",
+		"require-review crypto/** | crypto/rsa.go | 1-1 | reviewed | AI lines without a verified human review (pass --approved)",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") || res.Passed {
 		t.Fatalf("violations:\n%s", strings.Join(got, "\n"))
 	}
 
-	// A review on the range's last commit (a squash commit's message), or
-	// --approved, covers every line.
+	// Self-asserted Reviewed-by on the tip commit fails by default; --approved
+	// satisfies require-review, and TrustReviewTrailers opts trailers back in.
 	review, _ := Parse([]byte("require-review crypto/**\n"))
+	if res, err := Check(review, Input{Root: root, Lines: lines, Tip: reviewed}); err != nil || res.Passed {
+		t.Fatalf("untrusted tip trailer bypassed require-review: %+v %v", res, err)
+	}
 	for name, in := range map[string]Input{
-		"tip trailer": {Root: root, Lines: lines, Tip: reviewed},
-		"approved":    {Root: root, Lines: lines, Approved: true},
+		"opt-in tip trailer": {Root: root, Lines: lines, Tip: reviewed, TrustReviewTrailers: true},
+		"approved":           {Root: root, Lines: lines, Approved: true},
 	} {
 		if res, err := Check(review, in); err != nil || !res.Passed {
 			t.Errorf("%s: %+v %v", name, res.Violations, err)
@@ -175,8 +199,76 @@ func TestCheck(t *testing.T) {
 		} `json:"runs"`
 	}
 	if err := json.Unmarshal(b, &log); err != nil || len(log.Runs[0].Results) != len(want) ||
-		log.Runs[0].Results[0].RuleID != "trace-policy/require-signed-notes" || log.Runs[0].Results[5].RuleIndex != 4 {
+		log.Runs[0].Results[0].RuleID != "trace-policy/require-signed-notes" || log.Runs[0].Results[6].RuleIndex != 4 {
 		t.Fatalf("sarif: %v\n%s", err, b)
+	}
+}
+
+func TestRequireSignedNotesFailsClosedOnMissingAndReplayedNotes(t *testing.T) {
+	for _, kv := range [][2]string{{"GIT_AUTHOR_NAME", "t"}, {"GIT_AUTHOR_EMAIL", "t@example.invalid"},
+		{"GIT_COMMITTER_NAME", "t"}, {"GIT_COMMITTER_EMAIL", "t@example.invalid"}, {"GIT_CONFIG_GLOBAL", os.DevNull}} {
+		t.Setenv(kv[0], kv[1])
+	}
+	root := t.TempDir()
+	gitIn(t, root, "init", "-q", "-b", "main")
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("one\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, root, "add", "a.txt")
+	gitIn(t, root, "commit", "-q", "-m", "first")
+	first := gitIn(t, root, "rev-parse", "HEAD")
+
+	if err := os.WriteFile(filepath.Join(root, "b.txt"), []byte("two\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, root, "add", "b.txt")
+	gitIn(t, root, "commit", "-q", "-m", "second")
+	second := gitIn(t, root, "rev-parse", "HEAD")
+
+	gitIn(t, root, "commit", "-q", "--allow-empty", "-m", "empty")
+	empty := gitIn(t, root, "rev-parse", "HEAD")
+
+	_, key, _ := ed25519.GenerateKey(rand.Reader)
+	var trust notesig.Trust
+	trust.Add(key.Public().(ed25519.PublicKey))
+
+	// Sign a valid note for `first`, then replay that exact signed note onto `second`.
+	noteForFirst := []byte(`{"vcs":{"type":"git","revision":"` + first + `"},"metadata":{"dev.usetrace":{"schema":"trace.notes/v1"}}}` + "\n")
+	signedFirst, _, err := notesig.Sign(noteForFirst, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := gitx.WriteNote(root, second, signedFirst, false); err != nil {
+		t.Fatal(err)
+	}
+
+	rules, err := Parse([]byte("require-signed-notes\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// `first` has no note (and added a line) -> must fail closed.
+	// `second` has a validly signed note copied from `first` -> must fail closed.
+	// `empty` added no lines -> allowed without a note.
+	res, err := Check(rules, Input{
+		Root:    root,
+		Commits: []string{empty, second, first},
+		Lines: []report.Line{
+			{Commit: first, Path: "a.txt", Line: 1, Class: report.Unknown},
+			{Commit: second, Path: "b.txt", Line: 1, Class: report.Unknown},
+		},
+		Trust: trust,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Passed || len(res.Violations) != 2 {
+		t.Fatalf("expected 2 violations (replayed + missing), got passed=%v: %+v", res.Passed, res.Violations)
+	}
+	if res.Violations[0].Commit != second || !strings.Contains(res.Violations[0].Message, "note describes another commit") {
+		t.Fatalf("expected cross-commit replay rejection for second, got %+v", res.Violations[0])
+	}
+	if res.Violations[1].Commit != first || !strings.Contains(res.Violations[1].Message, "no Trace note") {
+		t.Fatalf("expected missing note rejection for first, got %+v", res.Violations[1])
 	}
 }
 

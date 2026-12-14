@@ -22,7 +22,7 @@ func notesCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			"`trace config set notes on`."}
 
 	var rev string
-	var dryRun, force bool
+	var dryRun, force, includeHuman bool
 	write := &cobra.Command{Use: "write", Short: "Write notes for commits from local attribution", Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			root, err := initializedRoot(*repoPath)
@@ -40,7 +40,11 @@ func notesCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			defer e.Close()
 			results := make([]notes.Result, 0, len(shas))
 			for _, sha := range shas {
-				res, err := notes.Write(e.DB, e.Blobs, root, sha, force, dryRun)
+				res, err := notes.WriteWithOptions(e.DB, e.Blobs, root, sha, notes.WriteOptions{
+					Force:        force,
+					DryRun:       dryRun,
+					IncludeHuman: includeHuman,
+				})
 				if err != nil {
 					return err
 				}
@@ -68,6 +72,7 @@ func notesCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	write.Flags().StringVar(&rev, "rev", "HEAD", "commit or A..B range to write notes for (merge commits are skipped)")
 	write.Flags().BoolVar(&dryRun, "dry-run", false, "print the notes that would be written without writing them")
 	write.Flags().BoolVar(&force, "force", false, "replace existing notes")
+	write.Flags().BoolVar(&includeHuman, "include-human", false, "also sign notes for commits without agent-authored lines (for require-signed-notes policies)")
 
 	show := &cobra.Command{Use: "show [COMMIT]", Short: "Print a commit's Trace note", Args: cobra.MaximumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {

@@ -162,6 +162,16 @@ func TestCommitWithoutAgentLinesGetsNoNote(t *testing.T) {
 	if _, ok, _ := gitx.ReadNote(root, sha); ok {
 		t.Fatal("human commit got a note")
 	}
+	// With IncludeHuman, human-only commits can be attested with a signed note
+	// so repositories with require-signed-notes can pass CI.
+	res, err = WriteWithOptions(db, bs, root, sha, WriteOptions{IncludeHuman: true})
+	if err != nil || res.Status != Written || res.KeyID == "" {
+		t.Fatalf("human commit with IncludeHuman: %+v %v", res, err)
+	}
+	body, ok, err := gitx.ReadNote(root, sha)
+	if err != nil || !ok || !strings.Contains(string(body), `"revision":"`+sha+`"`) {
+		t.Fatalf("human note not readable: ok=%v err=%v body=%s", ok, err, body)
+	}
 }
 
 // With notes-intent on, a note names each turn's one-line intent, redacted,

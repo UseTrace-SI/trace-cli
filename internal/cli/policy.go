@@ -23,13 +23,13 @@ func (policyGateExit) Error() string { return "the policy check failed" }
 func policyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	cmd := &cobra.Command{Use: "policy", Short: "Check commits against the rules in " + policy.File}
 	var rev, policyFile, policyRev, trustRev, format string
-	var approved bool
+	var approved, trustReviewTrailers bool
 	check := &cobra.Command{Use: "check --rev BASE..HEAD", Short: "Check the lines a range of commits added against " + policy.File,
 		Long: "Reads the rules in " + policy.File + " as committed at the range's base (so a pull request cannot change its own " +
 			"gate), or from --policy-rev or --policy FILE, attributes the lines the range added as `trace report` does, and " +
 			"checks them. Trusted keys are read from " + notesig.TrustFile + " at the same commit as the policy. Rules, one per line: require-signed-notes; max-ai-share PERCENT% [GLOB]; forbid-agent AGENT [GLOB]; " +
-			"forbid-model MODEL-PATTERN [GLOB]; require-review GLOB (AI lines need a Reviewed-by trailer on their commit or the " +
-			"range's last commit, or --approved). It exits 2 when a rule is broken and 1 on any other error.",
+			"forbid-model MODEL-PATTERN [GLOB]; require-review GLOB (AI lines need --approved from a verified review gate, or " +
+			"a Reviewed-by trailer when --trust-review-trailers is explicitly set). It exits 2 when a rule is broken and 1 on any other error.",
 		Args: cobra.NoArgs, SilenceUsage: true,
 		RunE: func(c *cobra.Command, _ []string) error {
 			if *jsonOutput {
@@ -110,7 +110,7 @@ func policyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				commits[i] = cs.Commit
 			}
 			res, err := policy.Check(rules, policy.Input{Root: root, Commits: commits, Lines: lines, Trust: src.trust,
-				Approved: approved, Tip: r.Range.Tip})
+				Approved: approved, TrustReviewTrailers: trustReviewTrailers, Tip: r.Range.Tip})
 			if err != nil {
 				return err
 			}
@@ -155,6 +155,7 @@ func policyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	check.Flags().StringVar(&trustRev, "trust-rev", "", "read "+notesig.TrustFile+" as committed at this revision (default: where the policy is read; the working tree with --policy)")
 	check.Flags().StringVar(&format, "format", "text", "text, json or sarif")
 	check.Flags().BoolVar(&approved, "approved", false, "a human approved the change outside Git (such as an approved pull request)")
+	check.Flags().BoolVar(&trustReviewTrailers, "trust-review-trailers", false, "also accept Reviewed-by commit trailers for require-review (unverified; off by default)")
 	cmd.AddCommand(check)
 	return cmd
 }

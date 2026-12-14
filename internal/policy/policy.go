@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
+	"github.com/UseTrace-SI/trace-cli/internal/interop"
 	"github.com/UseTrace-SI/trace-cli/internal/notesig"
 	"github.com/UseTrace-SI/trace-cli/internal/report"
 )
@@ -168,24 +169,36 @@ func Match(glob, p string) bool {
 }
 
 func matchSegments(g, p []string) bool {
-	for len(g) > 0 {
-		if g[0] == "**" {
-			for i := 0; i <= len(p); i++ {
-				if matchSegments(g[1:], p[i:]) {
-					return true
+	// Iterative dynamic programming guarantees O(|g| * |p|) worst-case time
+	// even for globs containing many consecutive or alternating ** segments.
+	dp := make([]bool, len(p)+1)
+	dp[0] = true
+	next := make([]bool, len(p)+1)
+	for _, seg := range g {
+		if seg == "**" {
+			for j := 1; j <= len(p); j++ {
+				if dp[j-1] {
+					dp[j] = true
 				}
 			}
+			continue
+		}
+		clear(next)
+		any := false
+		for j := 1; j <= len(p); j++ {
+			if dp[j-1] {
+				if ok, _ := path.Match(seg, p[j-1]); ok {
+					next[j] = true
+					any = true
+				}
+			}
+		}
+		if !any {
 			return false
 		}
-		if len(p) == 0 {
-			return false
-		}
-		if ok, _ := path.Match(g[0], p[0]); !ok {
-			return false
-		}
-		g, p = g[1:], p[1:]
+		dp, next = next, dp
 	}
-	return len(p) == 0
+	return dp[len(p)]
 }
 
 // Load reads the policy committed at rev.
@@ -228,11 +241,15 @@ type Input struct {
 	Commits []string
 	Lines   []report.Line
 	Trust   notesig.Trust
-	// Approved records a review given outside Git, such as an approved pull
-	// request; it satisfies require-review.
+	// Approved records a verified review given outside Git, such as an
+	// approved pull request; it satisfies require-review.
 	Approved bool
-	// Tip is the range's last commit; its Reviewed-by trailer (a squash
-	// commit's message) covers the whole range.
+	// TrustReviewTrailers opts into treating Reviewed-by commit trailers as
+	// satisfying require-review. Off by default because commit authors control
+	// their own commit messages.
+	TrustReviewTrailers bool
+	// Tip is the range's last commit; when TrustReviewTrailers is true, its
+	// Reviewed-by trailer covers the whole range.
 	Tip string
 }
 
@@ -260,6 +277,12 @@ func Check(rules []Rule, in Input) (Result, error) {
 		reviewed[commit] = strings.TrimSpace(out) != ""
 		return reviewed[commit], nil
 	}
+	commitHasLines := make(map[string]bool, len(in.Commits))
+	for _, l := range in.Lines {
+		if l.Commit != "" {
+			commitHasLines[l.Commit] = true
+		}
+	}
 	for _, rule := range rules {
 		v := func(msg string) Violation { return Violation{Rule: rule.String(), PolicyLine: rule.Line, Message: msg} }
 		switch rule.Kind {
@@ -270,6 +293,12 @@ func Check(rules []Rule, in Input) (Result, error) {
 					return res, err
 				}
 				if !ok {
+					if !commitHasLines[sha] {
+						continue
+					}
+					x := v("commit has no Trace note")
+					x.Commit = sha
+					res.Violations = append(res.Violations, x)
 					continue
 				}
 				if r := notesig.Verify(body, in.Trust); r.Status != notesig.Valid {
@@ -277,6 +306,15 @@ func Check(rules []Rule, in Input) (Result, error) {
 					if r.KeyID != "" {
 						x.Message += " (" + r.KeyID + ")"
 					}
+					x.Commit = sha
+					res.Violations = append(res.Violations, x)
+					continue
+				}
+				// Verify the signed note actually describes this commit and uses
+				// Trace's note schema so a validly signed note from another commit
+				// cannot be replayed onto this one.
+				if _, err := interop.ParseTraceNote(sha, body); err != nil {
+					x := v("the Trace note is invalid: " + err.Error())
 					x.Commit = sha
 					res.Violations = append(res.Violations, x)
 				}
@@ -318,23 +356,25 @@ func Check(rules []Rule, in Input) (Result, error) {
 					if in.Approved {
 						continue
 					}
-					ok, err := isReviewed(l.Commit)
-					if err != nil {
-						return res, err
-					}
-					if !ok && in.Tip != "" {
-						if ok, err = isReviewed(in.Tip); err != nil {
+					if in.TrustReviewTrailers {
+						ok, err := isReviewed(l.Commit)
+						if err != nil {
 							return res, err
 						}
-					}
-					if ok {
-						continue
+						if !ok && in.Tip != "" {
+							if ok, err = isReviewed(in.Tip); err != nil {
+								return res, err
+							}
+						}
+						if ok {
+							continue
+						}
 					}
 				}
 				hits = append(hits, l)
 			}
 			for _, run := range runs(hits) {
-				x := v(message(rule, run[0]))
+				x := v(message(rule, run[0], in.TrustReviewTrailers))
 				x.Commit, x.Path, x.StartLine, x.EndLine = run[0].Commit, run[0].Path, run[0].Line, run[len(run)-1].Line
 				res.Violations = append(res.Violations, x)
 			}
@@ -344,14 +384,17 @@ func Check(rules []Rule, in Input) (Result, error) {
 	return res, nil
 }
 
-func message(rule Rule, l report.Line) string {
+func message(rule Rule, l report.Line, trustTrailers bool) string {
 	switch rule.Kind {
 	case ForbidAgent:
 		return "lines written by " + l.Agent
 	case ForbidModel:
 		return "lines written with " + l.Model
 	}
-	return "AI lines without a human review (a " + ReviewTrailer + " trailer or --approved)"
+	if trustTrailers {
+		return "AI lines without a human review (a " + ReviewTrailer + " trailer or --approved)"
+	}
+	return "AI lines without a verified human review (pass --approved)"
 }
 
 func modelMatches(pattern, model string) bool {

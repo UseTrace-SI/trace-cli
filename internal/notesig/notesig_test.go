@@ -219,8 +219,17 @@ func TestCommittedTrust(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tr, _ := CommittedTrust(root, empty); !tr.Has(own.Public().(ed25519.PublicKey)) {
-		t.Fatal("this install's key is not trusted")
+	// CommittedTrust is used by gates (--trust-rev) and must NOT implicitly
+	// trust the local install's key when it is absent from rev's .trace-keys.
+	if tr, _ := CommittedTrust(root, empty); tr.Has(own.Public().(ed25519.PublicKey)) {
+		t.Fatal("CommittedTrust implicitly trusted local key absent from .trace-keys")
+	}
+	if tr, _ := CommittedTrust(root, keys); tr.Has(own.Public().(ed25519.PublicKey)) {
+		t.Fatal("CommittedTrust implicitly trusted local key not listed at rev")
+	}
+	// RepositoryTrust (local inspection) still trusts this install's own key.
+	if tr, _ := RepositoryTrust(root); !tr.Has(own.Public().(ed25519.PublicKey)) {
+		t.Fatal("RepositoryTrust did not trust this install's own key")
 	}
 	if _, problems := CommittedTrust(root, strings.Repeat("0", 40)); len(problems) == 0 {
 		t.Fatal("a missing commit reported no problem")

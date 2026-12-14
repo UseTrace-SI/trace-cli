@@ -33,8 +33,19 @@ policy_status=skipped
 if git cat-file -e "$base:.trace-policy" 2>/dev/null; then
   set -- policy check --rev "$base..$head"
   if [ "${PR_APPROVED:-auto}" = auto ]; then
-    approved=$(gh api "repos/$repo/pulls/$number/reviews" --paginate --jq '[.[] | select(.state == "APPROVED")] | length' | awk '{s+=$1} END {print s+0}')
-    [ "$approved" -gt 0 ] && set -- "$@" --approved
+    # Evaluate each reviewer's latest deciding state across all paginated
+    # review pages: require zero active CHANGES_REQUESTED and at least one
+    # active APPROVED review targeting the current pull request head commit.
+    reviews=$(gh api "repos/$repo/pulls/$number/reviews" --paginate --slurp)
+    approved=$(printf '%s' "$reviews" | jq -r --arg head "$head" '
+      (if (type == "array" and length > 0 and (.[0] | type) == "array") then flatten(1) else . end)
+      | map(select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED"))
+      | group_by(.user.id // .user.login // "")
+      | map(sort_by(.id // 0) | last)
+      | ((any(.[]; .state == "CHANGES_REQUESTED") | not)
+         and any(.[]; .state == "APPROVED" and (.commit_id == $head)))
+    ')
+    [ "$approved" = true ] && set -- "$@" --approved
   elif [ "${PR_APPROVED:-}" = true ]; then
     set -- "$@" --approved
   fi

@@ -52,19 +52,35 @@ type Result struct {
 	KeyID string `json:"key_id,omitempty"`
 }
 
+// WriteOptions configures how WriteWithOptions builds and attaches a note.
+type WriteOptions struct {
+	Force        bool
+	DryRun       bool
+	IncludeHuman bool
+}
+
 // Build returns the note record for commit sha: the Agent Trace record of
 // the lines the commit introduced. ok is false when no line came from an
 // agent; such commits get no note. The record carries line ranges,
 // contributor types, models, turn IDs and agent names, never prompt or
 // response text.
 func Build(db attribution.Querier, blobs *blob.Store, root, sha string) (rec export.Record, ok bool, err error) {
+	return build(db, blobs, root, sha, false)
+}
+
+func build(db attribution.Querier, blobs *blob.Store, root, sha string, includeHuman bool) (rec export.Record, ok bool, err error) {
 	rec, err = export.CommitRecord(db, blobs, root, sha)
 	if err != nil {
 		return export.Record{}, false, err
 	}
 	for _, f := range rec.Files {
 		for _, c := range f.Conversations {
-			if c.Contributor != nil && (c.Contributor.Type == "ai" || c.Contributor.Type == "mixed") {
+			if c.Contributor == nil || len(c.Ranges) == 0 {
+				continue
+			}
+			if c.Contributor.Type == "ai" || c.Contributor.Type == "mixed" {
+				ok = true
+			} else if includeHuman {
 				ok = true
 			}
 		}
@@ -185,8 +201,14 @@ func Encode(rec export.Record) ([]byte, error) {
 // record is returned with status WouldWrite, and it is signed only if this
 // install already has a signing key, so a dry run creates no files.
 func Write(db attribution.Querier, blobs *blob.Store, root, sha string, force, dryRun bool) (Result, error) {
+	return WriteWithOptions(db, blobs, root, sha, WriteOptions{Force: force, DryRun: dryRun})
+}
+
+// WriteWithOptions is Write with explicit options, including IncludeHuman to
+// also sign attestation notes for commits without agent-authored lines.
+func WriteWithOptions(db attribution.Querier, blobs *blob.Store, root, sha string, opts WriteOptions) (Result, error) {
 	res := Result{Commit: sha}
-	rec, ok, err := Build(db, blobs, root, sha)
+	rec, ok, err := build(db, blobs, root, sha, opts.IncludeHuman)
 	if err != nil {
 		return res, err
 	}
@@ -200,7 +222,7 @@ func Write(db attribution.Querier, blobs *blob.Store, root, sha string, force, d
 	}
 	if withinLimits(rec) && len(body) <= gitx.MaxNoteBytes {
 		var sig *notesig.Signature
-		if body, sig, err = sign(body, dryRun); err != nil {
+		if body, sig, err = sign(body, opts.DryRun); err != nil {
 			return res, err
 		}
 		if sig != nil {
@@ -212,7 +234,7 @@ func Write(db attribution.Querier, blobs *blob.Store, root, sha string, force, d
 		res.Status = TooLarge
 		return res, nil
 	}
-	if !force {
+	if !opts.Force {
 		_, exists, err := gitx.ReadNote(root, sha)
 		if err != nil {
 			return res, err
@@ -223,11 +245,11 @@ func Write(db attribution.Querier, blobs *blob.Store, root, sha string, force, d
 		}
 	}
 	res.Record, res.Body = &rec, body
-	if dryRun {
+	if opts.DryRun {
 		res.Status = WouldWrite
 		return res, nil
 	}
-	if err := gitx.WriteNote(root, sha, body, force); err != nil {
+	if err := gitx.WriteNote(root, sha, body, opts.Force); err != nil {
 		return res, fmt.Errorf("commit %s: %w", sha, err)
 	}
 	res.Status = Written

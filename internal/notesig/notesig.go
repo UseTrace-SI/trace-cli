@@ -275,9 +275,9 @@ func (t *Trust) addOwnKey() {
 	}
 }
 
-// CommittedTrust returns the keys TrustFile lists as committed at rev, plus
-// this install's own key. A gate reads keys this way so that the change it
-// checks cannot add a key of its own.
+// CommittedTrust returns only the keys TrustFile lists as committed at rev.
+// A gate reads keys this way so that neither the change it checks nor the
+// machine running the gate can trust a key absent from rev's TrustFile.
 func CommittedTrust(root, rev string) (Trust, []error) {
 	var t Trust
 	var problems []error
@@ -302,6 +302,5 @@ func CommittedTrust(root, rev string) (Trust, []error) {
 		}
 		t, problems = ParseTrust([]byte(data))
 	}
-	t.addOwnKey()
 	return t, problems
 }

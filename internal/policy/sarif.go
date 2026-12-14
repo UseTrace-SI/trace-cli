@@ -10,7 +10,7 @@ import (
 )
 
 var ruleDescriptions = map[string]string{
-	RequireSignedNotes: "Every Trace note in the range is signed by a key in .trace-keys",
+	RequireSignedNotes: "Every commit adding lines has a valid Trace note signed by a key in .trace-keys",
 	MaxAIShare:         "The AI share of added lines stays within a limit",
 	ForbidAgent:        "Lines are not written by a forbidden agent",
 	ForbidModel:        "Lines are not written with a forbidden model",
