@@ -27,8 +27,8 @@ func importCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		if inputPath != "" && source != "aider" && source != "continue" {
-			return fmt.Errorf("--path applies only to --from aider or --from continue")
+		if inputPath != "" && source != "aider" && source != "continue" && source != "agent-trace" {
+			return fmt.Errorf("--path applies only to --from aider, continue or agent-trace")
 		}
 		switch source {
 		case "git-ai":
@@ -37,6 +37,8 @@ func importCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return fmt.Errorf("importing from Entire is not supported: its checkpoint file layout and trailer value are not publicly specified (pass ./entire to import a Trace database file named entire)")
 		case "aider", "continue":
 			return importAgentHistory(c, root, source, inputPath, *jsonOutput)
+		case "agent-trace":
+			return importAgentTrace(c, root, inputPath, *jsonOutput)
 		}
 		if bundle != "" {
 			bundleReport, err := readBundleReport(c.Context(), root, bundle)
@@ -91,9 +93,9 @@ func importCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		fmt.Fprintf(c.OutOrStdout(), "imported %d rows, skipped %d duplicates from %s (brain: %s, graph: %s)\n", reportData.Imported, reportData.Skipped, source, report.Brain.Status, report.Graph.Status)
 		return nil
 	}}
-	cmd.Flags().StringVar(&source, "from", "", "source to import: a Trace database, git-ai, aider or continue")
+	cmd.Flags().StringVar(&source, "from", "", "source to import: a Trace database, git-ai, agent-trace, aider or continue")
 	cmd.Flags().StringVar(&bundle, "bundle", "", "bundle file to import")
-	cmd.Flags().StringVar(&inputPath, "path", "", "aider chat history file or continue sessions file/directory (defaults to the tool's standard location)")
+	cmd.Flags().StringVar(&inputPath, "path", "", "aider chat history file, continue sessions file/directory (defaults to the tool's standard location), or the Agent Trace records file (required)")
 	return cmd
 }
 
@@ -120,6 +122,55 @@ func importGitAI(c *cobra.Command, root string, jsonOutput bool) error {
 		if err == nil {
 			_, err = fmt.Fprintf(c.OutOrStdout(), "  skipped %s\n", s)
 		}
+	}
+	return err
+}
+
+// importAgentTrace reads Agent Trace records another tool wrote and keeps
+// their line attribution for `why`, `blame` and `report --with-imported`.
+func importAgentTrace(c *cobra.Command, root, path string, jsonOutput bool) error {
+	if path == "" {
+		return fmt.Errorf("--from agent-trace needs --path FILE: the records, as JSON Lines, one JSON record or a JSON array")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a regular file", path)
+	}
+	if info.Size() > maxImportFileBytes {
+		return fmt.Errorf("%s is larger than %d MiB", path, maxImportFileBytes>>20)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	e, err := engine.Open(root)
+	if err != nil {
+		return err
+	}
+	defer e.Close()
+	report, err := interop.ImportAgentTrace(c.Context(), e.DB.DB, root, filepath.Base(path), data)
+	if err != nil {
+		return err
+	}
+	if _, err := oplog.Record(c.Context(), e.DB.DB, oplog.Input{Command: "import agent-trace", Kind: "import",
+		Summary: fmt.Sprintf("refreshed %d Agent Trace range hints", report.Imported)}); err != nil {
+		return err
+	}
+	if jsonOutput {
+		return json.NewEncoder(c.OutOrStdout()).Encode(report)
+	}
+	_, err = fmt.Fprintf(c.OutOrStdout(), "read %d Agent Trace records from %s: %d new or updated range hints, %d unchanged, %d removed, %d skipped\n",
+		report.Notes, report.Ref, report.Imported, report.Existing, report.Removed, len(report.Skipped))
+	for _, s := range report.Skipped {
+		if err == nil {
+			_, err = fmt.Fprintf(c.OutOrStdout(), "  skipped %s\n", s)
+		}
+	}
+	if err == nil && report.Imported+report.Existing > 0 {
+		_, err = fmt.Fprintln(c.OutOrStdout(), "Run trace why or trace blame with --with-imported to use them.")
 	}
 	return err
 }

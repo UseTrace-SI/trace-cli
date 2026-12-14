@@ -14,6 +14,12 @@ Changes after the 0.0.1 source (`5e8126a`, pinned in the platform's
 
 ### Added
 
+- **Agent Trace import.** `trace import --from agent-trace --path FILE`
+  reads Agent Trace records another tool wrote (JSON Lines, one record or an
+  array) as attribution hints. Records must name a local Git commit; each is
+  reported as used or skipped with the reason. `why`, `blame` and `report`
+  use them with `--with-imported`, after Trace and git-ai notes, as
+  unverified evidence.
 - **Turn intent.** Each turn's one-line intent (the first sentence of its
   redacted prompt, at most 100 characters) replaces prompts cut mid-word in
   `trace log` and `trace sessions show`, and is the `intent` field of `log`,

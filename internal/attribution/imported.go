@@ -6,8 +6,9 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 )
 
-// Notes selects imported Git notes that may explain lines Trace has no
-// record of. Trace notes are consulted before git-ai notes.
+// Notes selects imported Git notes and records that may explain lines
+// Trace has no record of. Trace notes are consulted first, then git-ai
+// notes, then Agent Trace records.
 type Notes uint8
 
 const (
@@ -15,6 +16,11 @@ const (
 	TraceNotes Notes = 1 << iota
 	// GitAINotes are git-ai authorship notes (refs/notes/ai).
 	GitAINotes
+	// AgentTraceRecords are Agent Trace records another tool wrote, read
+	// by `trace import --from agent-trace`.
+	AgentTraceRecords
+	// Imported is every source `--with-imported` adds.
+	Imported = GitAINotes | AgentTraceRecords
 )
 
 func (n Notes) sources() []string {
@@ -24,6 +30,9 @@ func (n Notes) sources() []string {
 	}
 	if n&GitAINotes != 0 {
 		out = append(out, interop.SourceGitAI)
+	}
+	if n&AgentTraceRecords != 0 {
+		out = append(out, interop.SourceAgentTrace)
 	}
 	return out
 }

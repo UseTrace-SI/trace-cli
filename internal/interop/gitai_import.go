@@ -182,6 +182,28 @@ func safeNoteText(value string) bool {
 	return !strings.ContainsFunc(value, unicode.IsControl) && (redact.Redactor{}).Text(value) == value
 }
 
+// createStaging is the temporary table an import fills before one
+// transaction replaces the source's stored hints with it.
+const createStaging = `CREATE TEMP TABLE notes_import (
+		commit_sha TEXT NOT NULL, path TEXT NOT NULL, start_line INTEGER NOT NULL, end_line INTEGER NOT NULL,
+		contributor TEXT NOT NULL, tool TEXT NOT NULL, model TEXT NOT NULL, conversation TEXT NOT NULL,
+		signature TEXT NOT NULL, signer TEXT NOT NULL, carried_from TEXT NOT NULL, intent TEXT NOT NULL,
+		PRIMARY KEY(commit_sha,path,start_line,end_line,conversation)) WITHOUT ROWID`
+
+const insertStaging = `INSERT OR IGNORE INTO temp.notes_import
+		(commit_sha,path,start_line,end_line,contributor,tool,model,conversation,signature,signer,carried_from,intent) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`
+
+// stageHint stages h unless its path is a credential, ignored, unportable
+// or unsafe to show.
+func stageHint(ctx context.Context, insert *sql.Stmt, h Hint) error {
+	if manifest.Excluded(h.Path) || !manifest.Portable(h.Path) || !safeNoteText(h.Path) {
+		return nil
+	}
+	_, err := insert.ExecContext(ctx, h.Commit, h.Path, h.StartLine, h.EndLine,
+		h.Contributor, safeNoteLabel(h.Tool), safeNoteLabel(h.Model), h.Session, h.Signature, h.Signer, h.CarriedFrom, h.Intent)
+	return err
+}
+
 func stageNotes(ctx context.Context, conn *sql.Conn, root string, src notesSource, notes []gitAINote, report *Report) error {
 	if len(notes) == 0 {
 		return nil
@@ -190,8 +212,7 @@ func stageNotes(ctx context.Context, conn *sql.Conn, root string, src notesSourc
 	if err != nil {
 		return err
 	}
-	insert, err := conn.PrepareContext(ctx, `INSERT OR IGNORE INTO temp.notes_import
-		(commit_sha,path,start_line,end_line,contributor,tool,model,conversation,signature,signer,carried_from,intent) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
+	insert, err := conn.PrepareContext(ctx, insertStaging)
 	if err != nil {
 		return err
 	}
@@ -219,11 +240,7 @@ func stageNotes(ctx context.Context, conn *sql.Conn, root string, src notesSourc
 			continue
 		}
 		for _, h := range hints {
-			if manifest.Excluded(h.Path) || !manifest.Portable(h.Path) || !safeNoteText(h.Path) {
-				continue
-			}
-			if _, err := insert.ExecContext(ctx, h.Commit, h.Path, h.StartLine, h.EndLine,
-				h.Contributor, safeNoteLabel(h.Tool), safeNoteLabel(h.Model), h.Session, h.Signature, h.Signer, h.CarriedFrom, h.Intent); err != nil {
+			if err := stageHint(ctx, insert, h); err != nil {
 				return err
 			}
 		}
@@ -322,10 +339,7 @@ func readNotes(ctx context.Context, db *sql.DB, root string, src notesSource, ti
 		return report, err
 	}
 	defer conn.Close()
-	if _, err := conn.ExecContext(ctx, `CREATE TEMP TABLE notes_import (
-		commit_sha TEXT NOT NULL, path TEXT NOT NULL, start_line INTEGER NOT NULL, end_line INTEGER NOT NULL,
-		contributor TEXT NOT NULL, tool TEXT NOT NULL, model TEXT NOT NULL, conversation TEXT NOT NULL,
-		signature TEXT NOT NULL, signer TEXT NOT NULL, carried_from TEXT NOT NULL, intent TEXT NOT NULL, PRIMARY KEY(commit_sha,path,start_line,end_line,conversation)) WITHOUT ROWID`); err != nil {
+	if _, err := conn.ExecContext(ctx, createStaging); err != nil {
 		return report, err
 	}
 	defer conn.ExecContext(context.Background(), `DROP TABLE temp.notes_import`)

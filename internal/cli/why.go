@@ -88,7 +88,7 @@ func whyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 
 		notes := src.notes
 		if imported {
-			notes |= attribution.GitAINotes
+			notes |= attribution.Imported
 		}
 		var origins []attribution.Origin
 		if revision != "" {
@@ -182,7 +182,7 @@ func whyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	}}
 	cmd.Flags().BoolVar(&all, "all", false, "show all matching edits")
 	cmd.Flags().BoolVar(&messages, "messages", false, "include up to 20 messages from the matching turn")
-	cmd.Flags().BoolVar(&imported, "with-imported", false, "show matching authorship from imported Git AI notes")
+	cmd.Flags().BoolVar(&imported, "with-imported", false, "show matching authorship from imported Git AI notes and Agent Trace records")
 	cmd.Flags().StringVar(&revisionRef, "rev", "", "explain the exact line in a local Git commit")
 	return cmd
 }

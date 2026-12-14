@@ -139,8 +139,11 @@ func signatureLabel(h *attribution.ImportedOrigin) string {
 
 // importedSourceName names a note source for people.
 func importedSourceName(source string) string {
-	if source == interop.SourceTraceNotes {
+	switch source {
+	case interop.SourceTraceNotes:
 		return "Trace note"
+	case interop.SourceAgentTrace:
+		return "Agent Trace record"
 	}
 	return "Git AI note"
 }

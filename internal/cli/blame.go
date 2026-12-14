@@ -78,7 +78,7 @@ func blameCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}
 		notes := src.notes
 		if imported {
-			notes |= attribution.GitAINotes
+			notes |= attribution.Imported
 		}
 		origins, err := attribution.ExplainLinesFrom(e.DB, e.Blobs, root, file, current, lines, false, notes)
 		if err != nil {
@@ -105,6 +105,9 @@ func blameCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			if line.Imported != nil {
 				label = importedLabel(line.Imported)
 				evidence = "git-ai note"
+				if line.Imported.Source == interop.SourceAgentTrace {
+					evidence = "agent trace"
+				}
 				if line.Imported.Source == interop.SourceTraceNotes {
 					// The model is in --json and `trace why`; the agent fits the column.
 					// Only a note a trusted key signed reads as a plain note.
@@ -146,7 +149,7 @@ func blameCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}
 		return nil
 	}}
-	cmd.Flags().BoolVar(&imported, "with-imported", false, "show matching authorship from imported Git AI notes")
+	cmd.Flags().BoolVar(&imported, "with-imported", false, "show matching authorship from imported Git AI notes and Agent Trace records")
 	return cmd
 }
 

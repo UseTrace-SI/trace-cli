@@ -18,7 +18,7 @@ func reportCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var imported bool
 	cmd := &cobra.Command{Use: "report", Short: "Report the AI share of committed lines by agent, model and path, and how long AI lines last",
 		Long: "Attributes every line the range's commits added, as `trace blame` does: from this machine's recorded turns, " +
-			"then from Trace notes (and git-ai notes with --with-imported). It reports the share of AI, human and unknown " +
+			"then from Trace notes (and imported git-ai notes and Agent Trace records with --with-imported). It reports the share of AI, human and unknown " +
 			"lines by agent, model and directory; the AI lines still present at the range's tip 7, 30 and 90 days after " +
 			"they were committed; and, with local history, how many lines recorded turns wrote compared with how many " +
 			"AI lines were committed. Everything is computed locally. --rev takes a commit (its history) or A..B, such as " +
@@ -58,7 +58,7 @@ func reportCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			}
 			notes := src.notes
 			if imported {
-				notes |= attribution.GitAINotes
+				notes |= attribution.Imported
 			}
 			e := src.engine
 			explain := func(sha, file string, lines []int) ([]attribution.Origin, error) {
@@ -90,7 +90,7 @@ func reportCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	cmd.Flags().StringVar(&path, "path", "", "only files under this path")
 	cmd.Flags().IntVar(&depth, "depth", 1, "directory levels to group by_path by")
 	cmd.Flags().StringVar(&format, "format", "text", "text, json or markdown (for a pull request comment)")
-	cmd.Flags().BoolVar(&imported, "with-imported", false, "also use git-ai notes")
+	cmd.Flags().BoolVar(&imported, "with-imported", false, "also use imported git-ai notes and Agent Trace records")
 	cmd.Flags().StringVar(&trustRev, "trust-rev", "", "verify notes against "+notesig.TrustFile+" as committed at this revision, such as a pull request's base")
 	return cmd
 }
