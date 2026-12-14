@@ -114,3 +114,16 @@ func (claudeCode) ResponseInReasoning() bool { return true }
 func (claudeCode) InstallEvidence() []InstallEvidence {
 	return []InstallEvidence{{Path: ".claude/settings.local.json", Contains: " hook claude-code Stop"}}
 }
+
+// SessionContext hands text to a starting Claude Code session as
+// additional context. A Copilot call through the Claude Code hooks gets
+// nothing: its hook output format differs.
+func (claudeCode) SessionContext(c *HookCall, text string) (string, bool) {
+	if c.Event != "SessionStart" {
+		return "", false
+	}
+	if body, err := c.Body(); err != nil || copilot.IsClaudeHookPayload(body) {
+		return "", false
+	}
+	return sessionStartContext(text)
+}

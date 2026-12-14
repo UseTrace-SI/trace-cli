@@ -65,3 +65,12 @@ func (geminiAdapter) SetupNotice(string) string     { return geminiEnableNotice 
 func (geminiAdapter) InstallEvidence() []InstallEvidence {
 	return []InstallEvidence{{Path: ".gemini/settings.json", Contains: " hook gemini"}}
 }
+
+// SessionContext: Gemini CLI injects a SessionStart hook's additionalContext
+// as the first turn of an interactive session. It replaces the usual "{}".
+func (geminiAdapter) SessionContext(c *HookCall, text string) (string, bool) {
+	if c.Event != "SessionStart" {
+		return "", false
+	}
+	return sessionStartContext(text)
+}

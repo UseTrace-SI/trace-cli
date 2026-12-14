@@ -14,6 +14,13 @@ Changes after the 0.0.1 source (`5e8126a`, pinned in the platform's
 
 ### Added
 
+- **Session brief.** `trace config set session-brief on` keeps
+  `.trace/brief.md` up to date after each turn: a redacted summary of recent
+  turns, the last turn's open todos, open review findings, Trace Brain
+  decisions about recently changed files, and those files. A starting Claude
+  Code, Codex or Gemini CLI session receives it as `additionalContext` from
+  its `SessionStart` hook, which only reads the file and stays inside the
+  `make perf` hook budget. Off by default.
 - **Interactive `trace run` and `trace trail open`.** `trace run` discovers
   enabled launchable agents (`--list`), launches a single enabled agent
   directly or presents an interactive picker when several are available,

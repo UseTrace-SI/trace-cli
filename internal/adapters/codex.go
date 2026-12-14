@@ -102,3 +102,12 @@ func (codexAdapter) LaunchCommand(context string) (string, []string) {
 func (codexAdapter) ReviewCommand() (string, []string) {
 	return "codex", []string{"exec", "--sandbox", "read-only", "--ephemeral", "--color", "never", "-"}
 }
+
+// SessionContext: Codex adds a SessionStart hook's additionalContext to the
+// session as developer context.
+func (codexAdapter) SessionContext(c *HookCall, text string) (string, bool) {
+	if c.Event != "SessionStart" {
+		return "", false
+	}
+	return sessionStartContext(text)
+}

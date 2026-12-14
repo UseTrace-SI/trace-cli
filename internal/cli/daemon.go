@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/adapters"
+	"github.com/UseTrace-SI/trace-cli/internal/brief"
 	"github.com/UseTrace-SI/trace-cli/internal/companions"
 	"github.com/UseTrace-SI/trace-cli/internal/daemon"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
@@ -174,6 +175,15 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				}
 			}
 		}()
+		briefWorker := companions.StartDelayed(ctx, func(ctx context.Context) {
+			if !brief.Enabled(root) {
+				return
+			}
+			if err := writeBrief(ctx, e, root); err != nil {
+				logger.Error("writing the session brief", "error", err)
+			}
+		}, 2*time.Second)
+		defer briefWorker.Close()
 		companionWorker := companions.StartDelayed(ctx, func(ctx context.Context) {
 			if userstate.Disabled() || !companions.AutoEnabled(root) {
 				return
@@ -206,6 +216,7 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			}
 			if err == nil && (ev.Kind == event.TurnEnd || ev.Kind == event.SessionEnd) {
 				companionWorker.Notify()
+				briefWorker.Notify()
 				if gitx.GitNativeEnabled(root) {
 					select {
 					case checkpointReq <- struct{}{}:

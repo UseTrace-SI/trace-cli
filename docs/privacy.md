@@ -37,6 +37,13 @@ from recording; previously captured history can still sync.
 Manual memories and raw companion SQLite files are excluded from derived uploads.
 Revoking a device does not delete uploaded history.
 
+With `trace config set session-brief on` (off by default), a starting Claude Code,
+Codex or Gemini CLI session receives `.trace/brief.md`: redacted first sentences
+of recent prompts, the last turn's open todos, changed file names, open review
+findings and, with Trace Brain, recorded decisions. That text becomes part of the
+agent's context, so it is sent to the agent's model provider like the rest of
+the session.
+
 ## Text redaction
 
 Prompt text is redacted before it reaches the event spool or SQLite. Trace masks common API keys and tokens (including AWS, GitHub, GitLab, Google, OpenAI, Anthropic, Slack, Stripe, SendGrid, npm, PyPI, Hugging Face, DigitalOcean, Twilio, Shopify, Azure AD and Atlassian formats), HTTP `Authorization` header credentials, private-key blocks, credentialed URLs, high-entropy values near secret labels or directly after a masked provider credential (such as an AWS secret after its access key), and environment variable values with secret-like names, including JSON values under secret-like names when that JSON is itself escaped inside a string (`{\"password\": \"…\"}`). Provider tokens are also caught directly after a digit or underscore (`build7ghp_…`, `AUTH_AKIA…`), except Hugging Face `hf_` tokens after an underscore, which look like snake_case identifiers; a preceding letter still rules a match out. Optional PII masking covers email addresses and phone numbers.

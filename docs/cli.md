@@ -42,6 +42,7 @@ Contents: [commands](#commands) · [search and line lookup](#search-and-line-loo
 | `trace clean [--force]` | Preview removal of unlinked local history; apply with `--force`. Baseline and commit-linked keyframes are preserved |
 | `trace config get\|set commit-trailer [on\|off]` | Opt in to (or out of) `Trace-Turn:` [commit trailers](#commit-trailers); off by default |
 | `trace config get\|set notes [on\|off]` | Opt in to (or out of) automatic [commit notes](#commit-notes); off by default |
+| `trace config get\|set session-brief [on\|off]` | Opt in to (or out of) the [session brief](#session-brief) a new Claude Code, Codex or Gemini CLI session gets; off by default |
 | `trace configure` | View or interactively change the repository settings |
 | `trace uninstall [--purge]` | Remove the repository's integrations, MCP entry, Git hooks and `trace notes setup` config and stop the daemon; `--purge` also deletes `.trace/` |
 | `trace update-check` | Check the hosted stack manifest for a newer release, yanked versions and advisories; see [Updates and upgrades](#updates-and-upgrades) |
@@ -263,6 +264,20 @@ require-review crypto/**          # AI lines need a Reviewed-by trailer on their
 
 Globs match repository-relative paths segment by segment; `**` matches any number of segments (`crypto/**`, `**/*.go`), and `*.md` matches only root files. The command prints each violation with its path, lines and commit, exits 2 when any rule is broken (1 on an error such as a missing or invalid policy, 0 when it passes), and writes `--json` or SARIF 2.1.0 (`--format sarif`) for code scanning. In CI, pass `--approved` when the pull request has an approving review. The [`actions/pull-request`](../actions/pull-request/README.md) GitHub Action runs `trace report` and `trace policy check` on pull requests, comments the report and uploads SARIF.
 
+## Session brief
+
+`trace config set session-brief on` writes `.trace/session-brief` and `.trace/brief.md`, a short summary of recent recorded history, most useful first:
+
+- the last six finished turns: agent, step, the first sentence of the prompt and up to four changed files;
+- open todos from the last turn, found as the [cross-agent resume](#cross-agent-resume) handoff finds them (unchecked items and "next steps");
+- open review findings from trails;
+- with [Trace Brain](companions.md) installed and indexed, up to eight recorded decisions (`trace-brain facts review`) matching words from the recently changed paths;
+- the files agents changed in the last seven days.
+
+After each turn the daemon writes it again (Brain is found on the daemon's `PATH`; restart the daemon after installing it). When a Claude Code, Codex or Gemini CLI session starts, its `SessionStart` hook replies with the brief as `hookSpecificOutput.additionalContext`, which each of them adds to the new session; Gemini CLI gets it in place of its usual `{}` reply. The hook only reads the file, never the database, and stays inside the `make perf` hook budget. A brief over 6 KiB is cut at a line, one older than 14 days is not handed over, and credential files and `.traceignore` paths are left out. Text is redacted as everywhere else, and the brief says it is background, not instructions. Turning the brief off removes `brief.md`; `trace undo` restores the previous setting.
+
+Cursor is not supported yet: its `sessionStart` context field is reported not to reach the agent in current versions. Any agent can still be told to read `.trace/brief.md`.
+
 ## Commit trailers
 
 Trace never changes commit messages unless you opt in. `trace config set commit-trailer on` writes `.trace/commit-trailer` and merges a `prepare-commit-msg` block into the repository's Git hook, the same way `trace init` merges `post-commit` (an existing shell hook keeps its contents; another hook is renamed `prepare-commit-msg.pre-trace`, runs first and still aborts the commit if it fails; hooks under a `core.hooksPath` inside the worktree are left alone and the block to add is printed). When a commit's staged paths were edited by recorded agent turns since `HEAD` was committed, the block adds one `Trace-Turn: <turn-id>` trailer per turn (at most 20) with `git interpret-trailers`, keeping existing trailers and comments. Commits with only your edits, merges, squash merges, amends, `-c`/`-C` reuse of a message, and commits made by cherry-pick, revert or rebase are left unchanged, and the block never fails a commit. `trace config set commit-trailer off` (or `trace uninstall`) removes the block and restores the original hook; without the marker file the block does nothing. `trace uninstall` keeps `.trace/` and therefore the `.trace/commit-trailer` marker, so a later `trace init` reinstalls the block; turn trailers off first (or use `trace uninstall --purge`) to stop that. When Git runs hooks from inside the worktree (`core.hooksPath`, husky), `config set commit-trailer on` exits 0 but prints `Manual step pending` with the block to add (`manual_hooks` in `--json`); trailers are not added until you add it. The turn ID is the same one `trace export --format agent-trace` uses in its `trace://turn/<turn-id>` conversation URLs. Agent Trace 0.1.0 defines no commit trailer or Git notes binding, so Trace adds no `Agent-Trace` trailer.
@@ -371,6 +386,7 @@ Reversible operations, each with a tested inverse:
 | --- | --- |
 | `config set commit-trailer on\|off` | Set the previous value |
 | `config set notes on\|off` | Set the previous value; notes already written stay |
+| `config set session-brief on\|off` | Set the previous value (turning it on writes the brief again) |
 | `trail create`, `trail update`, `trail close`, `trail extend` | Delete the created trail or restore its earlier row |
 | `trail eval` | Remove the recorded eval row |
 | `trail finding resolve\|dismiss` | Restore the finding and trail rows |

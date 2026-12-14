@@ -5,8 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/adapters"
+	"github.com/UseTrace-SI/trace-cli/internal/brief"
 	"github.com/UseTrace-SI/trace-cli/internal/daemon"
 	"github.com/UseTrace-SI/trace-cli/internal/event"
 	"github.com/UseTrace-SI/trace-cli/internal/userstate"
@@ -71,9 +73,13 @@ func runHook(repoPath, name, hookEvent string) {
 		}
 	}()
 	agent, global := adapters.ForHook(name)
-	if response, ok := agent.HookResponse(hookEvent); ok {
-		defer fmt.Fprintln(os.Stdout, response)
-	}
+	// The agent reads one reply; a session brief replaces the default one.
+	response, respond := agent.HookResponse(hookEvent)
+	defer func() {
+		if respond {
+			fmt.Fprintln(os.Stdout, response)
+		}
+	}()
 	if userstate.DisabledFor(agent.Name()) {
 		return
 	}
@@ -90,6 +96,15 @@ func runHook(repoPath, name, hookEvent string) {
 	}
 	if agent.SkipHook(call, root) {
 		return
+	}
+	// The brief is read from a file the daemon keeps up to date, so a
+	// starting session never waits on the database.
+	if sc, ok := agent.(adapters.SessionContexter); ok && strings.EqualFold(hookEvent, "SessionStart") {
+		if text, ok := brief.Read(root, time.Now()); ok {
+			if out, ok := sc.SessionContext(call, text); ok {
+				response, respond = out, true
+			}
+		}
 	}
 	// Hooks are the only long-lived Trace entry point, so recover an exited or
 	// crashed daemon here. StartAsync returns immediately and never blocks the
