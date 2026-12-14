@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -38,11 +39,14 @@ func TestMarkerKeyIsCreatedPrivatelyAndReused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0600 {
-		t.Fatalf("key mode %v; want 0600", info.Mode().Perm())
-	}
-	if dir, err := os.Stat(filepath.Dir(path)); err != nil || dir.Mode().Perm() != 0700 {
-		t.Fatalf("state directory mode %v, %v; want 0700", dir.Mode().Perm(), err)
+	// Windows has no Unix modes; platform.PrivateFile accepts any file there.
+	if runtime.GOOS != "windows" {
+		if info.Mode().Perm() != 0600 {
+			t.Fatalf("key mode %v; want 0600", info.Mode().Perm())
+		}
+		if dir, err := os.Stat(filepath.Dir(path)); err != nil || dir.Mode().Perm() != 0700 {
+			t.Fatalf("state directory mode %v, %v; want 0700", dir.Mode().Perm(), err)
+		}
 	}
 	second, err := loadMarkerKey(path)
 	if err != nil || !bytes.Equal(first, second) || len(first) != 32 {
@@ -74,7 +78,7 @@ func TestMarkerKeyRepairsDamageAndTightensMode(t *testing.T) {
 	if _, err := loadMarkerKey(path); err != nil {
 		t.Fatal(err)
 	}
-	if info, _ := os.Stat(path); info.Mode().Perm() != 0600 {
+	if info, _ := os.Stat(path); runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
 		t.Fatalf("readable key left at mode %v", info.Mode().Perm())
 	}
 }
@@ -151,6 +155,9 @@ func TestCheckMarkerKey(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.name == "unreadable" && os.Geteuid() == 0 {
 				t.Skip("root reads any file")
+			}
+			if (tc.want == "mode" || tc.want == "not readable") && runtime.GOOS == "windows" {
+				t.Skip("Windows has no Unix modes for chmod to change")
 			}
 			_ = os.Remove(path)
 			if _, err := loadMarkerKey(path); err != nil {
