@@ -1,4 +1,15 @@
 [
-  { "sessionId": "cont-1", "title": "Retry work" },
-  { "sessionId": "cont-2", "title": "Other" }
+  {
+    "sessionId": "cont-1",
+    "title": "Retry work",
+    "dateCreated": "1767323045000",
+    "workspaceDirectory": "file:///work/repo",
+    "messageCount": 2
+  },
+  {
+    "sessionId": "cont-2",
+    "title": "Other",
+    "dateCreated": "1767323046000",
+    "workspaceDirectory": "/work/other"
+  }
 ]

@@ -5,14 +5,22 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 )
 
-// Continue stores each chat as a JSON session file (by default under
-// ~/.continue/sessions), with a history of message items. Versions differ in
-// how message content, tool calls and context items are shaped, so the parser
-// accepts the documented variants and ignores what it does not understand.
+// Continue (core/util/history.ts, core/index.d.ts) stores each chat as
+// <sessionId>.json under ~/.continue/sessions: a Session with sessionId,
+// title, workspaceDirectory and a history of ChatHistoryItems, each a
+// message (role user, assistant, thinking, tool or system; content a string
+// or text and image parts) and its context items (a file is one whose
+// uri.type is "file"). The session list, sessions.json in the same folder,
+// holds each session's dateCreated (epoch milliseconds as a string). The
+// folder holds every workspace's sessions. VS Code builds write
+// workspaceDirectory and file URIs as file:// URIs.
 
 type continueSession struct {
 	SessionID          string                `json:"sessionId"`
@@ -36,10 +44,68 @@ type continueHistoryItem struct {
 }
 
 type continueContextItem struct {
-	Type     string          `json:"type"`
-	Name     string          `json:"name"`
-	Filepath string          `json:"filepath"`
-	URI      json.RawMessage `json:"uri"`
+	URI *struct {
+		Type  string `json:"type"`
+		Value string `json:"value"`
+	} `json:"uri"`
+}
+
+// ContinueLocalPath returns the local path a Continue workspace directory
+// or file URI names: a file:// URI or a plain path. Other URIs, such as a
+// remote workspace's, name no local path and give "".
+func ContinueLocalPath(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	if strings.Contains(s, "://") {
+		u, err := url.Parse(s)
+		if err != nil || u.Scheme != "file" || (u.Host != "" && u.Host != "localhost") {
+			return ""
+		}
+		s = u.Path
+		// file:///c%3A/work is C:/work on Windows.
+		if runtime.GOOS == "windows" && len(s) >= 3 && s[0] == '/' && s[2] == ':' {
+			s = s[1:]
+		}
+	}
+	if !filepath.IsAbs(s) {
+		return ""
+	}
+	return filepath.Clean(s)
+}
+
+// ContinueSessionDates reads Continue's session list (sessions.json) and
+// returns each session's creation time in Unix milliseconds.
+func ContinueSessionDates(data []byte) map[string]int64 {
+	var list []struct {
+		SessionID   string          `json:"sessionId"`
+		DateCreated json.RawMessage `json:"dateCreated"`
+	}
+	if json.Unmarshal(data, &list) != nil {
+		return nil
+	}
+	dates := make(map[string]int64, len(list))
+	for _, entry := range list {
+		if at := continueTimestamp(entry.DateCreated); entry.SessionID != "" && at > 0 {
+			dates[entry.SessionID] = at
+		}
+	}
+	return dates
+}
+
+// SetStart dates a conversation that its file did not date: it starts at
+// at, and its turns follow one millisecond apart.
+func (c *ImportedConversation) SetStart(at int64) {
+	if c.StartedAt > 0 || at <= 0 {
+		return
+	}
+	c.StartedAt = at
+	for i := range c.Turns {
+		if c.Turns[i].At == 0 {
+			c.Turns[i].At = at + int64(i)
+		}
+	}
 }
 
 // ContinueConversations parses one Continue session file, or a JSON array of
@@ -148,8 +214,9 @@ func parseContinueSession(ref string, data []byte, index int) (ImportedConversat
 				}
 				current.Response += "Tool: " + text
 			}
-		case "system":
-			// System prompts are not part of the conversation.
+		case "system", "thinking":
+			// System prompts and the model's thinking are not the
+			// conversation's text.
 		default:
 			skipped++
 		}
@@ -197,28 +264,14 @@ func continueContent(raw json.RawMessage) (string, int) {
 	return b.String(), skipped
 }
 
+// continueFiles returns the local paths of the file context items.
 func continueFiles(items []continueContextItem) []string {
 	var files []string
 	for _, item := range items {
-		if item.Type != "file" {
+		if item.URI == nil || item.URI.Type != "file" {
 			continue
 		}
-		file := item.Filepath
-		if file == "" {
-			file = item.Name
-		}
-		if file == "" && len(item.URI) > 0 {
-			var uri string
-			if json.Unmarshal(item.URI, &uri) != nil {
-				var object struct {
-					Value string `json:"value"`
-				}
-				_ = json.Unmarshal(item.URI, &object)
-				uri = object.Value
-			}
-			file = uri
-		}
-		if file != "" {
+		if file := ContinueLocalPath(item.URI.Value); file != "" {
 			files = append(files, file)
 		}
 	}

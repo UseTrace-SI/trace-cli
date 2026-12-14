@@ -1,13 +1,44 @@
+
 # aider chat started at 2026-01-02 03:04:05
 
-> add retry to the client
-multi-line detail
+> /usr/local/bin/aider --model sonnet  
+> Aider v0.86.1  
+> Git repo: .git with 3 files  
 
-#### I will add a retry loop.
+#### add retry to the client  
+#### with exponential backoff  
 
-#### Tokens: 100 sent, 20 received
+I will add a retry loop.
 
-> now run the tests
+client.py
+```python
+<<<<<<< SEARCH
+# send once
+> not a quote: inside the fence
+#### not an input either
+=======
+# send with retries
+>>>>>>> REPLACE
+```
 
-#### Running tests.
-All green.
+> Tokens: 2.1k sent, 180 received. Cost: $0.01 message, $0.01 session.  
+> Applied edit to client.py  
+
+#### <blank>  
+
+#### now run the tests  
+
+Run:
+
+```bash
+go test ./...
+```
+
+> Run shell command? (Y)es/(N)o [Yes]: y  
+
+# aider chat started at 2026-01-03 09:00:00
+
+> Aider v0.86.1  
+
+#### /add README.md  
+> Added README.md to the chat  

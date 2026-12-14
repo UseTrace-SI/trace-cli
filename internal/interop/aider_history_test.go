@@ -3,6 +3,7 @@ package interop
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -16,35 +17,45 @@ func readFixture(t *testing.T, name string) []byte {
 	return data
 }
 
+// The fixtures are written the way aider/io.py and prompt_toolkit's
+// FileHistory write them: "#### " input lines, plain replies, "> " Aider
+// messages, markdown line breaks, and fenced code in replies.
 func TestAiderConversations(t *testing.T) {
+	type turn struct{ prompt, response string }
+	reply := "I will add a retry loop.\n\nclient.py\n```python\n<<<<<<< SEARCH\n# send once\n" +
+		"> not a quote: inside the fence\n#### not an input either\n=======\n# send with retries\n>>>>>>> REPLACE\n```"
 	tests := []struct {
-		name         string
-		fixture      string
-		input        bool
-		wantSessions int
-		wantTurns    int
-		wantPrompt   string
-		wantResponse string
-		wantErr      string
+		name    string
+		fixture string
+		input   bool
+		want    [][]turn // per session
+		skipped int
+		wantErr string
 	}{
 		{
-			name: "chat history with two turns", fixture: "aider/chat.md",
-			wantSessions: 1, wantTurns: 2,
-			wantPrompt:   "add retry to the client\nmulti-line detail",
-			wantResponse: "I will add a retry loop.\n\nTokens: 100 sent, 20 received",
+			name: "chat history", fixture: "aider/chat.md",
+			want: [][]turn{
+				{{"add retry to the client\nwith exponential backoff", reply}, {"now run the tests", "Run:\n\n```bash\ngo test ./...\n```"}},
+				{{"/add README.md", ""}},
+			},
 		},
 		{
 			name: "partial history without header", fixture: "aider/partial.md",
-			wantSessions: 1, wantTurns: 1,
-			wantPrompt:   "only a prompt\nsome continuation",
-			wantResponse: "a late response",
+			want: [][]turn{{{"only a prompt", "a partial reply"}}},
 		},
 		{
-			name: "input history has prompts only", fixture: "aider/input.history", input: true,
-			wantSessions: 1, wantTurns: 2, wantPrompt: "first prompt",
+			name: "input history", fixture: "aider/input.history", input: true,
+			want: [][]turn{{{"first prompt\nsecond line", ""}, {"second prompt", ""}}},
 		},
+		{
+			name: "input history with a stray line", fixture: "\n# 2026-01-02 03:04:05\n+one\nstray\n", input: true,
+			want: [][]turn{{{"one", ""}}}, skipped: 1,
+		},
+		{name: "prose before any input", fixture: "intro words\n#### hi  \n", want: [][]turn{{{"hi", ""}}}, skipped: 1},
 		{name: "empty file", fixture: "", wantErr: "no Aider"},
 		{name: "unrecognized prose", fixture: "plain words\n", wantErr: "no Aider"},
+		{name: "only Aider messages", fixture: "> Aider v0.86.1  \n", wantErr: "no Aider"},
+		{name: "lines without + are not inputs", fixture: "first prompt\nsecond prompt\n", input: true, wantErr: "no Aider"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -53,11 +64,12 @@ func TestAiderConversations(t *testing.T) {
 				data = readFixture(t, tt.fixture)
 			}
 			var convs []ImportedConversation
+			var skipped int
 			var err error
 			if tt.input {
-				convs, _, err = AiderInputConversations("in", data)
+				convs, skipped, err = AiderInputConversations("in", data)
 			} else {
-				convs, _, err = AiderConversations("chat", data)
+				convs, skipped, err = AiderConversations("chat", data)
 			}
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
@@ -68,32 +80,29 @@ func TestAiderConversations(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(convs) != tt.wantSessions {
-				t.Fatalf("sessions = %d, want %d", len(convs), tt.wantSessions)
-			}
-			var turns []ImportedTurn
+			var got [][]turn
 			for _, conv := range convs {
 				if conv.Source != "aider" {
 					t.Errorf("source = %q", conv.Source)
 				}
-				turns = append(turns, conv.Turns...)
+				var turns []turn
+				for _, tr := range conv.Turns {
+					turns = append(turns, turn{tr.Prompt, tr.Response})
+				}
+				got = append(got, turns)
 			}
-			if len(turns) != tt.wantTurns {
-				t.Fatalf("turns = %d, want %d", len(turns), tt.wantTurns)
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("turns:\n got %q\nwant %q", got, tt.want)
 			}
-			if turns[0].Prompt != tt.wantPrompt {
-				t.Errorf("first prompt = %q, want %q", turns[0].Prompt, tt.wantPrompt)
-			}
-			if tt.wantResponse != "" && turns[0].Response != tt.wantResponse {
-				t.Errorf("first response = %q, want %q", turns[0].Response, tt.wantResponse)
+			if skipped != tt.skipped {
+				t.Errorf("skipped = %d, want %d", skipped, tt.skipped)
 			}
 		})
 	}
 }
 
-func TestAiderHeaderTimestamp(t *testing.T) {
-	data := []byte("# aider chat started at 2026-01-02 03:04:05\n\n> hi\n\n#### hello\n")
-	convs, _, err := AiderConversations("chat", data)
+func TestAiderTimestamps(t *testing.T) {
+	convs, _, err := AiderConversations("chat", readFixture(t, "aider/chat.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,10 +110,17 @@ func TestAiderHeaderTimestamp(t *testing.T) {
 	if want == 0 {
 		t.Fatal("test timestamp did not parse")
 	}
-	if convs[0].StartedAt != want {
-		t.Errorf("started at = %d, want %d", convs[0].StartedAt, want)
+	if convs[0].StartedAt != want || convs[0].Turns[0].At != want || convs[0].Turns[1].At != want+1 {
+		t.Errorf("chat times = %d %d %d, want %d", convs[0].StartedAt, convs[0].Turns[0].At, convs[0].Turns[1].At, want)
 	}
-	if convs[0].Turns[0].At != want {
-		t.Errorf("turn at = %d, want %d", convs[0].Turns[0].At, want)
+	inputs, _, err := AiderInputConversations("in", readFixture(t, "aider/input.history"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := inputs[0].Turns[0].At; got != ImportTimestamp("2026-01-02 03:04:05.123456") || got == 0 {
+		t.Errorf("input time = %d", got)
+	}
+	if got := inputs[0].Turns[1].At; got != ImportTimestamp("2026-01-02 03:05:00") || got == 0 {
+		t.Errorf("second input time = %d", got)
 	}
 }
