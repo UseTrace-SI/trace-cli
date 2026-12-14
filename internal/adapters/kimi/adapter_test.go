@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/UseTrace-SI/trace-cli/internal/event"
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
 func TestInstallPreservesConfig(t *testing.T) {
@@ -147,21 +148,22 @@ func TestSubagentLifecycleDoesNotCloseParent(t *testing.T) {
 }
 
 func TestToolPathUsesSessionDirectory(t *testing.T) {
+	sub := testpath.JSON("/repo/sub")
 	for _, tc := range []struct {
 		name, body, path string
 	}{
-		{"nested", `{"session_id":"s","cwd":"/repo/sub","tool_name":"WriteFile","tool_input":{"file_path":"a.go"}}`, "/repo/sub/a.go"},
-		{"absolute", `{"session_id":"s","cwd":"/repo/sub","tool_name":"ReadFile","tool_input":{"file_path":"/repo/other.go"}}`, "/repo/other.go"},
+		{"nested", `{"session_id":"s","cwd":` + sub + `,"tool_name":"WriteFile","tool_input":{"file_path":"a.go"}}`, testpath.Abs("/repo/sub/a.go")},
+		{"absolute", `{"session_id":"s","cwd":` + sub + `,"tool_name":"ReadFile","tool_input":{"file_path":` + testpath.JSON("/repo/other.go") + `}}`, testpath.Abs("/repo/other.go")},
 		{"no cwd", `{"session_id":"s","tool_name":"WriteFile","tool_input":{"file_path":"a.go"}}`, "a.go"},
-		{"native write", `{"session_id":"s","cwd":"/repo/sub","tool_name":"Write","tool_input":{"path":"a.go"}}`, "/repo/sub/a.go"},
-		{"native edit", `{"session_id":"s","cwd":"/repo/sub","tool_name":"Edit","tool_input":{"path":"a.go"}}`, "/repo/sub/a.go"},
-		{"native read", `{"session_id":"s","cwd":"/repo/sub","tool_name":"Read","tool_input":{"path":"a.go"}}`, "/repo/sub/a.go"},
-		{"media read", `{"session_id":"s","cwd":"/repo/sub","tool_name":"ReadMediaFile","tool_input":{"path":"image.png"}}`, "/repo/sub/image.png"},
+		{"native write", `{"session_id":"s","cwd":` + sub + `,"tool_name":"Write","tool_input":{"path":"a.go"}}`, testpath.Abs("/repo/sub/a.go")},
+		{"native edit", `{"session_id":"s","cwd":` + sub + `,"tool_name":"Edit","tool_input":{"path":"a.go"}}`, testpath.Abs("/repo/sub/a.go")},
+		{"native read", `{"session_id":"s","cwd":` + sub + `,"tool_name":"Read","tool_input":{"path":"a.go"}}`, testpath.Abs("/repo/sub/a.go")},
+		{"media read", `{"session_id":"s","cwd":` + sub + `,"tool_name":"ReadMediaFile","tool_input":{"path":"image.png"}}`, testpath.Abs("/repo/sub/image.png")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := Parse("PostToolUse", []byte(tc.body), "/repo")
+			got, err := Parse("PostToolUse", []byte(tc.body), testpath.Abs("/repo"))
 			if err != nil || len(got) != 1 || len(got[0].Paths) != 1 || got[0].Paths[0] != tc.path {
-				t.Fatalf("tool event = %+v, %v", got, err)
+				t.Fatalf("tool event = %+v, %v; want path %s", got, err, tc.path)
 			}
 		})
 	}

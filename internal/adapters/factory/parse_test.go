@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/UseTrace-SI/trace-cli/internal/event"
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
 func TestParse(t *testing.T) {
@@ -39,7 +40,7 @@ func TestTurnCompletionAndRelativePaths(t *testing.T) {
 		{"Notification", `{"session_id":"s","notification_type":"permission_prompt"}`, 0},
 		{"SessionEnd", `{"session_id":"s"}`, 3},
 	} {
-		got, err := Parse(tc.name, []byte(tc.body), "/repo")
+		got, err := Parse(tc.name, []byte(tc.body), testpath.Abs("/repo"))
 		if err != nil || len(got) != tc.count {
 			t.Fatalf("%s: %+v %v", tc.name, got, err)
 		}
@@ -50,8 +51,8 @@ func TestTurnCompletionAndRelativePaths(t *testing.T) {
 			t.Fatalf("session completion: %+v", got)
 		}
 	}
-	got, err := Parse("PostToolUse", []byte(`{"session_id":"s","cwd":"/repo/sub","tool_name":"Edit","tool_input":{"file_path":"a.go"}}`), "/repo")
-	if err != nil || len(got) != 1 || !reflect.DeepEqual(got[0].Paths, []string{"/repo/sub/a.go"}) {
+	got, err := Parse("PostToolUse", []byte(`{"session_id":"s","cwd":`+testpath.JSON("/repo/sub")+`,"tool_name":"Edit","tool_input":{"file_path":"a.go"}}`), testpath.Abs("/repo"))
+	if err != nil || len(got) != 1 || !reflect.DeepEqual(got[0].Paths, []string{testpath.Abs("/repo/sub/a.go")}) {
 		t.Fatalf("relative path: %+v %v", got, err)
 	}
 }

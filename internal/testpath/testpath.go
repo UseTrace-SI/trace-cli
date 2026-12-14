@@ -1,0 +1,30 @@
+// Package testpath gives tests absolute paths that are absolute on the
+// platform running them. Fixtures written with Unix paths such as /repo/a.go
+// are not absolute on Windows, where code that joins relative paths onto an
+// absolute working directory then rightly leaves them alone.
+package testpath
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"runtime"
+)
+
+// Abs returns slash, an absolute slash-separated path such as /repo/a.go,
+// unchanged on Unix and as C:\repo\a.go on Windows.
+func Abs(slash string) string {
+	if runtime.GOOS == "windows" {
+		return `C:` + filepath.FromSlash(slash)
+	}
+	return slash
+}
+
+// JSON returns Abs(slash) as a JSON string literal, quotes included, for
+// building fixtures.
+func JSON(slash string) string {
+	b, err := json.Marshal(Abs(slash))
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
+}

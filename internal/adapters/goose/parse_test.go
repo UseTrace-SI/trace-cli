@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/UseTrace-SI/trace-cli/internal/event"
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
 func TestParse(t *testing.T) {
@@ -28,24 +29,24 @@ func TestParse(t *testing.T) {
 }
 
 func TestCompletionAndNamespacedTools(t *testing.T) {
-	got, err := Parse("Stop", []byte(`{"event":"Stop","session_id":"s","last_assistant_message":"done"}`), "/repo")
+	got, err := Parse("Stop", []byte(`{"event":"Stop","session_id":"s","last_assistant_message":"done"}`), testpath.Abs("/repo"))
 	if err != nil || len(got) != 3 || got[0].Kind != event.ToolEdit || got[1].Kind != event.TurnContext || got[1].Text != "done" || got[2].Kind != event.TurnEnd {
 		t.Fatalf("Stop = %+v, %v", got, err)
 	}
-	got, err = Parse("Stop", []byte(`{"session_id":"s","last_assistant_message":"token sk-abcdefghijklmnopqrstuvwxyz1234567890"}`), "/repo")
+	got, err = Parse("Stop", []byte(`{"session_id":"s","last_assistant_message":"token sk-abcdefghijklmnopqrstuvwxyz1234567890"}`), testpath.Abs("/repo"))
 	if err != nil || len(got) != 3 || strings.Contains(got[1].Text, "sk-abcdefghijklmnopqrstuvwxyz") {
 		t.Fatalf("response was not redacted: %+v, %v", got, err)
 	}
-	got, err = Parse("SessionEnd", []byte(`{"session_id":"s"}`), "/repo")
+	got, err = Parse("SessionEnd", []byte(`{"session_id":"s"}`), testpath.Abs("/repo"))
 	if err != nil || len(got) != 3 || got[0].Kind != event.ToolEdit || got[1].Kind != event.TurnEnd || got[2].Kind != event.SessionEnd {
 		t.Fatalf("SessionEnd = %+v, %v", got, err)
 	}
-	got, err = Parse("PostToolUse", []byte(`{"session_id":"s","tool_name":"developer__text_editor","working_dir":"/repo/sub","tool_input":{"path":"x.go"}}`), "/repo")
-	if err != nil || len(got) != 1 || got[0].Kind != event.ToolEdit || len(got[0].Paths) != 1 || got[0].Paths[0] != "/repo/sub/x.go" {
+	got, err = Parse("PostToolUse", []byte(`{"session_id":"s","tool_name":"developer__text_editor","working_dir":`+testpath.JSON("/repo/sub")+`,"tool_input":{"path":"x.go"}}`), testpath.Abs("/repo"))
+	if err != nil || len(got) != 1 || got[0].Kind != event.ToolEdit || len(got[0].Paths) != 1 || got[0].Paths[0] != testpath.Abs("/repo/sub/x.go") {
 		t.Fatalf("tool = %+v, %v", got, err)
 	}
 	for _, body := range []string{`{"event":"Stop","session_id":"s"}`, `{"message":"hello"}`, `{"session_id":"s","tool_name":"other__write"}`} {
-		got, err = Parse("PostToolUse", []byte(body), "/repo")
+		got, err = Parse("PostToolUse", []byte(body), testpath.Abs("/repo"))
 		if err != nil || len(got) != 0 {
 			t.Fatalf("unexpected events for %s: %+v, %v", body, got, err)
 		}

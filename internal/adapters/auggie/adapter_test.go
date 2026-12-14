@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/UseTrace-SI/trace-cli/internal/event"
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
 func TestParse(t *testing.T) {
@@ -44,19 +45,19 @@ func TestParse(t *testing.T) {
 }
 
 func TestStopResponseAndRelativeToolPath(t *testing.T) {
-	got, err := Parse("Stop", []byte(`{"conversation_id":"one","conversation":{"agentTextResponse":"done ghp_abcdefghijklmnopqrstuvwxyz","agentCodeResponse":[{"content":"ignore me"}]}}`), "/repo")
+	got, err := Parse("Stop", []byte(`{"conversation_id":"one","conversation":{"agentTextResponse":"done ghp_abcdefghijklmnopqrstuvwxyz","agentCodeResponse":[{"content":"ignore me"}]}}`), testpath.Abs("/repo"))
 	if err != nil || len(got) != 3 || got[0].Kind != event.ToolEdit || got[1].Kind != event.TurnContext || got[2].Kind != event.TurnEnd || strings.Contains(got[1].Text, "ghp_abcdefghijklmnopqrstuvwxyz") || strings.Contains(got[1].Text, "ignore me") {
 		t.Fatalf("stop: %+v, %v", got, err)
 	}
-	got, err = Parse("PostToolUse", []byte(`{"conversation_id":"one","tool_name":"edit","tool_input":{"path":"src/a.go"}}`), "/repo")
-	if err != nil || len(got) != 1 || len(got[0].Paths) != 1 || got[0].Paths[0] != "/repo/src/a.go" {
+	got, err = Parse("PostToolUse", []byte(`{"conversation_id":"one","tool_name":"edit","tool_input":{"path":"src/a.go"}}`), testpath.Abs("/repo"))
+	if err != nil || len(got) != 1 || len(got[0].Paths) != 1 || got[0].Paths[0] != testpath.Abs("/repo/src/a.go") {
 		t.Fatalf("path: %+v, %v", got, err)
 	}
 }
 
 func TestFileChanges(t *testing.T) {
-	got, err := Parse("PostToolUse", []byte(`{"conversation_id":"one","tool_name":"other","tool_is_error":true,"tool_input":{"path":"src/a.go"},"file_changes":[{"path":"src/a.go","content":"never store this"},{"path":"/repo/src/b.go","oldContent":"never store this"}]}`), "/repo")
-	if err != nil || len(got) != 1 || got[0].Kind != event.ToolEdit || len(got[0].Paths) != 2 || got[0].Paths[0] != "/repo/src/a.go" || got[0].Paths[1] != "/repo/src/b.go" || strings.Contains(got[0].Text, "never store this") {
+	got, err := Parse("PostToolUse", []byte(`{"conversation_id":"one","tool_name":"other","tool_is_error":true,"tool_input":{"path":"src/a.go"},"file_changes":[{"path":"src/a.go","content":"never store this"},{"path":`+testpath.JSON("/repo/src/b.go")+`,"oldContent":"never store this"}]}`), testpath.Abs("/repo"))
+	if err != nil || len(got) != 1 || got[0].Kind != event.ToolEdit || len(got[0].Paths) != 2 || got[0].Paths[0] != testpath.Abs("/repo/src/a.go") || got[0].Paths[1] != testpath.Abs("/repo/src/b.go") || strings.Contains(got[0].Text, "never store this") {
 		t.Fatalf("changes: %+v, %v", got, err)
 	}
 }
@@ -66,14 +67,14 @@ func TestWorkspaceRelativePaths(t *testing.T) {
 		name, body string
 		paths      []string
 	}{
-		{"nested workspace", `{"conversation_id":"one","workspace_roots":["/repo/sub"],"tool_name":"edit","file_changes":[{"path":"a.go"}]}`, []string{"/repo/sub/a.go"}},
-		{"session cwd", `{"conversation_id":"one","cwd":"/repo/sub","tool_name":"read","tool_input":{"path":"a.go"}}`, []string{"/repo/sub/a.go"}},
-		{"ambiguous workspaces scan", `{"conversation_id":"one","workspace_roots":["/repo/a","/repo/b"],"tool_name":"edit","file_changes":[{"path":"/repo/a/first.go"},{"path":"second.go"}]}`, nil},
-		{"ambiguous read", `{"conversation_id":"one","workspace_roots":["/repo/a","/repo/b"],"tool_name":"read","tool_input":{"path":"a.go"}}`, nil},
+		{"nested workspace", `{"conversation_id":"one","workspace_roots":[` + testpath.JSON("/repo/sub") + `],"tool_name":"edit","file_changes":[{"path":"a.go"}]}`, []string{testpath.Abs("/repo/sub/a.go")}},
+		{"session cwd", `{"conversation_id":"one","cwd":` + testpath.JSON("/repo/sub") + `,"tool_name":"read","tool_input":{"path":"a.go"}}`, []string{testpath.Abs("/repo/sub/a.go")}},
+		{"ambiguous workspaces scan", `{"conversation_id":"one","workspace_roots":[` + testpath.JSON("/repo/a") + `,` + testpath.JSON("/repo/b") + `],"tool_name":"edit","file_changes":[{"path":` + testpath.JSON("/repo/a/first.go") + `},{"path":"second.go"}]}`, nil},
+		{"ambiguous read", `{"conversation_id":"one","workspace_roots":[` + testpath.JSON("/repo/a") + `,` + testpath.JSON("/repo/b") + `],"tool_name":"read","tool_input":{"path":"a.go"}}`, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := Parse("PostToolUse", []byte(tt.body), "/repo")
+			got, err := Parse("PostToolUse", []byte(tt.body), testpath.Abs("/repo"))
 			if err != nil || len(got) != 1 || !slices.Equal(got[0].Paths, tt.paths) {
 				t.Fatalf("got %+v, %v; want paths %v", got, err, tt.paths)
 			}
