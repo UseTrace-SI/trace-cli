@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
@@ -78,7 +79,8 @@ func TestApplyRestoresBytesAndMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0755 {
+	// Windows has no Unix modes or executable bit to restore.
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0755 {
 		t.Fatalf("mode: %o", info.Mode().Perm())
 	}
 }
@@ -105,7 +107,7 @@ func TestApplyRemovesOnlyEmptyDirectoriesCreatedByTrace(t *testing.T) {
 		t.Fatal(err)
 	}
 	marker, err := os.Stat(createdDirsPath(root))
-	if err != nil || marker.Mode().Perm() != 0600 {
+	if err != nil || (runtime.GOOS != "windows" && marker.Mode().Perm() != 0600) {
 		t.Fatalf("created directories record mode: %v, %v", marker, err)
 	}
 	if _, err := Apply(manifest.Manifest{}, root, nil, bs); err != nil {

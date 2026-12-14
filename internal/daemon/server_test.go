@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -59,7 +60,8 @@ func TestQuarantineFrameRedactsBeforeWriting(t *testing.T) {
 				t.Fatalf("secret was persisted in quarantine: %q", data)
 			}
 			info, err := os.Stat(files[0])
-			if err != nil || info.Mode().Perm() != 0600 {
+			// Windows has no Unix modes to check.
+			if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0600) {
 				t.Fatalf("quarantine mode = %v, %v", info, err)
 			}
 			if strings.Contains(redactPreview([]byte(tc.frame)), secret) {
