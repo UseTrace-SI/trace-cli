@@ -1,0 +1,69 @@
+name: Trace pull request report
+description: >-
+  Comment a pull request's AI attribution report (from Trace notes) and check
+  it against the repository's committed .trace-policy, with SARIF output.
+branding:
+  icon: git-pull-request
+  color: gray-dark
+inputs:
+  token:
+    description: Token used to read reviews and comment on the pull request.
+    required: false
+    default: ${{ github.token }}
+  trace-version:
+    description: Trace release to install, such as v0.0.4, or latest.
+    required: false
+    default: latest
+  comment:
+    description: Post or update one comment with the report.
+    required: false
+    default: "true"
+  approved:
+    description: >-
+      Whether require-review rules are satisfied: auto (an approving review on the
+      pull request), true or false.
+    required: false
+    default: auto
+  fail-on-policy:
+    description: Fail the job when the pull request breaks .trace-policy.
+    required: false
+    default: "true"
+outputs:
+  report:
+    description: Path of the Markdown report.
+    value: ${{ steps.check.outputs.report }}
+  policy:
+    description: passed, failed or skipped (no .trace-policy at the base).
+    value: ${{ steps.check.outputs.policy }}
+  sarif:
+    description: Path of the policy SARIF file, when the policy was checked.
+    value: ${{ steps.check.outputs.sarif }}
+runs:
+  using: composite
+  steps:
+    - name: Install Trace
+      shell: sh
+      env:
+        TRACE_VERSION: ${{ inputs.trace-version }}
+      run: |
+        set -eu
+        dir="$RUNNER_TEMP/trace-bin"
+        if [ "$TRACE_VERSION" = latest ]; then
+          sh "$GITHUB_ACTION_PATH/../../scripts/install.sh" --install-dir "$dir"
+        else
+          sh "$GITHUB_ACTION_PATH/../../scripts/install.sh" --version "$TRACE_VERSION" --install-dir "$dir"
+        fi
+        echo "$dir" >> "$GITHUB_PATH"
+    - name: Report and check
+      id: check
+      shell: sh
+      env:
+        PR_BASE: ${{ github.event.pull_request.base.sha }}
+        PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        PR_COMMENT: ${{ inputs.comment }}
+        PR_APPROVED: ${{ inputs.approved }}
+        PR_FAIL_ON_POLICY: ${{ inputs.fail-on-policy }}
+        GH_TOKEN: ${{ inputs.token }}
+        TRACE_HOME: ${{ runner.temp }}/trace-home
+      run: sh "$GITHUB_ACTION_PATH/check.sh"
