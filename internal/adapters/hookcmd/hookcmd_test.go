@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -67,23 +68,31 @@ func TestIsTraceHook(t *testing.T) {
 		command string
 		agent   string
 		want    bool
+		goos    string // only on this OS ("" for all)
 	}{
-		{"legacy", "trace hook agy Stop", "agy", true},
-		{"absolute", "/usr/local/bin/trace hook agy Stop", "agy", true},
-		{"quoted absolute", "'/Users/a b/trace' hook agy Stop", "agy", true},
-		{"quoted apostrophe", `'/tmp/it'\''s/trace' hook agy Stop`, "agy", true},
+		{"legacy", "trace hook agy Stop", "agy", true, ""},
+		{"absolute", "/usr/local/bin/trace hook agy Stop", "agy", true, "unix"},
+		{"quoted absolute", "'/Users/a b/trace' hook agy Stop", "agy", true, "unix"},
+		{"quoted apostrophe", `'/tmp/it'\''s/trace' hook agy Stop`, "agy", true, "unix"},
+		// Command quotes a Windows path, whose backslashes the shell would
+		// otherwise interpret.
+		{"windows quoted absolute", `'C:\Program Files\Trace\trace.exe' hook agy Stop`, "agy", true, "windows"},
+		{"windows other executable", `'C:\Tools\other.exe' hook agy Stop`, "agy", false, "windows"},
 		// Project configs are repository content; a lone quote before the
 		// hook arguments must be rejected, not sliced as a quoted path.
-		{"lone quote prefix", "' hook agy Stop", "agy", false},
-		{"empty quoted prefix", "'' hook agy Stop", "agy", false},
-		{"other executable", "/usr/bin/other hook agy Stop", "agy", false},
-		{"quoted other executable", "'/usr/bin/other' hook agy Stop", "agy", false},
-		{"shell compound", "/bin/echo hi; trace hook agy Stop", "agy", false},
-		{"unrelated prefix", "mytrace hook agy Stop", "agy", false},
-		{"other agent", "trace hook gemini Stop", "agy", false},
-		{"not a hook", "trace daemon", "agy", false},
+		{"lone quote prefix", "' hook agy Stop", "agy", false, ""},
+		{"empty quoted prefix", "'' hook agy Stop", "agy", false, ""},
+		{"other executable", "/usr/bin/other hook agy Stop", "agy", false, ""},
+		{"quoted other executable", "'/usr/bin/other' hook agy Stop", "agy", false, ""},
+		{"shell compound", "/bin/echo hi; trace hook agy Stop", "agy", false, ""},
+		{"unrelated prefix", "mytrace hook agy Stop", "agy", false, ""},
+		{"other agent", "trace hook gemini Stop", "agy", false, ""},
+		{"not a hook", "trace daemon", "agy", false, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if (tc.goos == "windows") != (runtime.GOOS == "windows") && tc.goos != "" {
+				t.Skipf("%s path", tc.goos)
+			}
 			if got := IsTraceHook(tc.command, tc.agent); got != tc.want {
 				t.Fatalf("IsTraceHook(%q, %q) = %t, want %t", tc.command, tc.agent, got, tc.want)
 			}
@@ -213,6 +222,9 @@ func TestIsVersioned(t *testing.T) {
 }
 
 func TestReferences(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix hook text; see TestReferencesWindows")
+	}
 	content := strings.Join([]string{
 		`{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/opt/homebrew/Cellar/trace/1.0.0/bin/trace hook claude-code Stop"}]}]}}`,
 		`'/Users/a b/trace' --repo '/Users/a b/repo' hook cline TaskComplete >/dev/null 2>&1`,
@@ -242,6 +254,9 @@ func TestCheckExecutable(t *testing.T) {
 	}
 	if err := CheckExecutable(filepath.Join(dir, "missing")); !os.IsNotExist(err) {
 		t.Fatalf("missing: %v", err)
+	}
+	if runtime.GOOS == "windows" {
+		return // no execute permission bits to clear
 	}
 	if err := os.Chmod(exe, 0644); err != nil {
 		t.Fatal(err)
