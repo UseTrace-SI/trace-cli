@@ -87,6 +87,7 @@ func Execute(version, commit, date string) int {
 	root.AddCommand(notesCommand(&repoPath, &jsonOutput))
 	root.AddCommand(keysCommand(&jsonOutput))
 	root.AddCommand(reportCommand(&repoPath, &jsonOutput))
+	root.AddCommand(policyCommand(&repoPath, &jsonOutput))
 	root.AddCommand(configureCommand(&repoPath, &jsonOutput))
 	root.AddCommand(commitTrailerHookCommand(&repoPath))
 	root.AddCommand(shadowCommand(&repoPath, &jsonOutput))
@@ -106,22 +107,24 @@ func Execute(version, commit, date string) int {
 		var agentErr agentExit
 		var gateErr gateExit
 		var trailGate trailGateExit
-		if !errors.As(err, &agentErr) && !errors.As(err, &gateErr) && !errors.As(err, &trailGate) {
+		var policyGate policyGateExit
+		if !errors.As(err, &agentErr) && !errors.As(err, &gateErr) && !errors.As(err, &trailGate) && !errors.As(err, &policyGate) {
 			fmt.Fprintln(os.Stderr, err)
 		}
 	}
 	return exitCode(err)
 }
 
-// exitCode maps a command error to the process exit status: a review or trail
-// gate hit is 2, a wrapped agent's status is preserved, and anything else is 1.
+// exitCode maps a command error to the process exit status: a review, trail
+// or policy gate hit is 2, a wrapped agent's status is preserved, and anything else is 1.
 func exitCode(err error) int {
 	if err == nil {
 		return 0
 	}
 	var gate gateExit
 	var trailGate trailGateExit
-	if errors.As(err, &gate) || errors.As(err, &trailGate) {
+	var policyGate policyGateExit
+	if errors.As(err, &gate) || errors.As(err, &trailGate) || errors.As(err, &policyGate) {
 		return 2
 	}
 	var agentErr agentExit

@@ -71,6 +71,7 @@ adapter; `trace uninstall` removes all integrations of the repository.
 | `trace activity [--days N]` | Summarize local turns, sessions, changed files and agent activity |
 | `trace dispatch [--limit N]` | Print a chronological summary of recent local turns, without generating new text |
 | `trace report [--rev COMMIT\|A..B] [--since 30d\|DATE\|all] [--path P] [--depth N] [--format text\|json\|markdown]` | Report the AI share of committed lines by agent, model and path, how long AI lines last, and acceptance; see [AI-share report](#ai-share-report) |
+| `trace policy check --rev BASE..HEAD [--approved] [--policy FILE\|--policy-rev REV] [--format text\|json\|sarif]` | Check the lines a range added against the committed `.trace-policy`; exits 2 when a rule is broken; see [Policy check](#policy-check) |
 | `trace stats [--ai-attribution]` | Summarize local history, optionally with per-agent code attribution |
 | `trace tokens` | Analyze token usage across sessions and keyframes |
 | `trace timeline` | Show the fine-grained edit timeline |
@@ -246,6 +247,21 @@ The [notes design](notes-design.md) lists what comes next.
 - **Acceptance** (needs `.trace/`): AI lines committed compared with lines recorded turns added or changed, from a week before the first commit to the last. A line rewritten in several turns counts each time, so this is a lower bound on how much agent output was kept.
 
 `--format markdown` writes a pull request comment with escaped tables; `--json` (or `--format json`) adds per-commit shares. Nothing is sent anywhere and no prompt text is read.
+
+## Policy check
+
+`trace policy check --rev BASE..HEAD` checks the lines a range of commits added (attributed as in [`trace report`](#ai-share-report)) against the rules in `.trace-policy`, a committed file at the repository root. By default the file is read as committed at `BASE`, so a pull request cannot loosen its own gate; `--policy-rev REV` reads it at another revision and `--policy FILE` from a file. `--rev COMMIT` checks one commit, with the policy from its parent. One rule per line, `#` starts a comment:
+
+```
+require-signed-notes              # every Trace note in the range is signed by a key in .trace-keys
+max-ai-share 60%                  # AI lines over all added lines
+max-ai-share 20% src/payments/**  # ... under a path
+forbid-agent some-agent           # no lines from this agent (case-insensitive)
+forbid-model openai/* vendor/**   # no lines from matching models; a pattern without / matches the model name
+require-review crypto/**          # AI lines need a Reviewed-by trailer on their commit or the range's last commit, or --approved
+```
+
+Globs match repository-relative paths segment by segment; `**` matches any number of segments (`crypto/**`, `**/*.go`), and `*.md` matches only root files. The command prints each violation with its path, lines and commit, exits 2 when any rule is broken (1 on an error such as a missing or invalid policy, 0 when it passes), and writes `--json` or SARIF 2.1.0 (`--format sarif`) for code scanning. In CI, pass `--approved` when the pull request has an approving review.
 
 ## Commit trailers
 

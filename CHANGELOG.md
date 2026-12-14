@@ -73,6 +73,12 @@ Changes after the 0.0.1 source (`5e8126a`, pinned in the platform's
   The `actions/notes-carry` GitHub Action runs it on pushes to the default
   branch, signing with a key from `TRACE_NOTES_SIGNING_KEY`. See
   `docs/notes-design.md`.
+- **Policy check.** `trace policy check --rev BASE..HEAD` checks the lines a
+  range added against a committed `.trace-policy`: `require-signed-notes`,
+  `max-ai-share PERCENT% [GLOB]`, `forbid-agent`, `forbid-model` and
+  `require-review GLOB` (a `Reviewed-by` trailer or `--approved`). The
+  policy is read at the range's base, so a pull request cannot loosen its
+  own gate. It exits 2 on a violation and writes text, JSON or SARIF.
 - **AI-share report.** `trace report [--rev COMMIT|A..B] [--since 30d]`
   attributes the lines a range of commits added, from recorded turns and
   Trace notes, and reports the AI share by agent, model and directory, the

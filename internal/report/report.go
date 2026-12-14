@@ -43,7 +43,8 @@ type Explainer func(sha, path string, lines []int) ([]attribution.Origin, error)
 
 // Options selects what a report covers.
 type Options struct {
-	// Rev is a commit (its history is read) or an A..B range.
+	// Rev is a commit (its history is read), an A..B range, or C^! for the
+	// commit C alone.
 	Rev string
 	// Since, when set, leaves out commits older than it.
 	Since time.Time
@@ -53,6 +54,21 @@ type Options struct {
 	Depth int
 	// Now is the time durability ages are measured from.
 	Now time.Time
+	// Visit, when set, is called for every attributed line.
+	Visit func(Line)
+	// NoDurability skips the durability check, which blames files at the tip.
+	NoDurability bool
+}
+
+// Line is one line a commit added, as Build attributed it.
+type Line struct {
+	Commit, Path string
+	Line         int
+	// Class is AI, Human or Unknown; Agent and Model are set for AI lines.
+	Class, Agent, Model string
+	// Verified is set for a line from recorded history or from a Trace note
+	// signed by a trusted key.
+	Verified bool
 }
 
 // Range describes the commits a report read.
@@ -250,7 +266,9 @@ func commits(root string, opts Options) (shas []string, tip string, truncated bo
 		return nil, "", false, fmt.Errorf("invalid revision %q", opts.Rev)
 	}
 	tipRev := opts.Rev
-	if _, b, ok := strings.Cut(opts.Rev, ".."); ok {
+	if c, ok := strings.CutSuffix(opts.Rev, "^!"); ok {
+		tipRev = c
+	} else if _, b, ok := strings.Cut(opts.Rev, ".."); ok {
 		tipRev = b
 		if tipRev == "" {
 			tipRev = "HEAD"
@@ -330,6 +348,10 @@ func Build(root string, explain Explainer, opts Options) (*Report, error) {
 			}
 			for i, o := range origins {
 				class, agent, model := classify(o)
+				if opts.Visit != nil && i < len(added) {
+					opts.Visit(Line{Commit: sha, Path: ch.Path, Line: added[i], Class: class, Agent: agent, Model: model,
+						Verified: o.Imported == nil || (o.Imported.Source == interop.SourceTraceNotes && o.Imported.Signature == "valid")})
+				}
 				r.Lines.add(class, 1)
 				cs.add(class, 1)
 				ps.add(class, 1)
@@ -364,8 +386,10 @@ func Build(root string, explain Explainer, opts Options) (*Report, error) {
 		}
 		return r.ByPath[i].Path < r.ByPath[j].Path
 	})
-	if err := r.durability(root, tip, times, opts.Now); err != nil {
-		return nil, err
+	if !opts.NoDurability {
+		if err := r.durability(root, tip, times, opts.Now); err != nil {
+			return nil, err
+		}
 	}
 	return r, nil
 }
