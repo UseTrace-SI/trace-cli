@@ -50,36 +50,43 @@ func Search(db *sql.DB, opt Options) ([]Hit, error) {
 	if query == "" && opt.EditedPath == "" {
 		return nil, fmt.Errorf("provide search terms or an edited path")
 	}
-	relevance := opt.Rank == "relevance"
-	statement := `SELECT k.seq,COALESCE(s.agent,''),COALESCE(t.prompt,''),COALESCE(substr(t.prompt,1,4000),'')
-		FROM keyframes k JOIN turns t ON t.id=k.turn_id JOIN sessions s ON s.id=t.session_id WHERE 1=1`
+	relevance := opt.Rank == "relevance" && query != ""
+	const columns = `SELECT k.seq,COALESCE(s.agent,''),COALESCE(t.prompt,''),COALESCE(substr(t.prompt,1,4000),'')
+		FROM keyframes k JOIN turns t ON t.id=k.turn_id JOIN sessions s ON s.id=t.session_id`
+	statement := columns + " WHERE 1=1"
 	var params []any
-	if query != "" {
+	switch {
+	case query != "" && relevance:
+		// Rank each matching turn by its best BM25 score (lower is better)
+		// over prompts and reasoning (turn_fts) and messages
+		// (message_fts). Each index is scored in its own materialized
+		// step, because bm25() needs its full-text table to drive the query.
+		var ctes, scored []string
+		if opt.Scope != "messages" {
+			ctes = append(ctes, `th AS MATERIALIZED (SELECT rowid, bm25(turn_fts) AS score FROM turn_fts WHERE turn_fts MATCH ?)`)
+			scored = append(scored, `SELECT t2.id AS turn_id, th.score FROM th JOIN turns t2 ON t2.rowid=th.rowid`)
+			params = append(params, query)
+		}
+		if opt.Scope != "turns" {
+			ctes = append(ctes, `mh AS MATERIALIZED (SELECT rowid, bm25(message_fts) AS score FROM message_fts WHERE message_fts MATCH ?)`)
+			scored = append(scored, `SELECT m.turn_id AS turn_id, mh.score FROM mh JOIN messages m ON m.rowid=mh.rowid`)
+			params = append(params, query)
+		}
+		statement = `WITH ` + strings.Join(ctes, ", ") + `,
+			best AS (SELECT turn_id, MIN(score) AS score FROM (` + strings.Join(scored, " UNION ALL ") + `) GROUP BY turn_id)
+			` + columns + ` JOIN best b ON b.turn_id=t.id WHERE 1=1`
+	case query != "":
+		// Newest first needs no scores: filter, and stop at the limit.
 		turnMatch := `t.rowid IN (SELECT rowid FROM turn_fts WHERE turn_fts MATCH ?)`
 		messageMatch := `t.id IN (SELECT m.turn_id FROM message_fts
 			JOIN messages m ON m.rowid=message_fts.rowid WHERE message_fts MATCH ?)`
 		switch opt.Scope {
 		case "turns":
-			if relevance {
-				statement = `SELECT k.seq,COALESCE(s.agent,''),COALESCE(t.prompt,''),COALESCE(substr(t.prompt,1,4000),'')
-					FROM keyframes k JOIN turns t ON t.id=k.turn_id JOIN sessions s ON s.id=t.session_id
-					JOIN turn_fts ON turn_fts.rowid=t.rowid WHERE turn_fts MATCH ?`
-				params = append(params, query)
-			} else {
-				statement += " AND " + turnMatch
-				params = append(params, query)
-			}
+			statement += " AND " + turnMatch
+			params = append(params, query)
 		case "messages":
-			if relevance {
-				statement = `SELECT k.seq,COALESCE(s.agent,''),COALESCE(t.prompt,''),COALESCE(substr(t.prompt,1,4000),'')
-					FROM keyframes k JOIN turns t ON t.id=k.turn_id JOIN sessions s ON s.id=t.session_id
-					JOIN messages m ON m.turn_id=t.id JOIN message_fts ON message_fts.rowid=m.rowid
-					WHERE message_fts MATCH ?`
-				params = append(params, query)
-			} else {
-				statement += " AND " + messageMatch
-				params = append(params, query)
-			}
+			statement += " AND " + messageMatch
+			params = append(params, query)
 		default:
 			statement += " AND (" + turnMatch + " OR " + messageMatch + ")"
 			params = append(params, query, query)
@@ -93,10 +100,8 @@ func Search(db *sql.DB, opt Options) ([]Hit, error) {
 		statement += " AND k.seq<?"
 		params = append(params, opt.Before)
 	}
-	if relevance && query != "" && opt.Scope == "turns" {
-		statement += " ORDER BY bm25(turn_fts) LIMIT ?"
-	} else if relevance && query != "" && opt.Scope == "messages" {
-		statement += " GROUP BY k.seq ORDER BY MIN(bm25(message_fts)) LIMIT ?"
+	if relevance {
+		statement += " ORDER BY b.score, k.seq DESC LIMIT ?"
 	} else {
 		statement += " ORDER BY k.seq DESC LIMIT ?"
 	}
@@ -152,11 +157,12 @@ func terms(query string, fuzzy bool) (string, error) {
 			if strings.IndexFunc(value, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }) < 0 {
 				continue
 			}
-			term := strings.ReplaceAll(value, `"`, `""`)
+			term := `"` + strings.ReplaceAll(value, `"`, `""`) + `"`
 			if fuzzy {
+				// A prefix query: FTS5's * goes after the closing quote.
 				term += "*"
 			}
-			alternatives = append(alternatives, `"`+term+`"`)
+			alternatives = append(alternatives, term)
 		}
 		if len(alternatives) == 0 {
 			return "", fmt.Errorf("search term %q has no letters or digits", word)

@@ -137,6 +137,13 @@ Changes after the 0.0.1 source (`5e8126a`, pinned in the platform's
 - **Companions.** `trace search` includes Trace Brain and Trace Graph
   results.
 
+### Fixed
+
+- `trace search --fuzzy` matched words exactly instead of as prefixes,
+  `--rank relevance` was ignored with the default `--scope all`, and
+  `--rank relevance --scope messages` failed with an SQL error. Relevance
+  now ranks each turn by its best match in every scope.
+
 ## [0.0.1] - 2026-12-09
 
 0.0.1 is the first version of the public version line (source `5e8126a`).
