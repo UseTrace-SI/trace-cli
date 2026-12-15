@@ -232,8 +232,7 @@ func newDashboardHandler(db *sql.DB, port int, token string) http.Handler {
 				// The dashboard is plain HTTP on loopback only (127.0.0.1,
 				// localhost, [::1]): http clients would not send a Secure
 				// cookie back, and there is no network path to leak on.
-				// codeql[go/cookie-secure-not-set]
-				http.SetCookie(w, &http.Cookie{Name: cookieName, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
+				http.SetCookie(w, &http.Cookie{Name: cookieName, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode}) // codeql[go/cookie-secure-not-set]
 				http.Redirect(w, r, "/", http.StatusSeeOther)
 				return
 			}
