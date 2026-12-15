@@ -164,6 +164,7 @@ func TestTurnEndWriteLockNotHeldDuringFullScan(t *testing.T) {
 				}
 			}
 			writeCount.Add(1)
+			time.Sleep(time.Millisecond)
 		}
 		errCh <- nil
 	}()

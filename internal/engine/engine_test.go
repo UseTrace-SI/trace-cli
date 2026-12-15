@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -503,8 +504,8 @@ func TestEveryFiftiethKeyframeRescansMissedChanges(t *testing.T) {
 }
 
 func TestUnknownEditDoesNotFinishIncompleteScan(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("file permissions do not block root from scanning")
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("POSIX 0000 file permissions do not block scanning on Windows or root")
 	}
 	root := t.TempDir()
 	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {

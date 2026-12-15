@@ -24,6 +24,11 @@ func TestActionsPullRequestAndNotesCarryOfflineE2E(t *testing.T) {
 	}
 	traceHome := t.TempDir()
 	t.Setenv("TRACE_HOME", traceHome)
+	t.Setenv("GIT_AUTHOR_NAME", "Trace")
+	t.Setenv("GIT_AUTHOR_EMAIL", "trace@example.invalid")
+	t.Setenv("GIT_COMMITTER_NAME", "Trace")
+	t.Setenv("GIT_COMMITTER_EMAIL", "trace@example.invalid")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 
 	// Build the real trace binary into a temp dir.
 	binDir := t.TempDir()

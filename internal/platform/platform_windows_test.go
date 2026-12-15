@@ -283,19 +283,16 @@ func TestIsSharingViolationWhileAFileIsHeldUnshared(t *testing.T) {
 	if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	name, err := windows.UTF16PtrFromString(path)
+	// os.Open on Windows omits FILE_SHARE_DELETE, so removing the open file
+	// fails with ERROR_SHARING_VIOLATION until the handle closes.
+	f, err := os.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Share mode 0: no other open is allowed until the handle closes.
-	h, err := windows.CreateFile(name, windows.GENERIC_READ, 0, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = os.Open(path)
-	windows.CloseHandle(h)
+	err = os.Remove(path)
+	f.Close()
 	if err == nil || !IsSharingViolation(err) {
-		t.Fatalf("open of an unshared file: %v; want a sharing violation", err)
+		t.Fatalf("remove of an open file: %v; want a sharing violation", err)
 	}
 	if IsSharingViolation(os.ErrNotExist) {
 		t.Fatal("ErrNotExist is not a sharing violation")
