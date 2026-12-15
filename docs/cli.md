@@ -270,7 +270,7 @@ Globs match repository-relative paths segment by segment; `**` matches any numbe
 
 ## Turn intent
 
-Each turn has a one-line intent: the first sentence of the first paragraph of its redacted prompt, with whitespace collapsed, at most 100 characters (a sentence ends at `.`, `?` or `!` followed by a space, once at least 20 characters precede it, so `Hi.` and `main.go` do not end it). It is derived from the recorded prompt when it is shown, so it needs no new data and applies to history recorded before it existed. `trace log` and `trace sessions show` print it in place of a prompt cut mid-word; the JSON of `log`, `sessions show`, `why`, `blame`, `search` (and its `--compact` lines), the MCP tools and the Markdown export's index carry it as `intent`. The full prompt is unchanged where it was shown before.
+Each turn has a one-line intent: the first sentence of the first paragraph of its redacted prompt, with whitespace collapsed, at most 100 characters (a sentence ends at `.`, `?` or `!` followed by a space, once at least 20 characters precede it, so `Hi.` and `main.go` do not end it). It is derived from the recorded prompt when it is shown, so it needs no new data and applies to history recorded before it existed. `trace log` and `trace turns` print it in place of a prompt cut mid-word; the JSON of `log`, `turns`, `why`, `blame`, `search` (and its `--compact` lines), the MCP tools and the Markdown export's index carry it as `intent`. The full prompt is unchanged where it was shown before.
 
 ## Session brief
 

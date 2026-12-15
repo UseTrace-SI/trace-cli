@@ -1,10 +1,11 @@
 # Trace notes design
 
-Status: Phases 0 and 1 implemented (per-turn model; `trace notes write`,
-`trace notes show`, `trace config set notes`). Phase 2 reading in `why` and
-`blame` is implemented, including clones without `.trace/`, and so are
-`notes fetch`, `push` and `setup`. Phase 3 signing (`keys export`,
-`notes verify`, `.trace-keys`) is implemented. Phase 4 is proposed.
+Status: Phases 0 through 5 are implemented: per-turn model and notes writing
+(`trace notes write`, `trace notes show`, `trace config set notes`, automatic
+`post-commit` and `post-rewrite` refresh), Phase 2 reading in `why` and
+`blame` (including clones without `.trace/`) plus `notes fetch`, `push` and
+`setup`, Phase 3 signing (`keys export`, `notes verify`, `.trace-keys`),
+Phase 4 `notes carry` and `actions/notes-carry`, and Phase 5 `notes-intent`.
 
 ## Problem
 
@@ -48,7 +49,9 @@ already *reads* git-ai notes (`trace import --from git-ai`).
 - Ref: `refs/notes/trace`. One note per commit.
 - Content: one Agent Trace record (`application/vnd.agent-trace.record+json`)
   describing the lines **that commit added or changed**, with `vcs.revision`
-  set to the commit. A commit with no agent-attributed lines gets no note.
+  set to the commit. By default, a commit with no agent-attributed lines gets
+  no note; pass `--include-human` (or enable `require-signed-notes` in
+  `.trace-policy`) to also sign attestation notes for human-only commits.
 - Trace-specific fields go under `metadata["dev.usetrace"]`:
   `schema` (`trace.notes/v1`), per-range `confidence`
   (`exact`, `normalized`, `inferred`), the turn ID, the agent name, and
@@ -73,9 +76,12 @@ already *reads* git-ai notes (`trace import --from git-ai`).
 
 - `trace config set notes on` writes `.trace/notes`. The default is off.
   When the `post-commit` hook that `trace init` already merges reports a
-  commit, the daemon records it and then writes the commit's note. A note
-  that cannot be written is logged and never blocks capture;
-  `trace notes write --rev SHA` retries it.
+  commit, the daemon records it and then writes the commit's note; when
+  `post-rewrite` reports an amend or rebase, the daemon recomputes and
+  replaces each rewritten commit's note (removing stale copied Trace notes
+  if a rewritten commit no longer warrants one). A note that cannot be
+  written is logged and never blocks capture; `trace notes write --rev SHA`
+  retries it.
 - `trace notes write [--rev RANGE] [--dry-run]` backfills notes for existing
   commits from local attribution. `--dry-run` prints the records.
 - `trace notes show [COMMIT]` prints a commit's note.
