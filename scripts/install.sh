@@ -60,6 +60,27 @@ main() {
       --connect-timeout 15 --max-time 180 --retry 2 --retry-delay 1 \
       --fail --location --silent --show-error "$@"
   }
+  # The archive can be tens of megabytes over a slow link, so unlike fetch()
+  # it has no overall time limit: a transfer that keeps progressing may take
+  # as long as it takes, while --speed-limit aborts one that has stalled.
+  # Attempts resume from the bytes already on disk (-C -) where the server
+  # supports ranges; where it does not, curl exits 33 and the partial file
+  # is dropped so the next attempt starts clean. The SHA-256 checksum below
+  # still guards the result either way.
+  fetch_archive() {
+    attempt=1
+    while [ "$attempt" -le 5 ]; do
+      status=0
+      curl --proto '=https' --proto-redir '=https' --tlsv1.2 \
+        --connect-timeout 15 --speed-limit 1024 --speed-time 60 \
+        --fail --location --progress-bar -C - -o "$2" "$1" || status=$?
+      [ "$status" -eq 0 ] && return 0
+      [ "$status" -ne 33 ] || rm -f "$2"
+      attempt=$((attempt + 1))
+      [ "$attempt" -gt 5 ] || printf 'Download interrupted; retrying (attempt %s of 5)…\n' "$attempt" >&2
+    done
+    return 1
+  }
   if [ -z "$tag" ]; then
     manifest=$(fetch --max-filesize 65536 https://usetrace.si/stack.json) || fail 'could not read the coordinated release manifest'
     tag=$(printf '%s' "$manifest" | tr -d '\r\n' | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
@@ -108,7 +129,7 @@ main() {
   fetch -o "$work_dir/checksums.txt" "$base/checksums.txt" || fail 'could not download release checksums; your existing installation was not changed'
   expected=$(awk -v file="$archive" '$2 == file || $2 == "*" file { sum=tolower($1); count++ } END { if (count == 1) print sum }' "$work_dir/checksums.txt")
   printf '%s\n' "$expected" | awk 'length($0) == 64 && $0 !~ /[^0-9a-f]/ { valid=1 } END { exit !valid }' || fail 'missing, invalid, or ambiguous release checksum'
-  fetch -o "$work_dir/$archive" "$base/$archive" || fail 'release download failed; your existing installation was not changed'
+  fetch_archive "$base/$archive" "$work_dir/$archive" || fail 'release download failed; your existing installation was not changed'
   if [ "$checksum_tool" = shasum ]; then
     actual=$(shasum -a 256 "$work_dir/$archive" | awk '{print tolower($1)}')
   else actual=$(sha256sum "$work_dir/$archive" | awk '{print tolower($1)}'); fi

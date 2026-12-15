@@ -170,6 +170,11 @@ No administrator rights are needed. PATH is not modified without -AddToPath.
     $attemptLimit = 3
     $redirectLimit = 10
     $timeoutSeconds = 30
+    # The archive is tens of megabytes and a slow link may need far longer
+    # than the small manifest and checksum requests; it gets its own budget
+    # instead of the 30 seconds above. The per-request timeout still bounds
+    # every attempt at this ceiling, and failed attempts retry from scratch.
+    $archiveTimeoutSeconds = 1800
 
     # PowerShell 7 takes the allowed protocols for each request. Windows
     # PowerShell reads a process-wide setting, restored when the installer ends.
@@ -184,7 +189,8 @@ No administrator rights are needed. PATH is not modified without -AddToPath.
     # followed, so that every hop can be checked. Status 0 means that no HTTP
     # response arrived (name lookup, TLS, connection or timeout failure).
     function Invoke-TraceRequest {
-        param([string]$Url, [string]$Path)
+        param([string]$Url, [string]$Path, [int]$RequestTimeoutSeconds = 0)
+        if ($RequestTimeoutSeconds -le 0) { $RequestTimeoutSeconds = $timeoutSeconds }
         # -PassThru returns the status and the headers. The cmdlet then also
         # holds the body in memory, which is acceptable for a release archive
         # (at most 25 MiB each).
@@ -194,7 +200,7 @@ No administrator rights are needed. PATH is not modified without -AddToPath.
             PassThru           = $true
             UseBasicParsing    = $true
             MaximumRedirection = 0
-            TimeoutSec         = $timeoutSeconds
+            TimeoutSec         = $RequestTimeoutSeconds
             UserAgent          = 'trace-installer'
             ErrorAction        = 'SilentlyContinue'
         }
@@ -204,7 +210,7 @@ No administrator rights are needed. PATH is not modified without -AddToPath.
             $request['SkipHttpErrorCheck'] = $true
             $request['SslProtocol'] = $requestProtocols
             if (($shell.Major -gt 7) -or ($shell.Minor -ge 4)) {
-                $request['OperationTimeoutSeconds'] = $timeoutSeconds
+                $request['OperationTimeoutSeconds'] = $RequestTimeoutSeconds
             }
         }
         $reply = @{ Status = 0; Location = ''; Detail = '' }
@@ -239,7 +245,7 @@ No administrator rights are needed. PATH is not modified without -AddToPath.
     # Downloads $Url to $Path and returns the final reply. Transient failures
     # are retried; a redirect to anything but HTTPS is refused at once.
     function Get-TraceFile {
-        param([string]$Url, [string]$Path)
+        param([string]$Url, [string]$Path, [int]$RequestTimeoutSeconds = 0)
         $reply = $null
         for ($attempt = 1; $attempt -le $attemptLimit; $attempt++) {
             $current = $Url
@@ -248,7 +254,7 @@ No administrator rights are needed. PATH is not modified without -AddToPath.
                 if (-not $current.StartsWith('https://', [System.StringComparison]::OrdinalIgnoreCase)) {
                     throw 'Trace installer: refusing a download that is not HTTPS'
                 }
-                $answer = Invoke-TraceRequest -Url $current -Path $Path
+                $answer = Invoke-TraceRequest -Url $current -Path $Path -RequestTimeoutSeconds $RequestTimeoutSeconds
                 if ($redirectCodes -notcontains $answer.Status) {
                     $reply = $answer
                     break
@@ -420,7 +426,7 @@ No administrator rights are needed. PATH is not modified without -AddToPath.
         }
 
         $archivePath = Join-Path $work $archiveName
-        $reply = Get-TraceFile -Url "$base/$archiveName" -Path $archivePath
+        $reply = Get-TraceFile -Url "$base/$archiveName" -Path $archivePath -RequestTimeoutSeconds $archiveTimeoutSeconds
         if ($reply.Status -eq 404) {
             throw "$unpublished ($archiveName was not found)"
         }

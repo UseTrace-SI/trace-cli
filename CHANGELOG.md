@@ -161,6 +161,12 @@ Changes after the 0.0.1 source (`5e8126a`, pinned in the platform's
   redaction pattern requires the same start-of-credential boundary as the
   other provider patterns, so a webhook URL glued to a preceding letter is
   no longer treated as a credential.
+- **Slow release downloads.** `install.sh` no longer abandons a progressing
+  archive download after 180 seconds: it shows progress, aborts only
+  transfers that have stalled, and resumes interrupted ones from the bytes
+  already received where the server supports ranges. `install.ps1` likewise
+  gives the archive 30 minutes instead of the 30 seconds used for the small
+  manifest and checksum requests.
 
 ## [0.0.1] - 2026-12-09
 
