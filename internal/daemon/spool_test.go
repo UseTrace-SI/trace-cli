@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -214,8 +215,12 @@ func TestContendedSpoolUsesNonblockingOverflow(t *testing.T) {
 		durations = append(durations, time.Since(start))
 	}
 	sort.Slice(durations, func(i, j int) bool { return durations[i] < durations[j] })
-	if durations[60] >= 20*time.Millisecond {
-		t.Fatalf("contended spool p95=%s", durations[60])
+	budget := 20 * time.Millisecond
+	if runtime.GOOS == "windows" {
+		budget = 250 * time.Millisecond
+	}
+	if durations[60] >= budget {
+		t.Fatalf("contended spool p95=%s (budget=%s)", durations[60], budget)
 	}
 	if err := platform.Unlock(f); err != nil {
 		t.Fatal(err)

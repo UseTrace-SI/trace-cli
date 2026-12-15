@@ -401,13 +401,13 @@ func TestProxyLatency(t *testing.T) {
 	const n = 2000
 	msg := `{"jsonrpc":"2.0","method":"echo","params":{"sessionId":"sess_abc123def456","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"hello"}}}}`
 	measure := func(proxied bool) time.Duration {
+		if !proxied {
+			// Direct: talk to a fake agent with no proxy in between.
+			return directRoundTrip(t, msg, n)
+		}
 		h := startProxy(t, "echo")
 		var in io.Writer = h.client.in
 		var out = h.client.out
-		if !proxied {
-			// Direct: talk to a second fake agent with no proxy in between.
-			return directRoundTrip(t, msg, n)
-		}
 		samples := make([]time.Duration, 0, n)
 		for i := 0; i < n; i++ {
 			start := time.Now()
@@ -431,8 +431,13 @@ func TestProxyLatency(t *testing.T) {
 
 func directRoundTrip(t *testing.T, msg string, n int) time.Duration {
 	t.Helper()
+	dir := t.TempDir()
 	cmd := exec.Command(os.Args[0])
-	cmd.Env = append(os.Environ(), "ACP_FAKE_AGENT=echo")
+	cmd.Env = append(os.Environ(),
+		"ACP_FAKE_AGENT=echo",
+		"ACP_FAKE_IN="+filepath.Join(dir, "direct-in"),
+		"ACP_FAKE_OUT="+filepath.Join(dir, "direct-out"),
+	)
 	in, _ := cmd.StdinPipe()
 	outPipe, _ := cmd.StdoutPipe()
 	if err := cmd.Start(); err != nil {
