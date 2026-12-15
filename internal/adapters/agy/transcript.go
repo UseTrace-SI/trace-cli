@@ -13,6 +13,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/adapters/transcriptio"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
+	"github.com/UseTrace-SI/trace-cli/internal/repo"
 )
 
 type transcriptStep struct {
@@ -109,12 +110,22 @@ func ReadTranscript(path string, offset int64, root string) (TranscriptContext, 
 		return result, offset, fmt.Errorf("opening Antigravity transcript: %w", err)
 	}
 	defer f.Close()
-	if offset < 0 || offset > info.Size() {
+	if offset < 0 {
 		offset = 0
+	} else if offset > info.Size() {
+		// Transcript shrank (compaction/rewrite). Seek to the latest user
+		// turn boundary instead of replaying earlier turns from byte 0.
+		if _, latestOffset, lerr := LatestPrompt(path); lerr == nil && latestOffset <= info.Size() {
+			offset = latestOffset
+		} else {
+			offset = info.Size()
+		}
 	}
 	if _, err := f.Seek(offset, io.SeekStart); err != nil {
 		return result, offset, fmt.Errorf("seeking Antigravity transcript: %w", err)
 	}
+	_, rootStatErr := os.Stat(root)
+	rootExists := rootStatErr == nil
 	reader := bufio.NewReader(f)
 	r := redact.Redactor{}
 	var notes []string
@@ -155,15 +166,22 @@ func ReadTranscript(path string, offset int64, root string) (TranscriptContext, 
 				}
 				call := ToolCall{Name: r.Text(tool.Name)}
 				if path != "" {
-					if !filepath.IsAbs(path) {
-						path = filepath.Join(root, path)
-					}
-					rel, err := filepath.Rel(root, path)
-					if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-						slashRel := filepath.ToSlash(rel)
-						if !manifest.Excluded(slashRel) {
-							call.Path = slashRel
+					var slashRel string
+					if rootExists {
+						// Use repo.RelativePath so symlinks escaping the repository are rejected.
+						if rel, rerr := repo.RelativePath(root, path); rerr == nil {
+							slashRel = rel
 						}
+					} else {
+						if !filepath.IsAbs(path) {
+							path = filepath.Join(root, path)
+						}
+						if rel, rerr := filepath.Rel(root, path); rerr == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+							slashRel = filepath.ToSlash(rel)
+						}
+					}
+					if slashRel != "" && !manifest.Excluded(slashRel) {
+						call.Path = slashRel
 					}
 				}
 				calls = append(calls, call)

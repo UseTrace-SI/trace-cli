@@ -215,9 +215,13 @@ type TranscriptTurn struct {
 	WrittenPaths []string
 	// HasCommand records an unknown-path tool edit when the turn has none,
 	// since a command may have changed any file.
-	HasCommand bool
-	TokensIn   int64
-	TokensOut  int64
+	HasCommand       bool
+	TokensIn         int64
+	TokensOut        int64
+	CacheReadTokens  int64
+	CacheWriteTokens int64
+	ReasoningTokens  int64
+	CostUSD          float64
 	// Model is the model the transcript names for the turn, or "".
 	Model string
 }
@@ -238,6 +242,14 @@ type TranscriptReader interface {
 	// turn-end event is appended to the reasoning when the transcript lacks
 	// it.
 	ResponseInReasoning() bool
+}
+
+// CursorTranscriptReader is an optional extension of TranscriptReader that
+// tracks the last consumed entry ID alongside the byte offset so transcript
+// truncation or compaction does not double-count earlier turns.
+type CursorTranscriptReader interface {
+	TranscriptReader
+	ReadTranscriptCursor(path string, offset int64, lastEntryID, root string) (TranscriptTurn, int64, string)
 }
 
 // InstallEvidence is a file whose content shows that an agent's project

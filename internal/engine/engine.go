@@ -20,6 +20,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
 	"github.com/UseTrace-SI/trace-cli/internal/id"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
+	"github.com/UseTrace-SI/trace-cli/internal/pricing"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 	"github.com/UseTrace-SI/trace-cli/internal/repo"
 	"github.com/UseTrace-SI/trace-cli/internal/restore"
@@ -293,8 +294,9 @@ func (e *Engine) turnStart(ev event.Event) error {
 		}
 	}
 	if hasTranscript {
-		if _, err := e.DB.Exec(`INSERT INTO transcript_offsets(session_id,path,offset) VALUES(?,?,?)
-			ON CONFLICT(session_id) DO UPDATE SET path=excluded.path,offset=excluded.offset`, sid, ev.TranscriptPath, transcriptOffset); err != nil {
+		if _, err := e.DB.Exec(`INSERT INTO transcript_offsets(session_id,path,offset,last_entry_id) VALUES(?,?,?,'')
+			ON CONFLICT(session_id) DO UPDATE SET path=excluded.path,offset=excluded.offset,
+			last_entry_id=CASE WHEN transcript_offsets.path=excluded.path THEN transcript_offsets.last_entry_id ELSE '' END`, sid, ev.TranscriptPath, transcriptOffset); err != nil {
 			return fmt.Errorf("recording Claude transcript offset: %w", err)
 		}
 	}
@@ -560,35 +562,71 @@ func (e *Engine) turnEnd(ev event.Event) error {
 		return fmt.Errorf("finding open turn: %w", err)
 	}
 	var startedAt int64
-	var sessionID, recordedContext, recordedPrompt string
-	if err := e.DB.QueryRow("SELECT started_at,session_id,COALESCE(reasoning,''),COALESCE(prompt,'') FROM turns WHERE id=?", tid).Scan(&startedAt, &sessionID, &recordedContext, &recordedPrompt); err != nil {
+	var sessionID, recordedContext, recordedPrompt, existingModel string
+	if err := e.DB.QueryRow("SELECT started_at,session_id,COALESCE(reasoning,''),COALESCE(prompt,''),COALESCE(model,'') FROM turns WHERE id=?", tid).Scan(&startedAt, &sessionID, &recordedContext, &recordedPrompt, &existingModel); err != nil {
 		return fmt.Errorf("finding turn timestamps: %w", err)
 	}
 	var reasoning, toolCalls, filesRead, transcriptPrompt string
 	var writtenPaths []string
 	var hasCommand bool
 	var transcriptOffset int64
-	var transcriptPath string
-	var tokensIn, tokensOut int64
+	var transcriptPath, lastEntryID string
+	tokensIn, tokensOut := ev.TokensIn, ev.TokensOut
+	cacheRead, cacheWrite, reasoningTokens := ev.CacheReadTokens, ev.CacheWriteTokens, ev.ReasoningTokens
+	costUSD := ev.CostUSD
+	pricingSource := ""
+	if costUSD > 0 {
+		pricingSource = pricing.SourceReported
+	}
 	model := event.CleanModel(ev.Model)
 	// The transcript is a best-effort source. A missing or unreadable file never
 	// prevents a turn from receiving its keyframe.
 	if transcript, ok := transcriptReader(ev); ok {
 		var savedPath string
-		err := e.DB.QueryRow("SELECT path,offset FROM transcript_offsets WHERE session_id=?", sessionID).Scan(&savedPath, &transcriptOffset)
+		err := e.DB.QueryRow("SELECT path,offset,COALESCE(last_entry_id,'') FROM transcript_offsets WHERE session_id=?", sessionID).Scan(&savedPath, &transcriptOffset, &lastEntryID)
 		if err != nil && err != sql.ErrNoRows {
 			return fmt.Errorf("reading Claude transcript offset: %w", err)
 		}
 		transcriptPath = ev.TranscriptPath
 		if savedPath != transcriptPath {
 			transcriptOffset = 0
+			lastEntryID = ""
 		}
 		var turn adapters.TranscriptTurn
-		turn, transcriptOffset = transcript.ReadTranscript(transcriptPath, transcriptOffset, e.Root)
+		if cursorReader, ok := transcript.(adapters.CursorTranscriptReader); ok {
+			turn, transcriptOffset, lastEntryID = cursorReader.ReadTranscriptCursor(transcriptPath, transcriptOffset, lastEntryID, e.Root)
+		} else {
+			turn, transcriptOffset = transcript.ReadTranscript(transcriptPath, transcriptOffset, e.Root)
+		}
 		reasoning, toolCalls, filesRead, transcriptPrompt = turn.Reasoning, turn.ToolCalls, turn.FilesRead, turn.Prompt
-		writtenPaths, hasCommand, tokensIn, tokensOut = turn.WrittenPaths, turn.HasCommand, turn.TokensIn, turn.TokensOut
+		writtenPaths, hasCommand = turn.WrittenPaths, turn.HasCommand
+		tokensIn += turn.TokensIn
+		tokensOut += turn.TokensOut
+		cacheRead += turn.CacheReadTokens
+		cacheWrite += turn.CacheWriteTokens
+		reasoningTokens += turn.ReasoningTokens
+		if costUSD == 0 && turn.CostUSD > 0 {
+			costUSD = turn.CostUSD
+			pricingSource = pricing.SourceReported
+		}
 		if m := event.CleanModel(turn.Model); m != "" {
 			model = m
+		}
+	}
+	effectiveModel := model
+	if effectiveModel == "" {
+		effectiveModel = existingModel
+	}
+	if pricingSource == "" && effectiveModel != "" {
+		if est, src, ok := pricing.Estimate(e.Root, effectiveModel, pricing.Usage{
+			InputTokens:      tokensIn,
+			OutputTokens:     tokensOut,
+			CacheReadTokens:  cacheRead,
+			CacheWriteTokens: cacheWrite,
+			ReasoningTokens:  reasoningTokens,
+		}); ok {
+			costUSD = est
+			pricingSource = src
 		}
 	}
 	if transcript, ok := transcriptAdapter(ev.Agent); ok && transcript.ResponseInReasoning() && ev.Text != "" {
@@ -695,13 +733,19 @@ func (e *Engine) turnEnd(ev event.Event) error {
 		files_read=COALESCE(NULLIF(?,''),files_read),
 		tokens_in=COALESCE(tokens_in,0)+?,
 		tokens_out=COALESCE(tokens_out,0)+?,
+		cache_read_tokens=COALESCE(cache_read_tokens,0)+?,
+		cache_write_tokens=COALESCE(cache_write_tokens,0)+?,
+		reasoning_tokens=COALESCE(reasoning_tokens,0)+?,
+		cost_usd=COALESCE(cost_usd,0)+?,
+		pricing_source=COALESCE(NULLIF(?,''),pricing_source),
 		model=COALESCE(NULLIF(?,''),model) WHERE id=?`,
-		ev.At, e.Redactor.Text(transcriptPrompt), reasoning, toolCalls, filesRead, tokensIn, tokensOut, model, tid); err != nil {
+		ev.At, e.Redactor.Text(transcriptPrompt), reasoning, toolCalls, filesRead,
+		tokensIn, tokensOut, cacheRead, cacheWrite, reasoningTokens, costUSD, pricingSource, model, tid); err != nil {
 		return fmt.Errorf("finishing turn: %w", err)
 	}
 	if transcriptPath != "" {
-		if _, err := tx.Exec(`INSERT INTO transcript_offsets(session_id,path,offset) VALUES(?,?,?)
-			ON CONFLICT(session_id) DO UPDATE SET path=excluded.path,offset=excluded.offset`, sessionID, transcriptPath, transcriptOffset); err != nil {
+		if _, err := tx.Exec(`INSERT INTO transcript_offsets(session_id,path,offset,last_entry_id) VALUES(?,?,?,?)
+			ON CONFLICT(session_id) DO UPDATE SET path=excluded.path,offset=excluded.offset,last_entry_id=excluded.last_entry_id`, sessionID, transcriptPath, transcriptOffset, lastEntryID); err != nil {
 			return fmt.Errorf("saving Claude transcript offset: %w", err)
 		}
 	}

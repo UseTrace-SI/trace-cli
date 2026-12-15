@@ -158,6 +158,20 @@ type CommitShare struct {
 	Share
 }
 
+// CostSummary aggregates token usage and USD cost of recorded turns during
+// the report's commit window, plus derived unit costs per commit and per AI line.
+type CostSummary struct {
+	Turns            int     `json:"turns"`
+	TokensIn         int64   `json:"tokens_in"`
+	TokensOut        int64   `json:"tokens_out"`
+	CacheReadTokens  int64   `json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens int64   `json:"cache_write_tokens,omitempty"`
+	ReasoningTokens  int64   `json:"reasoning_tokens,omitempty"`
+	TotalUSD         float64 `json:"total_usd"`
+	USDPerCommit     float64 `json:"usd_per_commit,omitempty"`
+	USDPerAILine     float64 `json:"usd_per_ai_line,omitempty"`
+}
+
 // Report is the result.
 type Report struct {
 	Range      Range        `json:"range"`
@@ -168,10 +182,12 @@ type Report struct {
 	ByPath     []PathShare  `json:"by_path"`
 	Durability []Durability `json:"durability"`
 	// Acceptance is nil without local history.
-	Acceptance *Acceptance     `json:"acceptance,omitempty"`
-	Commits    []CommitShare   `json:"commits"`
-	Notes      []string        `json:"notes,omitempty"`
-	aiLines    map[aiKey][]int `json:"-"`
+	Acceptance *Acceptance `json:"acceptance,omitempty"`
+	// Cost is nil without local turns that recorded tokens or cost.
+	Cost    *CostSummary    `json:"cost,omitempty"`
+	Commits []CommitShare   `json:"commits"`
+	Notes   []string        `json:"notes,omitempty"`
+	aiLines map[aiKey][]int `json:"-"`
 }
 
 type aiKey struct{ commit, path string }
@@ -541,6 +557,54 @@ func (r *Report) AddAcceptance(root string, db Querier, blobs *blob.Store, path 
 	a.Percent = percent(a.Committed, a.Generated)
 	r.Acceptance = a
 	r.Notes = append(r.Notes, "acceptance counts lines recorded turns added or changed from a week before the first commit to the last; a line rewritten in several turns counts each time")
+	return nil
+}
+
+// AddCost summarizes recorded turn tokens and USD cost across the commit
+// window (from a week before the first commit through the last), attaching
+// cost per commit and cost per committed AI line when data is present.
+func (r *Report) AddCost(db Querier) error {
+	if r.Range.First == "" {
+		return nil
+	}
+	first, err1 := time.Parse(time.RFC3339, r.Range.First)
+	last, err2 := time.Parse(time.RFC3339, r.Range.Last)
+	if err := errors.Join(err1, err2); err != nil {
+		return err
+	}
+	from := first.Add(-7 * 24 * time.Hour)
+	rows, err := db.Query(`SELECT COUNT(*),
+		COALESCE(SUM(tokens_in),0), COALESCE(SUM(tokens_out),0),
+		COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_write_tokens),0),
+		COALESCE(SUM(reasoning_tokens),0), COALESCE(SUM(cost_usd),0)
+		FROM turns WHERE started_at>=? AND started_at<=?
+		AND (COALESCE(tokens_in,0)>0 OR COALESCE(tokens_out,0)>0 OR COALESCE(cache_read_tokens,0)>0 OR COALESCE(cache_write_tokens,0)>0 OR COALESCE(cost_usd,0)>0)`,
+		from.UnixMilli(), last.Add(time.Second).UnixMilli())
+	if err != nil {
+		return fmt.Errorf("reading turn costs: %w", err)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return rows.Err()
+	}
+	var c CostSummary
+	if err := rows.Scan(&c.Turns, &c.TokensIn, &c.TokensOut, &c.CacheReadTokens, &c.CacheWriteTokens, &c.ReasoningTokens, &c.TotalUSD); err != nil {
+		return err
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if c.Turns == 0 {
+		return nil
+	}
+	c.TotalUSD = math.Round(c.TotalUSD*1_000_000) / 1_000_000
+	if c.TotalUSD > 0 && r.Range.Commits > 0 {
+		c.USDPerCommit = math.Round((c.TotalUSD/float64(r.Range.Commits))*1_000_000) / 1_000_000
+	}
+	if c.TotalUSD > 0 && r.Lines.AI > 0 {
+		c.USDPerAILine = math.Round((c.TotalUSD/float64(r.Lines.AI))*1_000_000) / 1_000_000
+	}
+	r.Cost = &c
 	return nil
 }
 

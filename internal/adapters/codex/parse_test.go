@@ -140,3 +140,37 @@ func TestTurnEndCarriesTurnContextModel(t *testing.T) {
 		t.Fatalf("models = %q", models)
 	}
 }
+
+func TestCodexTokenCountAndCacheNormalization(t *testing.T) {
+	p := Parser{Root: "/repo"}
+	lines := []string{
+		`{"timestamp":"2026-10-28T00:00:00Z","type":"session_meta","payload":{"id":"s","cwd":"/repo"}}`,
+		`{"timestamp":"2026-10-28T00:00:01Z","type":"turn_context","payload":{"cwd":"/repo","model":"gpt-5.2-codex"}}`,
+		`{"timestamp":"2026-10-28T00:00:02Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"turn 1"}]}}`,
+		`{"timestamp":"2026-10-28T00:00:03Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":1500,"cached_input_tokens":1000,"output_tokens":300,"reasoning_output_tokens":120}}}}`,
+		`{"timestamp":"2026-10-28T00:00:04Z","type":"event_msg","payload":{"type":"task_complete"}}`,
+		`{"timestamp":"2026-10-28T00:00:05Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"turn 2"}]}}`,
+		`{"timestamp":"2026-10-28T00:00:06Z","type":"event_msg","payload":{"type":"task_complete"}}`,
+	}
+	var ends []event.Event
+	for _, line := range lines {
+		evs, err := p.Feed([]byte(line))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, ev := range evs {
+			if ev.Kind == event.TurnEnd {
+				ends = append(ends, ev)
+			}
+		}
+	}
+	if len(ends) != 2 {
+		t.Fatalf("got %d turn ends, want 2", len(ends))
+	}
+	if ends[0].TokensIn != 500 || ends[0].CacheReadTokens != 1000 || ends[0].TokensOut != 300 || ends[0].ReasoningTokens != 120 || ends[0].Model != "gpt-5.2-codex" {
+		t.Fatalf("turn 1 tokens = %+v", ends[0])
+	}
+	if ends[1].TokensIn != 0 || ends[1].CacheReadTokens != 0 || ends[1].TokensOut != 0 || ends[1].ReasoningTokens != 0 {
+		t.Fatalf("turn 2 did not reset token accumulators: %+v", ends[1])
+	}
+}

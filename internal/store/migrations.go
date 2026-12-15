@@ -624,5 +624,37 @@ INSERT OR IGNORE INTO schema_version(version) VALUES(24);`); err != nil {
 	}); err != nil {
 		return fmt.Errorf("adding imported turn intents: %w", err)
 	}
+	// Cache/reasoning token usage, pricing provenance, parent session hierarchy
+	// and transcript cursor entry ID (to prevent double-counting on shrink).
+	var n30 int
+	if err := db.QueryRow("SELECT COUNT(*) FROM schema_version WHERE version=30").Scan(&n30); err != nil {
+		return fmt.Errorf("checking token/cost analytics migration: %w", err)
+	}
+	if n30 == 0 {
+		if err := migrateVersion(db, 30, func(tx *sql.Tx) error {
+			for _, col := range []struct{ table, name, def string }{
+				{"turns", "cache_read_tokens", "INTEGER"},
+				{"turns", "cache_write_tokens", "INTEGER"},
+				{"turns", "reasoning_tokens", "INTEGER"},
+				{"turns", "pricing_source", "TEXT"},
+				{"sessions", "parent_session_id", "TEXT"},
+				{"transcript_offsets", "last_entry_id", "TEXT NOT NULL DEFAULT ''"},
+			} {
+				present, err := hasColumn(tx, col.table, col.name)
+				if err != nil {
+					return err
+				}
+				if present {
+					continue
+				}
+				if _, err := tx.Exec("ALTER TABLE " + col.table + " ADD COLUMN " + col.name + " " + col.def); err != nil {
+					return fmt.Errorf("adding %s.%s: %w", col.table, col.name, err)
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
 	return nil
 }

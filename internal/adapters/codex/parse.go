@@ -17,6 +17,11 @@ type Parser struct {
 	// Model is the model named by the latest turn_context record; Codex
 	// writes one before each turn.
 	Model string
+
+	turnTokensIn        int64
+	turnTokensOut       int64
+	turnCacheReadTokens int64
+	turnReasoningTokens int64
 }
 type record struct {
 	Timestamp string          `json:"timestamp"`
@@ -48,6 +53,14 @@ func (p *Parser) Feed(line []byte) ([]event.Event, error) {
 		} `json:"summary"`
 		Name  string `json:"name"`
 		Model string `json:"model"`
+		Info  *struct {
+			LastTokenUsage *struct {
+				InputTokens           int64 `json:"input_tokens"`
+				CachedInputTokens     int64 `json:"cached_input_tokens"`
+				OutputTokens          int64 `json:"output_tokens"`
+				ReasoningOutputTokens int64 `json:"reasoning_output_tokens"`
+			} `json:"last_token_usage"`
+		} `json:"info"`
 	}
 	if err := json.Unmarshal(r.Payload, &x); err != nil {
 		return nil, fmt.Errorf("parsing Codex payload: %w", err)
@@ -79,8 +92,18 @@ func (p *Parser) Feed(line []byte) ([]event.Event, error) {
 	}
 	ev := event.Event{Agent: "codex", AgentSessionID: p.SessionID, Worktree: p.Root, At: at}
 	switch {
+	case r.Type == "event_msg" && x.Type == "token_count" && x.Info != nil && x.Info.LastTokenUsage != nil:
+		u := x.Info.LastTokenUsage
+		cached := max(0, u.CachedInputTokens)
+		uncached := max(0, u.InputTokens-cached)
+		p.turnTokensIn += uncached
+		p.turnCacheReadTokens += cached
+		p.turnTokensOut += max(0, u.OutputTokens)
+		p.turnReasoningTokens += max(0, u.ReasoningOutputTokens)
+		return nil, nil
 	case r.Type == "response_item" && x.Type == "message" && x.Role == "user":
 		ev.Kind = event.TurnStart
+		p.turnTokensIn, p.turnTokensOut, p.turnCacheReadTokens, p.turnReasoningTokens = 0, 0, 0, 0
 		var parts []string
 		for _, c := range x.Content {
 			if c.Type == "input_text" {
@@ -121,6 +144,11 @@ func (p *Parser) Feed(line []byte) ([]event.Event, error) {
 	case r.Type == "event_msg" && (x.Type == "task_complete" || x.Type == "turn_aborted"):
 		ev.Kind = event.TurnEnd
 		ev.Model = p.Model
+		ev.TokensIn = p.turnTokensIn
+		ev.TokensOut = p.turnTokensOut
+		ev.CacheReadTokens = p.turnCacheReadTokens
+		ev.ReasoningTokens = p.turnReasoningTokens
+		p.turnTokensIn, p.turnTokensOut, p.turnCacheReadTokens, p.turnReasoningTokens = 0, 0, 0, 0
 	default:
 		return nil, nil
 	}

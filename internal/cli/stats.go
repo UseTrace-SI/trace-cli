@@ -15,13 +15,17 @@ import (
 )
 
 type agentAttribution struct {
-	Agent        string `json:"agent"`
-	Sessions     int64  `json:"sessions"`
-	Turns        int64  `json:"turns"`
-	Ops          int64  `json:"ops"`
-	FilesTouched int64  `json:"files_touched"`
-	TokensIn     int64  `json:"tokens_in"`
-	TokensOut    int64  `json:"tokens_out"`
+	Agent            string  `json:"agent"`
+	Sessions         int64   `json:"sessions"`
+	Turns            int64   `json:"turns"`
+	Ops              int64   `json:"ops"`
+	FilesTouched     int64   `json:"files_touched"`
+	TokensIn         int64   `json:"tokens_in"`
+	TokensOut        int64   `json:"tokens_out"`
+	CacheReadTokens  int64   `json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens int64   `json:"cache_write_tokens,omitempty"`
+	ReasoningTokens  int64   `json:"reasoning_tokens,omitempty"`
+	CostUSD          float64 `json:"cost_usd,omitempty"`
 }
 
 type attributionSummary struct {
@@ -44,10 +48,14 @@ type statsReport struct {
 	Agents       map[string]int64    `json:"agents"`
 	OldestStep   int64               `json:"oldest_step,omitempty"`
 	NewestStep   int64               `json:"newest_step,omitempty"`
-	StorageBytes int64               `json:"storage_bytes"`
-	TokensIn     int64               `json:"tokens_in"`
-	TokensOut    int64               `json:"tokens_out"`
-	Attribution  *attributionSummary `json:"attribution,omitempty"`
+	StorageBytes     int64               `json:"storage_bytes"`
+	TokensIn         int64               `json:"tokens_in"`
+	TokensOut        int64               `json:"tokens_out"`
+	CacheReadTokens  int64               `json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens int64               `json:"cache_write_tokens,omitempty"`
+	ReasoningTokens  int64               `json:"reasoning_tokens,omitempty"`
+	CostUSD          float64             `json:"cost_usd,omitempty"`
+	Attribution      *attributionSummary `json:"attribution,omitempty"`
 }
 
 func computeAttribution(db *sql.DB) (*attributionSummary, error) {
@@ -81,7 +89,10 @@ func computeAttribution(db *sql.DB) (*attributionSummary, error) {
 	}
 	sRows.Close()
 
-	tRows, err := db.Query(`SELECT s.agent, COUNT(t.id), COALESCE(SUM(t.tokens_in),0), COALESCE(SUM(t.tokens_out),0)
+	tRows, err := db.Query(`SELECT s.agent, COUNT(t.id),
+		COALESCE(SUM(t.tokens_in),0), COALESCE(SUM(t.tokens_out),0),
+		COALESCE(SUM(t.cache_read_tokens),0), COALESCE(SUM(t.cache_write_tokens),0),
+		COALESCE(SUM(t.reasoning_tokens),0), COALESCE(SUM(t.cost_usd),0)
 		FROM turns t JOIN sessions s ON s.id=t.session_id
 		WHERE COALESCE(s.agent,'')!='' GROUP BY s.agent`)
 	if err != nil {
@@ -89,8 +100,9 @@ func computeAttribution(db *sql.DB) (*attributionSummary, error) {
 	}
 	for tRows.Next() {
 		var agent string
-		var turns, tin, tout int64
-		if err := tRows.Scan(&agent, &turns, &tin, &tout); err != nil {
+		var turns, tin, tout, cread, cwrite, reas int64
+		var cost float64
+		if err := tRows.Scan(&agent, &turns, &tin, &tout, &cread, &cwrite, &reas, &cost); err != nil {
 			tRows.Close()
 			return nil, err
 		}
@@ -98,6 +110,10 @@ func computeAttribution(db *sql.DB) (*attributionSummary, error) {
 		a.Turns = turns
 		a.TokensIn = tin
 		a.TokensOut = tout
+		a.CacheReadTokens = cread
+		a.CacheWriteTokens = cwrite
+		a.ReasoningTokens = reas
+		a.CostUSD = cost
 	}
 	if err := tRows.Err(); err != nil {
 		tRows.Close()
@@ -212,7 +228,10 @@ func statsCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if err := e.DB.QueryRow("SELECT COALESCE(MIN(seq),0),COALESCE(MAX(seq),0) FROM keyframes").Scan(&report.OldestStep, &report.NewestStep); err != nil {
 			return fmt.Errorf("reading step range: %w", err)
 		}
-		if err := e.DB.QueryRow("SELECT COALESCE(SUM(tokens_in),0),COALESCE(SUM(tokens_out),0) FROM turns").Scan(&report.TokensIn, &report.TokensOut); err != nil {
+		if err := e.DB.QueryRow(`SELECT COALESCE(SUM(tokens_in),0),COALESCE(SUM(tokens_out),0),
+			COALESCE(SUM(cache_read_tokens),0),COALESCE(SUM(cache_write_tokens),0),
+			COALESCE(SUM(reasoning_tokens),0),COALESCE(SUM(cost_usd),0) FROM turns`).
+			Scan(&report.TokensIn, &report.TokensOut, &report.CacheReadTokens, &report.CacheWriteTokens, &report.ReasoningTokens, &report.CostUSD); err != nil {
 			return fmt.Errorf("reading token totals: %w", err)
 		}
 		if aiAttribution {
@@ -238,6 +257,11 @@ func statsCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}
 		if _, err := fmt.Fprintf(c.OutOrStdout(), "  sessions:   %d\n  turns:      %d\n  keyframes:  %d\n  ops:        %d\n  messages:   %d\n  commits:    %d\n  tokens:     %d in / %d out\n", report.Sessions, report.Turns, report.Keyframes, report.Ops, report.Messages, report.Commits, report.TokensIn, report.TokensOut); err != nil {
 			return err
+		}
+		if report.CostUSD > 0 || report.CacheReadTokens > 0 || report.CacheWriteTokens > 0 {
+			if _, err := fmt.Fprintf(c.OutOrStdout(), "  cost:       $%.4f (cache %d read / %d write)\n", report.CostUSD, report.CacheReadTokens, report.CacheWriteTokens); err != nil {
+				return err
+			}
 		}
 		if len(report.Agents) > 0 {
 			if _, err := fmt.Fprintln(c.OutOrStdout(), "  agents:"); err != nil {

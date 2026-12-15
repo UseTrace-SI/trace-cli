@@ -65,6 +65,17 @@ func (r *Report) WriteText(w io.Writer) error {
 	if a := r.Acceptance; a != nil {
 		fmt.Fprintf(b, "Acceptance: %d committed AI lines, %d lines written by recorded turns (%.1f%%)\n", a.Committed, a.Generated, a.Percent)
 	}
+	if c := r.Cost; c != nil {
+		fmt.Fprintf(b, "Cost: $%.4f across %d turns (%d in / %d out / %d cache-read / %d cache-write)",
+			c.TotalUSD, c.Turns, c.TokensIn, c.TokensOut, c.CacheReadTokens, c.CacheWriteTokens)
+		if c.USDPerCommit > 0 {
+			fmt.Fprintf(b, " · $%.4f/commit", c.USDPerCommit)
+		}
+		if c.USDPerAILine > 0 {
+			fmt.Fprintf(b, " · $%.4f/AI line", c.USDPerAILine)
+		}
+		b.WriteString("\n")
+	}
 	for _, n := range r.Notes {
 		fmt.Fprintf(b, "Note: %s\n", n)
 	}
@@ -127,6 +138,17 @@ func (r *Report) WriteMarkdown(w io.Writer) error {
 	}
 	if a := r.Acceptance; a != nil {
 		fmt.Fprintf(b, "Acceptance: %d committed AI lines, %d lines written by recorded turns (%.1f%%).\n\n", a.Committed, a.Generated, a.Percent)
+	}
+	if c := r.Cost; c != nil {
+		fmt.Fprintf(b, "Cost: $%.4f across %d turns (%d in / %d out / %d cache-read / %d cache-write)",
+			c.TotalUSD, c.Turns, c.TokensIn, c.TokensOut, c.CacheReadTokens, c.CacheWriteTokens)
+		if c.USDPerCommit > 0 {
+			fmt.Fprintf(b, " · $%.4f/commit", c.USDPerCommit)
+		}
+		if c.USDPerAILine > 0 {
+			fmt.Fprintf(b, " · $%.4f/AI line", c.USDPerAILine)
+		}
+		b.WriteString(".\n\n")
 	}
 	for _, n := range r.Notes {
 		fmt.Fprintf(b, "> %s\n\n", mdText(n))

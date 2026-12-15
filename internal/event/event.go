@@ -51,8 +51,15 @@ type Event struct {
 	TranscriptPath  string     `json:"transcript_path,omitempty"`
 	// Model is the model the agent reported for the turn, when it reports
 	// one. It is never inferred.
-	Model  string `json:"model,omitempty"`
-	GitSHA string `json:"git_sha,omitempty"`
+	Model string `json:"model,omitempty"`
+	// Normalized token usage and optional provider-reported cost for TurnEnd.
+	TokensIn         int64   `json:"tokens_in,omitempty"`
+	TokensOut        int64   `json:"tokens_out,omitempty"`
+	CacheReadTokens  int64   `json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens int64   `json:"cache_write_tokens,omitempty"`
+	ReasoningTokens  int64   `json:"reasoning_tokens,omitempty"`
+	CostUSD          float64 `json:"cost_usd,omitempty"`
+	GitSHA           string  `json:"git_sha,omitempty"`
 	// GitPrevious and GitAction come from the reflog entry for GitSHA (for
 	// example "commit (amend)" or "rebase (pick)"); GitSources names the
 	// commits a sequencer was copying. For git_rewrite, GitAction is the
@@ -127,6 +134,24 @@ func (e Event) Sanitized() Event {
 	}
 	e.Text = r.Text(e.Text)
 	e.Model = CleanModel(e.Model)
+	if e.TokensIn < 0 {
+		e.TokensIn = 0
+	}
+	if e.TokensOut < 0 {
+		e.TokensOut = 0
+	}
+	if e.CacheReadTokens < 0 {
+		e.CacheReadTokens = 0
+	}
+	if e.CacheWriteTokens < 0 {
+		e.CacheWriteTokens = 0
+	}
+	if e.ReasoningTokens < 0 {
+		e.ReasoningTokens = 0
+	}
+	if e.CostUSD < 0 {
+		e.CostUSD = 0
+	}
 	e.Raw = nil
 	paths := make([]string, 0, len(e.Paths))
 	for _, path := range e.Paths {

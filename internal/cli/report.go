@@ -76,6 +76,9 @@ func reportCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				if err := r.AddAcceptance(src.root, e.DB, e.Blobs, opts.Path); err != nil {
 					return err
 				}
+				if err := r.AddCost(e.DB); err != nil {
+					return err
+				}
 			}
 			switch format {
 			case "json":

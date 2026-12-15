@@ -220,3 +220,69 @@ func TestStatsAIAttributionCLI(t *testing.T) {
 		}
 	}
 }
+
+func TestTokensShowAndStatsSurfaceCacheAndCost(t *testing.T) {
+	root, db, bs := initTestRepoWithTrace(t)
+	mh, err := (manifest.Manifest{}).Save(bs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		"INSERT INTO sessions(id,agent,worktree,started_at) VALUES('s1','claude-code','.',100)",
+		"INSERT INTO turns(id,session_id,seq,prompt,started_at,tokens_in,tokens_out,cache_read_tokens,cache_write_tokens,reasoning_tokens,cost_usd,pricing_source,model) VALUES('t1','s1',1,'hello',100,100000,20000,500000,50000,0,0.9375,'catalog','claude-sonnet-4-5')",
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec("INSERT INTO keyframes(id,turn_id,seq,manifest_hash,tag,created_at) VALUES('k1','t1',1,?,'turn',101)", mh); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	jsonOut := true
+	var buf bytes.Buffer
+	tokCmd := tokensCommand(&root, &jsonOut)
+	tokCmd.SetOut(&buf)
+	if err := tokCmd.Execute(); err != nil {
+		t.Fatalf("tokens --json: %v", err)
+	}
+	var tokRes struct {
+		TotalIn         int64   `json:"total_in"`
+		TotalOut        int64   `json:"total_out"`
+		TotalCacheRead  int64   `json:"total_cache_read"`
+		TotalCacheWrite int64   `json:"total_cache_write"`
+		TotalCostUSD    float64 `json:"total_cost_usd"`
+	}
+	if err := json.Unmarshal(buf.Bytes(), &tokRes); err != nil || tokRes.TotalCacheRead != 500000 || tokRes.TotalCacheWrite != 50000 || tokRes.TotalCostUSD != 0.9375 {
+		t.Fatalf("tokens --json = %+v err=%v raw=%s", tokRes, err, buf.String())
+	}
+
+	buf.Reset()
+	showCmd := showCommand(&root, &jsonOut)
+	showCmd.SetArgs([]string{"1"})
+	showCmd.SetOut(&buf)
+	if err := showCmd.Execute(); err != nil {
+		t.Fatalf("show 1 --json: %v", err)
+	}
+	var showRes map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &showRes); err != nil {
+		t.Fatalf("show json: %v", err)
+	}
+	if showRes["cost_usd"] != 0.9375 || showRes["pricing_source"] != "catalog" || showRes["cache_read_tokens"] != float64(500000) {
+		t.Fatalf("show --json missing cost/cache: %+v", showRes)
+	}
+
+	buf.Reset()
+	statsCmd := statsCommand(&root, &jsonOut)
+	statsCmd.SetOut(&buf)
+	if err := statsCmd.Execute(); err != nil {
+		t.Fatalf("stats --json: %v", err)
+	}
+	var st statsReport
+	if err := json.Unmarshal(buf.Bytes(), &st); err != nil || st.CostUSD != 0.9375 || st.CacheReadTokens != 500000 || st.CacheWriteTokens != 50000 {
+		t.Fatalf("stats --json = %+v err=%v", st, err)
+	}
+}

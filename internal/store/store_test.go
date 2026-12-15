@@ -114,8 +114,17 @@ func TestOpenTwice(t *testing.T) {
 		if err := db.QueryRow("SELECT count(*) FROM schema_version").Scan(&n); err != nil {
 			t.Fatal(err)
 		}
-		if n != 28 {
+		if n != 29 {
 			t.Fatalf("schema versions: %d", n)
+		}
+		if err := db.QueryRow("SELECT count(*) FROM pragma_table_info('turns') WHERE name IN ('cache_read_tokens','cache_write_tokens','reasoning_tokens','pricing_source')").Scan(&n); err != nil || n != 4 {
+			t.Fatalf("turn analytics columns: %d, %v", n, err)
+		}
+		if err := db.QueryRow("SELECT count(*) FROM pragma_table_info('sessions') WHERE name='parent_session_id'").Scan(&n); err != nil || n != 1 {
+			t.Fatalf("session parent_session_id column: %d, %v", n, err)
+		}
+		if err := db.QueryRow("SELECT count(*) FROM pragma_table_info('transcript_offsets') WHERE name='last_entry_id'").Scan(&n); err != nil || n != 1 {
+			t.Fatalf("transcript_offsets last_entry_id column: %d, %v", n, err)
 		}
 		if err := db.QueryRow("SELECT count(*) FROM pragma_table_info('rewind_plans')").Scan(&n); err != nil || n != 4 {
 			t.Fatalf("rewind plans table: %d, %v", n, err)

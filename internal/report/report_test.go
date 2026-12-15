@@ -242,3 +242,54 @@ func TestAcceptance(t *testing.T) {
 		t.Fatalf("acceptance: %+v", r.Acceptance)
 	}
 }
+
+func TestAddCostAndRender(t *testing.T) {
+	f := newFixture(t)
+	_ = f.commit(2, map[string]string{"a.go": "line1\nline2\n"})
+	c2 := f.commit(1, map[string]string{"b.go": "line3\nline4\n"})
+	r, err := Build(f.root, func(sha, _ string, lines []int) ([]attribution.Origin, error) {
+		out := make([]attribution.Origin, len(lines))
+		for i := range out {
+			out[i] = attribution.Origin{Agent: "claude-code", Model: "claude-sonnet-4-5", Commit: sha}
+		}
+		return out, nil
+	}, Options{Rev: c2, Now: now, NoDurability: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Open(filepath.Join(t.TempDir(), "trace.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	t1At := now.AddDate(0, 0, -2).UnixMilli()
+	t2At := now.AddDate(0, 0, -1).UnixMilli()
+	if _, err := db.Exec("INSERT INTO sessions(id,agent,worktree,started_at) VALUES('s1','claude-code',?,?)", f.root, t1At); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO turns(id,session_id,seq,started_at,tokens_in,tokens_out,cache_read_tokens,cache_write_tokens,cost_usd,pricing_source)
+		VALUES('t1','s1',1,?,100000,20000,500000,50000,0.80,'catalog'),
+		      ('t2','s1',2,?,50000,10000,100000,0,0.40,'catalog')`, t1At, t2At); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.AddCost(db); err != nil {
+		t.Fatal(err)
+	}
+	if r.Cost == nil || r.Cost.Turns != 2 || r.Cost.TotalUSD != 1.2 || r.Cost.USDPerCommit != 0.6 || r.Cost.USDPerAILine != 0.3 {
+		t.Fatalf("cost summary = %+v", r.Cost)
+	}
+	var text, md strings.Builder
+	if err := r.WriteText(&text); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.WriteMarkdown(&md); err != nil {
+		t.Fatal(err)
+	}
+	for _, out := range []string{text.String(), md.String()} {
+		for _, want := range []string{"$1.2000", "$0.6000/commit", "$0.3000/AI line"} {
+			if !strings.Contains(out, want) {
+				t.Fatalf("missing %q in:\n%s", want, out)
+			}
+		}
+	}
+}

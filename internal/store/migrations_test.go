@@ -102,6 +102,7 @@ func TestPartialAlterMigrationIsReplayedIdempotently(t *testing.T) {
 		{13, "ops", "parent_op_id"},
 		{23, "sessions", "source"},
 		{25, "turns", "model"},
+		{30, "turns", "cache_read_tokens"},
 	} {
 		t.Run(fmt.Sprintf("v%d", tc.version), func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "trace.db")

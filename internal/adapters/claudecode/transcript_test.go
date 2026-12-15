@@ -74,3 +74,54 @@ func TestReadTranscriptRecordsLastReportedModel(t *testing.T) {
 		t.Fatalf("model = %q", ctx.Model)
 	}
 }
+
+func TestReadTranscriptCursorCacheTokensAndShrinkNoDoubleCount(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "session.jsonl")
+	padding := strings.Repeat(" ", 400)
+	turn1 := `{"type":"user","uuid":"u1","message":{"content":"first prompt` + padding + `"}}` + "\n" +
+		`{"type":"assistant","uuid":"a1","message":{"model":"claude-sonnet-4-5","usage":{"input_tokens":1000,"output_tokens":200,"cache_read_input_tokens":5000,"cache_creation_input_tokens":800},"content":[{"type":"text","text":"turn1"}]}}` + "\n"
+	if err := os.WriteFile(path, []byte(turn1), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx1, offset1, entry1, err := ReadTranscriptCursor(path, 0, "", root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ctx1.TokensIn != 1000 || ctx1.TokensOut != 200 || ctx1.CacheReadTokens != 5000 || ctx1.CacheWriteTokens != 800 || entry1 != "uuid:a1" {
+		t.Fatalf("turn1 ctx=%+v entry=%q", ctx1, entry1)
+	}
+
+	// Simulate rewrite/compaction that shrinks file below offset1 while keeping a1 + adding a2.
+	shrunkWithAnchor := `{"type":"assistant","uuid":"a1","message":{"model":"claude-sonnet-4-5","usage":{"input_tokens":1000,"output_tokens":200,"cache_read_input_tokens":5000,"cache_creation_input_tokens":800},"content":[{"type":"text","text":"turn1"}]}}` + "\n" +
+		`{"type":"assistant","uuid":"a2","message":{"model":"claude-sonnet-4-5","usage":{"input_tokens":300,"output_tokens":50,"cache_read_input_tokens":1200,"cache_creation_input_tokens":0},"content":[{"type":"text","text":"turn2"}]}}` + "\n"
+	if int64(len(shrunkWithAnchor)) >= offset1 {
+		// Ensure file actually shrank relative to offset1.
+		offset1 = int64(len(shrunkWithAnchor)) + 200
+	}
+	if err := os.WriteFile(path, []byte(shrunkWithAnchor), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx2, offset2, entry2, err := ReadTranscriptCursor(path, offset1, entry1, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ctx2.TokensIn != 300 || ctx2.TokensOut != 50 || ctx2.CacheReadTokens != 1200 || ctx2.CacheWriteTokens != 0 || strings.Contains(ctx2.Reasoning, "turn1") || entry2 != "uuid:a2" {
+		t.Fatalf("shrunk-with-anchor double-counted: ctx=%+v entry=%q", ctx2, entry2)
+	}
+
+	// Simulate full compaction dropping old UUIDs: summary assistant + new user + turn3 assistant.
+	compacted := `{"type":"assistant","uuid":"sum","message":{"model":"claude-sonnet-4-5","usage":{"input_tokens":9999,"output_tokens":999},"content":[{"type":"text","text":"old summary"}]}}` + "\n" +
+		`{"type":"user","uuid":"u3","message":{"content":"third"}}` + "\n" +
+		`{"type":"assistant","uuid":"a3","message":{"model":"claude-sonnet-4-5","usage":{"input_tokens":70,"output_tokens":15},"content":[{"type":"text","text":"turn3"}]}}` + "\n"
+	if err := os.WriteFile(path, []byte(compacted), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx3, _, entry3, err := ReadTranscriptCursor(path, offset2+500, entry2, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ctx3.TokensIn != 70 || ctx3.TokensOut != 15 || strings.Contains(ctx3.Reasoning, "old summary") || entry3 != "uuid:a3" {
+		t.Fatalf("compacted transcript replayed summary: ctx=%+v entry=%q", ctx3, entry3)
+	}
+}

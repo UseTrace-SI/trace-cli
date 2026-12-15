@@ -101,11 +101,25 @@ func (claudeCode) TranscriptStart(path string) (string, int64) {
 }
 
 func (claudeCode) ReadTranscript(path string, offset int64, root string) (TranscriptTurn, int64) {
-	context, next, err := claudecode.ReadTranscript(path, offset, root)
+	turn, next, _ := (claudeCode{}).ReadTranscriptCursor(path, offset, "", root)
+	return turn, next
+}
+
+func (claudeCode) ReadTranscriptCursor(path string, offset int64, lastEntryID, root string) (TranscriptTurn, int64, string) {
+	context, next, entryID, err := claudecode.ReadTranscriptCursor(path, offset, lastEntryID, root)
 	if err != nil {
-		return TranscriptTurn{}, offset
+		return TranscriptTurn{}, offset, lastEntryID
 	}
-	return TranscriptTurn{Reasoning: context.Reasoning, ToolCalls: context.ToolCalls, FilesRead: context.FilesRead, TokensIn: context.TokensIn, TokensOut: context.TokensOut, Model: context.Model}, next
+	return TranscriptTurn{
+		Reasoning:        context.Reasoning,
+		ToolCalls:        context.ToolCalls,
+		FilesRead:        context.FilesRead,
+		TokensIn:         context.TokensIn,
+		TokensOut:        context.TokensOut,
+		CacheReadTokens:  context.CacheReadTokens,
+		CacheWriteTokens: context.CacheWriteTokens,
+		Model:            context.Model,
+	}, next, entryID
 }
 
 // ResponseInReasoning: the Stop hook carries the final assistant message.

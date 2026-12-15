@@ -103,3 +103,45 @@ func TestCurrentFileToolNames(t *testing.T) {
 		t.Fatalf("read_file: %+v, %v", evs, err)
 	}
 }
+
+func TestReadTranscriptRejectsSymlinkEscapeAndShrinkReplay(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	secretFile := filepath.Join(outside, "outside.txt")
+	if err := os.WriteFile(secretFile, []byte("outside secret"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "escape.txt")
+	if err := os.Symlink(secretFile, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	inside := filepath.Join(root, "inside.go")
+	if err := os.WriteFile(inside, []byte("package main\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	transcript := filepath.Join(t.TempDir(), "transcript.jsonl")
+	lines := `{"type":"USER_INPUT","status":"DONE","content":"turn 1"}` + "\n" +
+		`{"type":"PLANNER_RESPONSE","status":"DONE","content":"old reply"}` + "\n" +
+		`{"type":"USER_INPUT","status":"DONE","content":"turn 2"}` + "\n" +
+		`{"type":"PLANNER_RESPONSE","status":"DONE","content":"new reply","tool_calls":[` +
+		`{"name":"view_file","args":{"AbsolutePath":` + testpath.Quote(link) + `}},` +
+		`{"name":"write_to_file","args":{"TargetFile":` + testpath.Quote(link) + `}},` +
+		`{"name":"view_file","args":{"AbsolutePath":` + testpath.Quote(inside) + `}}]}` + "\n"
+	if err := os.WriteFile(transcript, []byte(lines), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Pass offset larger than file size to simulate shrink/compaction.
+	ctx, _, err := ReadTranscript(transcript, int64(len(lines))+500, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(ctx.Reasoning, "old reply") || !strings.Contains(ctx.Reasoning, "new reply") {
+		t.Fatalf("shrink replayed prior turn: %q", ctx.Reasoning)
+	}
+	if strings.Contains(ctx.FilesRead, "escape.txt") || len(ctx.WrittenPaths) != 0 {
+		t.Fatalf("symlink escape not rejected: filesRead=%q written=%v", ctx.FilesRead, ctx.WrittenPaths)
+	}
+	if ctx.FilesRead != `["inside.go"]` {
+		t.Fatalf("filesRead = %q, want [\"inside.go\"]", ctx.FilesRead)
+	}
+}
