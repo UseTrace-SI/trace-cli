@@ -1,0 +1,104 @@
+//go:build windows
+
+package syncclient
+
+import (
+	"errors"
+	"fmt"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+const (
+	credTypeGeneric        = 1
+	credPersistLocal       = 2
+	maxWindowsCredBlobSize = 2560 // Windows CRED_MAX_CREDENTIAL_BLOB_SIZE (5 * 512 bytes)
+)
+
+var (
+	advapi32    = windows.NewLazySystemDLL("advapi32.dll")
+	credWriteW  = advapi32.NewProc("CredWriteW")
+	credReadW   = advapi32.NewProc("CredReadW")
+	credDeleteW = advapi32.NewProc("CredDeleteW")
+	credFree    = advapi32.NewProc("CredFree")
+)
+
+// winCredential mirrors the Win32 CREDENTIALW struct layout on 32/64-bit Windows.
+type winCredential struct {
+	Flags              uint32
+	Type               uint32
+	TargetName         *uint16
+	Comment            *uint16
+	LastWritten        windows.Filetime
+	CredentialBlobSize uint32
+	CredentialBlob     *byte
+	Persist            uint32
+	AttributeCount     uint32
+	Attributes         uintptr
+	TargetAlias        *uint16
+	UserName           *uint16
+}
+
+func winTargetName(remote string) string {
+	return service + ":" + remote
+}
+
+func saveOSCredentials(remote, value string) error {
+	blob := []byte(value)
+	if len(blob) == 0 || len(blob) > maxWindowsCredBlobSize {
+		return errors.New("credentials exceed Windows Credential Manager size limit")
+	}
+	target, err := windows.UTF16PtrFromString(winTargetName(remote))
+	if err != nil {
+		return err
+	}
+	user, err := windows.UTF16PtrFromString(remote)
+	if err != nil {
+		return err
+	}
+	cred := winCredential{
+		Type:               credTypeGeneric,
+		TargetName:         target,
+		CredentialBlobSize: uint32(len(blob)),
+		CredentialBlob:     &blob[0],
+		Persist:            credPersistLocal,
+		UserName:           user,
+	}
+	r1, _, callErr := credWriteW.Call(uintptr(unsafe.Pointer(&cred)), 0)
+	if r1 == 0 {
+		return fmt.Errorf("CredWriteW: %w", callErr)
+	}
+	return nil
+}
+
+func loadOSCredentials(remote string) (Credentials, error) {
+	target, err := windows.UTF16PtrFromString(winTargetName(remote))
+	if err != nil {
+		return Credentials{}, err
+	}
+	var cred *winCredential
+	r1, _, callErr := credReadW.Call(
+		uintptr(unsafe.Pointer(target)),
+		uintptr(credTypeGeneric),
+		0,
+		uintptr(unsafe.Pointer(&cred)),
+	)
+	if r1 == 0 || cred == nil {
+		return Credentials{}, fmt.Errorf("CredReadW: %w", callErr)
+	}
+	defer credFree.Call(uintptr(unsafe.Pointer(cred)))
+	if cred.CredentialBlob == nil || cred.CredentialBlobSize == 0 || cred.CredentialBlobSize > maxWindowsCredBlobSize {
+		return Credentials{}, errors.New("empty Windows credential blob")
+	}
+	raw := unsafe.Slice(cred.CredentialBlob, cred.CredentialBlobSize)
+	return decodeCredentials(string(raw))
+}
+
+func deleteOSCredentials(remote string) {
+	target, err := windows.UTF16PtrFromString(winTargetName(remote))
+	if err != nil {
+		return
+	}
+	_, _, _ = credDeleteW.Call(uintptr(unsafe.Pointer(target)), uintptr(credTypeGeneric), 0)
+}

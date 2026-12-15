@@ -73,7 +73,7 @@ jobs:
       - run: go vet ./...
   windows:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
@@ -90,10 +90,8 @@ jobs:
           go-version: '1.27.5'
       - run: go build ./...
       - run: go vet ./...
-      - name: Platform abstraction and database tests
-        run: go test -count=1 -timeout 5m ./internal/platform/... ./internal/store
-      - name: Daemon stop request and identity tests
-        run: go test -count=1 -timeout 5m -run 'TestStopRequest|TestWatchStopMarker|TestDaemonCommandLine' ./internal/daemon
+      - name: Full Windows package test suite
+        run: go test -count=1 -timeout 35m ./internal/... ./scripts/...
       - name: CLI smoke test
         run: |
           set -euo pipefail

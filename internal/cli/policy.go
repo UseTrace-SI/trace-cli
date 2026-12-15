@@ -22,7 +22,7 @@ func (policyGateExit) Error() string { return "the policy check failed" }
 
 func policyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	cmd := &cobra.Command{Use: "policy", Short: "Check commits against the rules in " + policy.File}
-	var rev, policyFile, policyRev, trustRev, format string
+	var rev, policyFile, policyRev, trustRev, format, graphImpactFile string
 	var approved, trustReviewTrailers bool
 	check := &cobra.Command{Use: "check --rev BASE..HEAD", Short: "Check the lines a range of commits added against " + policy.File,
 		Long: "Reads the rules in " + policy.File + " as committed at the range's base (so a pull request cannot change its own " +
@@ -109,8 +109,20 @@ func policyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			for i, cs := range r.Commits {
 				commits[i] = cs.Commit
 			}
+			var graphImpact []policy.GraphImpactSymbol
+			graphImpactLoaded := false
+			if graphImpactFile != "" {
+				graphImpact, err = policy.LoadGraphImpact(graphImpactFile)
+				if err != nil {
+					return err
+				}
+				graphImpactLoaded = true
+			} else if policyNeedsGraph(rules) {
+				graphImpact, graphImpactLoaded = collectCompanionGraphImpact(c.Context(), root, lines)
+			}
 			res, err := policy.Check(rules, policy.Input{Root: root, Commits: commits, Lines: lines, Trust: src.trust,
-				Approved: approved, TrustReviewTrailers: trustReviewTrailers, Tip: r.Range.Tip})
+				Approved: approved, TrustReviewTrailers: trustReviewTrailers, Tip: r.Range.Tip,
+				GraphImpact: graphImpact, GraphImpactLoaded: graphImpactLoaded})
 			if err != nil {
 				return err
 			}
@@ -156,6 +168,7 @@ func policyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	check.Flags().StringVar(&format, "format", "text", "text, json or sarif")
 	check.Flags().BoolVar(&approved, "approved", false, "a human approved the change outside Git (such as an approved pull request)")
 	check.Flags().BoolVar(&trustReviewTrailers, "trust-review-trailers", false, "also accept Reviewed-by commit trailers for require-review (unverified; off by default)")
+	check.Flags().StringVar(&graphImpactFile, "graph-impact", "", "JSON file of modified symbol caller counts for max-unreviewed-ai-callers")
 	cmd.AddCommand(check)
 	return cmd
 }

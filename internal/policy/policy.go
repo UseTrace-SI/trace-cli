@@ -5,7 +5,9 @@ package policy
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"fmt"
+	"os"
 	"path"
 	"sort"
 	"strconv"
@@ -25,12 +27,45 @@ const MaxBytes = 64 << 10
 
 // Rule kinds.
 const (
-	RequireSignedNotes = "require-signed-notes"
-	MaxAIShare         = "max-ai-share"
-	ForbidAgent        = "forbid-agent"
-	ForbidModel        = "forbid-model"
-	RequireReview      = "require-review"
+	RequireSignedNotes     = "require-signed-notes"
+	MaxAIShare             = "max-ai-share"
+	ForbidAgent            = "forbid-agent"
+	ForbidModel            = "forbid-model"
+	RequireReview          = "require-review"
+	MaxUnreviewedAICallers = "max-unreviewed-ai-callers"
+	RequireTestsOnAIImpact = "require-tests-on-ai-impact"
+	ProtectAgentConfigs    = "protect-agent-configs"
 )
+
+// GraphImpactSymbol describes the transitive caller blast radius of one
+// modified symbol (produced by trace-graph impact or --graph-impact JSON).
+type GraphImpactSymbol struct {
+	Path      string `json:"path"`
+	Symbol    string `json:"symbol"`
+	StartLine int    `json:"start_line,omitempty"`
+	EndLine   int    `json:"end_line,omitempty"`
+	Callers   int    `json:"callers"`
+}
+
+// LoadGraphImpact reads a JSON array of GraphImpactSymbol (or an object with a
+// "symbols" array) from file.
+func LoadGraphImpact(file string) ([]GraphImpactSymbol, error) {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return nil, fmt.Errorf("reading graph impact %s: %w", file, err)
+	}
+	var list []GraphImpactSymbol
+	if err := json.Unmarshal(b, &list); err == nil {
+		return list, nil
+	}
+	var wrapped struct {
+		Symbols []GraphImpactSymbol `json:"symbols"`
+	}
+	if err := json.Unmarshal(b, &wrapped); err != nil {
+		return nil, fmt.Errorf("parsing graph impact %s: %w", file, err)
+	}
+	return wrapped.Symbols, nil
+}
 
 // ReviewTrailer is the commit trailer that records a human review.
 const ReviewTrailer = "Reviewed-by"
@@ -44,6 +79,8 @@ type Rule struct {
 	Glob string `json:"glob,omitempty"`
 	// Percent is max-ai-share's limit.
 	Percent float64 `json:"percent,omitempty"`
+	// Count is max-unreviewed-ai-callers's transitive caller threshold.
+	Count int `json:"count,omitempty"`
 	// Name is forbid-agent's agent or forbid-model's model pattern.
 	Name string `json:"name,omitempty"`
 }
@@ -53,6 +90,8 @@ func (r Rule) String() string {
 	switch r.Kind {
 	case MaxAIShare:
 		parts = append(parts, strconv.FormatFloat(r.Percent, 'f', -1, 64)+"%")
+	case MaxUnreviewedAICallers:
+		parts = append(parts, strconv.Itoa(r.Count))
 	case ForbidAgent, ForbidModel:
 		parts = append(parts, r.Name)
 	}
@@ -116,6 +155,24 @@ func Parse(data []byte) ([]Rule, error) {
 		case RequireReview:
 			if len(args) != 1 {
 				return nil, bad("use: %s GLOB", r.Kind)
+			}
+		case MaxUnreviewedAICallers:
+			if len(args) < 1 || len(args) > 2 {
+				return nil, bad("use: %s COUNT [GLOB]", r.Kind)
+			}
+			n, err := strconv.Atoi(args[0])
+			if err != nil || n < 0 {
+				return nil, bad("%q is not a non-negative caller count", args[0])
+			}
+			r.Count = n
+			args = args[1:]
+		case RequireTestsOnAIImpact:
+			if len(args) > 1 {
+				return nil, bad("use: %s [GLOB]", r.Kind)
+			}
+		case ProtectAgentConfigs:
+			if len(args) != 0 {
+				return nil, bad("%s takes no arguments", r.Kind)
 			}
 		default:
 			return nil, bad("unknown rule %q", r.Kind)
@@ -251,6 +308,10 @@ type Input struct {
 	// Tip is the range's last commit; when TrustReviewTrailers is true, its
 	// Reviewed-by trailer covers the whole range.
 	Tip string
+	// GraphImpact carries transitive caller counts for modified symbols (from
+	// trace-graph or --graph-impact) used by max-unreviewed-ai-callers.
+	GraphImpact       []GraphImpactSymbol
+	GraphImpactLoaded bool
 }
 
 // Result is the outcome of a check.
@@ -378,10 +439,155 @@ func Check(rules []Rule, in Input) (Result, error) {
 				x.Commit, x.Path, x.StartLine, x.EndLine = run[0].Commit, run[0].Path, run[0].Line, run[len(run)-1].Line
 				res.Violations = append(res.Violations, x)
 			}
+		case MaxUnreviewedAICallers:
+			if in.Approved {
+				continue
+			}
+			aiByPath := map[string][]report.Line{}
+			for _, l := range in.Lines {
+				if l.Class == report.AI && Match(rule.Glob, l.Path) {
+					aiByPath[l.Path] = append(aiByPath[l.Path], l)
+				}
+			}
+			if len(aiByPath) == 0 {
+				continue
+			}
+			if !in.GraphImpactLoaded {
+				res.Violations = append(res.Violations, v("graph impact unavailable for AI-modified files (pass --graph-impact or install trace-graph)"))
+				continue
+			}
+			for _, sym := range in.GraphImpact {
+				if sym.Callers <= rule.Count || !Match(rule.Glob, sym.Path) {
+					continue
+				}
+				lines := aiByPath[sym.Path]
+				if len(lines) == 0 {
+					continue
+				}
+				// If symbol line bounds are provided, check overlap with AI lines.
+				matchedLine := lines[0]
+				if sym.StartLine > 0 {
+					end := sym.EndLine
+					if end < sym.StartLine {
+						end = sym.StartLine
+					}
+					found := false
+					for _, l := range lines {
+						if l.Line >= sym.StartLine && l.Line <= end {
+							matchedLine = l
+							found = true
+							break
+						}
+					}
+					if !found {
+						continue
+					}
+				}
+				x := v(fmt.Sprintf("unreviewed AI change to %s has %d transitive callers (limit %d)", sym.Symbol, sym.Callers, rule.Count))
+				x.Commit = matchedLine.Commit
+				x.Path = sym.Path
+				if sym.StartLine > 0 {
+					x.StartLine = sym.StartLine
+					x.EndLine = max(sym.StartLine, sym.EndLine)
+				} else {
+					x.StartLine = matchedLine.Line
+					x.EndLine = matchedLine.Line
+				}
+				res.Violations = append(res.Violations, x)
+			}
+		case RequireTestsOnAIImpact:
+			if in.Approved {
+				continue
+			}
+			hasTestChange := false
+			for _, l := range in.Lines {
+				if isTestPath(l.Path) {
+					hasTestChange = true
+					break
+				}
+			}
+			if hasTestChange {
+				continue
+			}
+			var prodAI []report.Line
+			for _, l := range in.Lines {
+				if l.Class == report.AI && !isTestPath(l.Path) && Match(rule.Glob, l.Path) {
+					prodAI = append(prodAI, l)
+				}
+			}
+			if len(prodAI) > 0 {
+				runList := runs(prodAI)
+				first := runList[0]
+				x := v("AI modified production code without matching test changes in the range (add tests or pass --approved)")
+				x.Commit = first[0].Commit
+				x.Path = first[0].Path
+				x.StartLine = first[0].Line
+				x.EndLine = first[len(first)-1].Line
+				res.Violations = append(res.Violations, x)
+			}
+		case ProtectAgentConfigs:
+			if in.Approved {
+				continue
+			}
+			var hits []report.Line
+			for _, l := range in.Lines {
+				if l.Class == report.AI && isProtectedAgentConfig(l.Path) {
+					hits = append(hits, l)
+				}
+			}
+			for _, run := range runs(hits) {
+				x := v("unreviewed AI edit to protected agent/policy configuration (rules-file backdoor protection; pass --approved)")
+				x.Commit, x.Path, x.StartLine, x.EndLine = run[0].Commit, run[0].Path, run[0].Line, run[len(run)-1].Line
+				res.Violations = append(res.Violations, x)
+			}
 		}
 	}
 	res.Passed = len(res.Violations) == 0
 	return res, nil
+}
+
+var protectedAgentConfigGlobs = []string{
+	".cursorrules",
+	".cursor/**",
+	"CLAUDE.md",
+	"**/CLAUDE.md",
+	".claude/**",
+	"AGENTS.md",
+	"**/AGENTS.md",
+	".windsurfrules",
+	".github/copilot-instructions.md",
+	".github/instructions/**",
+	".mcp.json",
+	".trace-policy",
+	".trace-keys",
+}
+
+func isProtectedAgentConfig(p string) bool {
+	for _, g := range protectedAgentConfigGlobs {
+		if Match(g, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func isTestPath(p string) bool {
+	lower := strings.ToLower(p)
+	base := path.Base(lower)
+	if strings.HasSuffix(base, "_test.go") ||
+		strings.Contains(base, ".test.") ||
+		strings.Contains(base, ".spec.") ||
+		strings.HasPrefix(base, "test_") ||
+		strings.HasSuffix(base, "_test.py") ||
+		strings.HasSuffix(base, "_test.rs") {
+		return true
+	}
+	for _, seg := range strings.Split(lower, "/") {
+		if seg == "test" || seg == "tests" || seg == "__tests__" || seg == "spec" {
+			return true
+		}
+	}
+	return false
 }
 
 func message(rule Rule, l report.Line, trustTrailers bool) string {

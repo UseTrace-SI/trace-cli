@@ -10,14 +10,20 @@ import (
 )
 
 var ruleDescriptions = map[string]string{
-	RequireSignedNotes: "Every commit adding lines has a valid Trace note signed by a key in .trace-keys",
-	MaxAIShare:         "The AI share of added lines stays within a limit",
-	ForbidAgent:        "Lines are not written by a forbidden agent",
-	ForbidModel:        "Lines are not written with a forbidden model",
-	RequireReview:      "AI lines carry a human review",
+	RequireSignedNotes:     "Every commit adding lines has a valid Trace note signed by a key in .trace-keys",
+	MaxAIShare:             "The AI share of added lines stays within a limit",
+	ForbidAgent:            "Lines are not written by a forbidden agent",
+	ForbidModel:            "Lines are not written with a forbidden model",
+	RequireReview:          "AI lines carry a human review",
+	MaxUnreviewedAICallers: "Unreviewed AI edits do not exceed the transitive call-graph caller limit",
+	RequireTestsOnAIImpact: "AI production edits include test changes or verified human review",
+	ProtectAgentConfigs:    "AI edits to agent rules, hooks, MCP or policy configs require verified human review",
 }
 
-var ruleOrder = []string{RequireSignedNotes, MaxAIShare, ForbidAgent, ForbidModel, RequireReview}
+var ruleOrder = []string{
+	RequireSignedNotes, MaxAIShare, ForbidAgent, ForbidModel, RequireReview,
+	MaxUnreviewedAICallers, RequireTestsOnAIImpact, ProtectAgentConfigs,
+}
 
 // SARIF renders a result as a SARIF 2.1.0 log, one result per violation.
 func SARIF(res Result) ([]byte, error) {

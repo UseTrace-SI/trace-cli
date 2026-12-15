@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
@@ -180,17 +179,6 @@ func writeFallbackCredentialsMap(entries map[string]Credentials) error {
 
 const osCredentialTimeout = 10 * time.Second
 
-func deleteOSCredentials(remote string) {
-	ctx, cancel := context.WithTimeout(context.Background(), osCredentialTimeout)
-	defer cancel()
-	switch runtime.GOOS {
-	case "darwin":
-		_ = exec.CommandContext(ctx, "security", "delete-generic-password", "-a", remote, "-s", service).Run()
-	case "linux":
-		_ = exec.CommandContext(ctx, "secret-tool", "clear", service, remote).Run()
-	}
-}
-
 func pruneFallbackCredential(remote string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -214,25 +202,17 @@ func SaveCredentials(remote string, credentials Credentials) error {
 	if remote == "" || err != nil {
 		return errors.New("missing sync credentials")
 	}
-	saveCtx, saveCancel := context.WithTimeout(context.Background(), osCredentialTimeout)
-	cmd, cmdErr := credentialSaveCommandContext(saveCtx, runtime.GOOS, remote, value)
-	if cmdErr == nil {
-		runErr := cmd.Run()
-		saveCancel()
-		if runErr == nil {
-			if stored, loadErr := loadOSCredentials(remote); loadErr == nil && stored == credentials {
-				pruneFallbackCredential(remote)
-				return nil
-			}
+	if saveErr := saveOSCredentials(remote, value); saveErr == nil {
+		if stored, loadErr := loadOSCredentials(remote); loadErr == nil && stored == credentials {
+			pruneFallbackCredential(remote)
+			return nil
 		}
-	} else {
-		saveCancel()
 	}
 	// Remove any older OS keychain entry so a stale token cannot shadow the
 	// newer fallback credential once the keychain becomes accessible again.
 	deleteOSCredentials(remote)
-	// Headless Linux (SSH/WSL/Docker without D-Bus secret-tool) or Windows:
-	// fall back safely to a private mode-0600 file in $TRACE_HOME.
+	// Headless Linux (SSH/WSL/Docker without D-Bus secret-tool) or restricted
+	// Windows sessions: fall back safely to a private mode-0600 file in $TRACE_HOME.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	unlock, err := credentialLock(ctx, "credentials-file.lock")
@@ -311,25 +291,6 @@ func LoadToken(remote string) (string, error) {
 		return "", err
 	}
 	return credentials.AccessToken, nil
-}
-
-func loadOSCredentials(remote string) (Credentials, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), osCredentialTimeout)
-	defer cancel()
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "darwin":
-		cmd = exec.CommandContext(ctx, "security", "find-generic-password", "-a", remote, "-s", service, "-w")
-	case "linux":
-		cmd = exec.CommandContext(ctx, "secret-tool", "lookup", service, remote)
-	default:
-		return Credentials{}, errors.New("OS credential store is not supported")
-	}
-	b, err := cmd.Output()
-	if err != nil {
-		return Credentials{}, fmt.Errorf("loading token from OS credential store: %w", err)
-	}
-	return decodeCredentials(string(b))
 }
 
 func LoadCredentials(remote string) (Credentials, error) {

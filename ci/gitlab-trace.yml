@@ -1,0 +1,56 @@
+# GitLab CI template for Trace provenance reports, .trace-policy enforcement,
+# SARIF upload and post-merge Git note carry.
+#
+# Usage in .gitlab-ci.yml:
+#   include:
+#     - local: ci/gitlab-trace.yml
+
+variables:
+  TRACE_BIN: "trace"
+  TRACE_FAIL_ON_POLICY: "true"
+
+trace:merge_request:
+  stage: test
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  variables:
+    GIT_DEPTH: 0
+  script:
+    - set -eu
+    - BASE_SHA="${CI_MERGE_REQUEST_DIFF_BASE_SHA:-$CI_COMMIT_BEFORE_SHA}"
+    - HEAD_SHA="$CI_COMMIT_SHA"
+    - "$TRACE_BIN" notes fetch origin || echo "trace: no remote notes found"
+    - "$TRACE_BIN" report --rev "$BASE_SHA..$HEAD_SHA" --trust-rev "$BASE_SHA" --format markdown > trace-report.md
+    - cat trace-report.md
+    - |
+      if git cat-file -e "$BASE_SHA:.trace-policy" 2>/dev/null; then
+        CODE=0
+        "$TRACE_BIN" policy check --rev "$BASE_SHA..$HEAD_SHA" > trace-policy.txt || CODE=$?
+        cat trace-policy.txt
+        if [ "$CODE" -gt 2 ] || [ "$CODE" -eq 1 ]; then
+          exit 1
+        fi
+        "$TRACE_BIN" policy check --rev "$BASE_SHA..$HEAD_SHA" --format sarif > trace-policy.sarif || [ $? -eq 2 ]
+        if [ "$CODE" -eq 2 ] && [ "$TRACE_FAIL_ON_POLICY" = "true" ]; then
+          exit 1
+        fi
+      fi
+  artifacts:
+    when: always
+    paths:
+      - trace-report.md
+      - trace-policy.txt
+      - trace-policy.sarif
+    expire_in: 30 days
+
+trace:notes_carry:
+  stage: deploy
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_MERGE_REQUEST_SOURCE_BRANCH_SHA
+  variables:
+    GIT_DEPTH: 0
+  script:
+    - set -eu
+    - "$TRACE_BIN" notes fetch origin || true
+    - "$TRACE_BIN" notes carry --from "$CI_MERGE_REQUEST_DIFF_BASE_SHA..$CI_MERGE_REQUEST_SOURCE_BRANCH_SHA" --to "$CI_COMMIT_SHA"
+    - "$TRACE_BIN" notes push origin
