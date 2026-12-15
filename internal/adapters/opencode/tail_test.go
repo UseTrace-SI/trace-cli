@@ -238,7 +238,7 @@ func TestPollOpenCodeV2Layout(t *testing.T) {
 		`CREATE TABLE session_v2 (id TEXT PRIMARY KEY, directory TEXT)`,
 		`CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, time_updated INTEGER, data TEXT)`,
 		`CREATE TABLE session_part (message_id TEXT, session_id TEXT, ordinal INTEGER, type TEXT, call_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT)`,
-		`INSERT INTO session_v2 VALUES ('s','` + testpath.Abs(testpath.Abs("/repo")) + `'),('other','` + testpath.Abs("/other") + `')`,
+		`INSERT INTO session_v2 VALUES ('s','` + testpath.Abs("/repo") + `'),('other','` + testpath.Abs("/other") + `')`,
 		`INSERT INTO session_message VALUES ('u','s','user',1,1,1,'{"text":"fix","files":[]}'),('a','s','assistant',2,2,2,'{"agent":"build"}'),('x','other','user',1,1,1,'{"text":"other"}')`,
 		`INSERT INTO session_part VALUES ('a','s',0,'reasoning',NULL,2,3,'{"type":"reasoning","text":"plan","time":{"start":2,"end":3}}')`,
 		`INSERT INTO session_part VALUES ('a','s',1,'tool','c1',3,4,'{"type":"tool","name":"write","state":{"status":"completed","input":{"path":"main.go","content":"x"}}}')`,

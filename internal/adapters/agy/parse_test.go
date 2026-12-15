@@ -30,7 +30,8 @@ func TestHookFixtureReplay(t *testing.T) {
 		if err := json.Unmarshal(scanner.Bytes(), &row); err != nil {
 			t.Fatal(err)
 		}
-		events, err := Parse(row.Event, row.Payload, testpath.Abs("/repo"))
+		payload := bytes.ReplaceAll(row.Payload, []byte(`"/repo/main.go"`), []byte(testpath.JSON("/repo/main.go")))
+		events, err := Parse(row.Event, payload, testpath.Abs("/repo"))
 		if err != nil || len(events) != 1 {
 			t.Fatalf("event=%s events=%+v err=%v", row.Event, events, err)
 		}

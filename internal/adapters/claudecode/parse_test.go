@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/UseTrace-SI/trace-cli/internal/event"
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
 func TestParse(t *testing.T) {
@@ -96,11 +97,11 @@ func TestLifecycleBoundaries(t *testing.T) {
 		{"SessionEnd", `{"session_id":"s"}`, []event.Kind{event.ToolEdit, event.TurnEnd, event.SessionEnd}},
 		{"StopFailure", `{"session_id":"s","agent_id":"child"}`, nil},
 		{"Stop", `{"session_id":"s","agent_id":"child"}`, nil},
-		{"PostToolUse", `{"session_id":"s","agent_id":"child","cwd":"/repo/sub","tool_name":"Write","tool_input":{"file_path":"a.go"}}`, []event.Kind{event.ToolEdit}},
+		{"PostToolUse", `{"session_id":"s","agent_id":"child","cwd":` + testpath.JSON("/repo/sub") + `,"tool_name":"Write","tool_input":{"file_path":"a.go"}}`, []event.Kind{event.ToolEdit}},
 		{"SessionStart", `{}`, nil},
 	} {
 		t.Run(tc.name+tc.body, func(t *testing.T) {
-			got, err := ParseEvents(tc.name, []byte(tc.body), "/repo")
+			got, err := ParseEvents(tc.name, []byte(tc.body), testpath.Abs("/repo"))
 			if err != nil || len(got) != len(tc.want) {
 				t.Fatalf("events: %+v, %v", got, err)
 			}
@@ -109,7 +110,7 @@ func TestLifecycleBoundaries(t *testing.T) {
 					t.Fatalf("events: %+v", got)
 				}
 			}
-			if tc.name == "PostToolUse" && (len(got[0].Paths) != 1 || got[0].Paths[0] != "/repo/sub/a.go") {
+			if tc.name == "PostToolUse" && (len(got[0].Paths) != 1 || got[0].Paths[0] != testpath.Abs("/repo/sub/a.go")) {
 				t.Fatalf("relative path: %+v", got)
 			}
 		})
