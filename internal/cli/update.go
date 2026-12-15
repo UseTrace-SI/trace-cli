@@ -258,13 +258,25 @@ func updateCommand(jsonOutput *bool, current string) *cobra.Command {
 	}
 }
 
+func envTruthy(v string) bool {
+	s := strings.ToLower(strings.TrimSpace(v))
+	return s == "1" || s == "true" || s == "yes"
+}
+
 func updateChecksDisabled(getenv func(string) string) bool {
-	return getenv("TRACE_NO_UPDATE_CHECK") == "1"
+	return envTruthy(getenv("TRACE_NO_UPDATE_CHECK")) ||
+		envTruthy(getenv("DO_NOT_TRACK")) ||
+		envTruthy(getenv("TRACE_OFFLINE"))
 }
 
 func inCI(getenv func(string) string) bool {
-	v := strings.ToLower(strings.TrimSpace(getenv("CI")))
-	return v != "" && v != "0" && v != "false"
+	for _, key := range []string{"CI", "GITHUB_ACTIONS", "GITLAB_CI", "BUILDKITE", "JENKINS_URL", "CIRCLECI", "TF_BUILD"} {
+		v := strings.ToLower(strings.TrimSpace(getenv(key)))
+		if v != "" && v != "0" && v != "false" {
+			return true
+		}
+	}
+	return false
 }
 
 // noticeSkippedCommands never print the automatic notice: they serve

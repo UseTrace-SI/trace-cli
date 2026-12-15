@@ -650,3 +650,131 @@ func TestCommitAttributionRoundTripsThroughSync(t *testing.T) {
 		t.Fatalf("older commit row recovered as %v, %v", missing, err)
 	}
 }
+
+func TestSyncOversizedTurnNeverDeadlocksFreeTier(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		hasConfig bool
+		proMode   bool
+	}{
+		{"team negotiates /api/config syncLimits", true, false},
+		{"team recovers from 413 without /api/config", false, false},
+		{"pro mode shrinks and re-seals oversized row", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			traceDir := t.TempDir()
+			db, err := store.Open(filepath.Join(traceDir, "trace.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			blobs, err := blob.Open(filepath.Join(traceDir, "objects"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			hugeReasoning := strings.Repeat("thinking step details ", 30000) // ~660 KiB
+			hugeTools := `["` + strings.Repeat("tool_arg_", 4000) + `","read","edit"]`
+			if _, err := db.Exec("INSERT INTO sessions(id,agent,worktree,started_at) VALUES('S1','claude-code','/w',1)"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec("INSERT INTO turns(id,session_id,seq,prompt,reasoning,tool_calls,started_at) VALUES('T1','S1',1,'big turn 1',?,?,1)", hugeReasoning, hugeTools); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec("INSERT INTO turns(id,session_id,seq,prompt,reasoning,tool_calls,started_at) VALUES('T2','S1',2,'big turn 2',?,?,2)", hugeReasoning, hugeTools); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec("INSERT INTO turns(id,session_id,seq,prompt,started_at) VALUES('T3','S1',3,'small follow-up',3)"); err != nil {
+				t.Fatal(err)
+			}
+
+			const freeLimit = 512 * 1024
+			var cipher *Cipher
+			mode := "team"
+			if tc.proMode {
+				mode = "pro"
+				cipher, err = Derive("a long test passphrase for sync", bytes.Repeat([]byte{9}, 32))
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			var saw413 int
+			uploadedTurns := map[string]Row{}
+			client := &Client{
+				Config:   Config{Endpoint: "https://usetrace.si", Remote: "owner/repo", Mode: mode},
+				Token:    "tok",
+				Cipher:   cipher,
+				TraceDir: traceDir,
+				DB:       db.DB,
+				Blobs:    blobs,
+				HTTP: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					switch r.URL.Path {
+					case "/api/config":
+						if !tc.hasConfig {
+							return &http.Response{StatusCode: http.StatusNotFound, Status: "404 Not Found", Body: io.NopCloser(strings.NewReader(`{"error":"not_found"}`)), Header: make(http.Header)}, nil
+						}
+						return response(`{"syncLimits":{"rowRequestBytes":524288,"blobBytes":262144}}`), nil
+					case "/v1/sync/blobs/have":
+						return response(`{"need":[]}`), nil
+					case "/v1/sync/rows":
+						rawBody, err := io.ReadAll(r.Body)
+						if err != nil {
+							return nil, err
+						}
+						if len(rawBody) > freeLimit {
+							saw413++
+							return &http.Response{StatusCode: http.StatusRequestEntityTooLarge, Status: "413 Payload Too Large", Body: io.NopCloser(strings.NewReader(`{"error":"request_too_large"}`)), Header: make(http.Header)}, nil
+						}
+						var req struct {
+							Rows []Row `json:"rows"`
+						}
+						if err := json.Unmarshal(rawBody, &req); err != nil {
+							return nil, err
+						}
+						for _, row := range req.Rows {
+							if row.Table == "turns" {
+								uploadedTurns[row.ID] = row
+							}
+						}
+						return response(`{"stored":1}`), nil
+					default:
+						return nil, fmt.Errorf("unexpected sync path %s", r.URL.Path)
+					}
+				})},
+			}
+			_, rowCount, err := client.Sync(context.Background())
+			if err != nil {
+				t.Fatalf("Sync deadlocked or failed on oversized row: %v", err)
+			}
+			if rowCount != 4 { // S1, T1, T2, T3
+				t.Fatalf("rowCount = %d, want 4", rowCount)
+			}
+			if saw413 != 1 {
+				t.Fatalf("expected exactly 1 HTTP 413 to trigger limit negotiation/caching across two oversized turns, got %d", saw413)
+			}
+			t1Row, ok := uploadedTurns["T1"]
+			if !ok || uploadedTurns["T2"].ID != "T2" || uploadedTurns["T3"].ID != "T3" {
+				t.Fatalf("missing uploaded turns: %+v", uploadedTurns)
+			}
+			raw := t1Row.Data
+			if tc.proMode {
+				raw, err = cipher.Open(t1Row.Ciphertext, "turns:T1")
+				if err != nil {
+					t.Fatalf("decrypting shrunk pro row: %v", err)
+				}
+			}
+			var decoded map[string]any
+			if err := json.Unmarshal(raw, &decoded); err != nil {
+				t.Fatalf("decoding uploaded T1: %v", err)
+			}
+			if gotReason, _ := decoded["reasoning"].(string); !strings.Contains(gotReason, syncTruncatedSuffix) {
+				t.Fatalf("expected truncation marker in uploaded reasoning, len=%d", len(gotReason))
+			}
+			// Local SQLite history must remain completely untouched.
+			var localReasoning string
+			if err := db.QueryRow("SELECT reasoning FROM turns WHERE id='T1'").Scan(&localReasoning); err != nil || localReasoning != hugeReasoning {
+				t.Fatalf("local reasoning mutated: len=%d want %d err=%v", len(localReasoning), len(hugeReasoning), err)
+			}
+		})
+	}
+}

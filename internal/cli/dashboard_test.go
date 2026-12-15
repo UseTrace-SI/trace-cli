@@ -165,3 +165,42 @@ func TestDashboardEmptyListsEncodeAsArrays(t *testing.T) {
 		}
 	}
 }
+
+func TestDashboardRedactsSecretsAndHidesExcludedPaths(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "trace.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	secret := "ghp_0123456789abcdef0123456789abcdef0123"
+	for _, stmt := range []struct {
+		query string
+		args  []any
+	}{
+		{"INSERT INTO sessions(id,agent,worktree,started_at) VALUES('s1','claude-code','/w',1)", nil},
+		{"INSERT INTO turns(id,session_id,seq,prompt,started_at) VALUES('t1','s1',1,?,1)", []any{"use token " + secret}},
+		{"INSERT INTO keyframes(id,seq,manifest_hash,turn_id,created_at) VALUES('k1',1,'h','t1',1)", nil},
+		{"INSERT INTO comments(id,turn_id,file,line,body,at) VALUES('c1','t1','main.go',1,?,1)", []any{"leaked " + secret}},
+		{"INSERT INTO comments(id,turn_id,file,line,body,at) VALUES('c2','t1','.env',1,'secret env note',2)", nil},
+		{"INSERT INTO ops(id,turn_id,session_id,path,kind,source,at) VALUES('o1','t1','s1','main.go','modify','tool',1)", nil},
+		{"INSERT INTO ops(id,turn_id,session_id,path,kind,source,at) VALUES('o2','t1','s1','.env','modify','tool',2)", nil},
+	} {
+		if _, err := db.Exec(stmt.query, stmt.args...); err != nil {
+			t.Fatalf("%s: %v", stmt.query, err)
+		}
+	}
+	h := newDashboardHandler(db.DB, 8787, testDashboardToken)
+	for _, endpoint := range []string{"/api/log", "/api/comments", "/api/timeline"} {
+		rec := dashboardRequest(h, http.MethodGet, endpoint, "127.0.0.1:8787", validDashboardCookie())
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status %d", endpoint, rec.Code)
+		}
+		body := rec.Body.String()
+		if strings.Contains(body, secret) {
+			t.Fatalf("%s leaked raw secret: %s", endpoint, body)
+		}
+		if strings.Contains(body, `".env"`) {
+			t.Fatalf("%s exposed excluded credential path: %s", endpoint, body)
+		}
+	}
+}

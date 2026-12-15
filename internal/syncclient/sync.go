@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
@@ -28,6 +29,21 @@ const rowBatchSize = 40
 const blobHaveBatchSize = 500
 const targetRowRequestBytes = 128 << 10
 const maxRowRequestBytes = 7 << 20
+
+// Conservative Free-tier ceilings (Cloudflare Workers Free profile in
+// trace-platform/src/limits.ts). When a row or legacy unchunked blob exceeds
+// these bounds, Sync lazily negotiates /api/config syncLimits (and falls back
+// gracefully on HTTP 413) so the sync cursor never deadlocks.
+const freeRowRequestBytes = 500 << 10
+const freeBlobBytes = 256 << 10
+const minRowRequestBytes = 64 << 10
+const syncTruncatedSuffix = "\n… [truncated for sync payload limit]"
+
+type serverLimits struct {
+	fetched         bool
+	rowRequestBytes int
+	blobBytes       int
+}
 
 var tables = append([]string(nil), store.HistoryTables[:len(store.HistoryTables)-1]...)
 
@@ -244,7 +260,8 @@ func (c *Client) Sync(ctx context.Context) (blobTotal int, rowTotal int, resultE
 	if state.Target != target {
 		state = State{Target: target, Cursors: map[string]string{}}
 	}
-	blobs, err := c.syncBlobs(ctx)
+	limits := &serverLimits{rowRequestBytes: maxRowRequestBytes, blobBytes: 8 << 20}
+	blobs, err := c.syncBlobsWithLimits(ctx, limits)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -256,21 +273,16 @@ func (c *Client) Sync(ctx context.Context) (blobTotal int, rowTotal int, resultE
 			limit = rowBatchSize / 2
 		}
 		for {
-			rows, cursors, err := readRows(c.DB, c.Blobs, table, state.Cursors[table], limit)
+			plainRows, cursors, err := readRows(c.DB, c.Blobs, table, state.Cursors[table], limit)
 			if err != nil {
 				return blobs, rowCount, err
 			}
-			if len(rows) == 0 {
+			if len(plainRows) == 0 {
 				break
 			}
-			if c.Cipher != nil {
-				for i := range rows {
-					rows[i].Ciphertext, err = c.Cipher.Seal(rows[i].Data, rows[i].Table+":"+rows[i].ID)
-					if err != nil {
-						return blobs, rowCount, err
-					}
-					rows[i].Data = nil
-				}
+			rows, err := c.prepareRowsForUpload(plainRows)
+			if err != nil {
+				return blobs, rowCount, err
 			}
 			request := map[string]any{"repo": c.Config.Remote, "mode": c.Config.Mode, "rows": []Row{}}
 			if c.Cipher != nil {
@@ -281,13 +293,49 @@ func (c *Client) Sync(ctx context.Context) (blobTotal int, rowTotal int, resultE
 				return blobs, rowCount, fmt.Errorf("encoding sync batch header: %w", err)
 			}
 			for start := 0; start < len(rows); {
-				end, err := rowBatchEnd(rows, start, len(header))
+				rowLimit := limits.rowRequestBytes
+				if singleRowSize(rows[start])+len(header) > rowLimit {
+					shrunk, shrinkErr := c.fitRowToLimit(plainRows[start], rowLimit-len(header))
+					if shrinkErr != nil {
+						return blobs, rowCount, shrinkErr
+					}
+					rows[start] = shrunk
+				}
+				end, err := rowBatchEndWithLimit(rows, start, len(header), rowLimit)
 				if err != nil {
 					return blobs, rowCount, err
 				}
-				request["rows"] = rows[start:end]
-				if err := c.post(ctx, "/v1/sync/rows", request, nil); err != nil {
-					return blobs, rowCount, err
+				for {
+					request["rows"] = rows[start:end]
+					postErr := c.post(ctx, "/v1/sync/rows", request, nil)
+					if postErr == nil {
+						break
+					}
+					if !isPayloadTooLarge(postErr) {
+						return blobs, rowCount, postErr
+					}
+					// Server rejected the batch with 413. Lazily negotiate
+					// /api/config syncLimits once, then split/shrink so the
+					// cursor never deadlocks and subsequent oversized rows fit
+					// proactively without additional 413s.
+					c.ensureServerLimits(ctx, limits)
+					if end-start > 1 {
+						end = start + (end-start)/2
+						continue
+					}
+					nextLimit := min(limits.rowRequestBytes, freeRowRequestBytes)
+					if singleRowSize(rows[start])+len(header) <= nextLimit {
+						nextLimit = max(minRowRequestBytes, (singleRowSize(rows[start])+len(header))/2)
+					}
+					if singleRowSize(rows[start])+len(header) <= minRowRequestBytes {
+						return blobs, rowCount, postErr
+					}
+					limits.rowRequestBytes = nextLimit
+					shrunk, shrinkErr := c.fitRowToLimit(plainRows[start], nextLimit-len(header))
+					if shrinkErr != nil {
+						return blobs, rowCount, postErr
+					}
+					rows[start] = shrunk
 				}
 				state.Cursors[table] = cursors[end-1]
 				if err := saveState(statePath, state); err != nil {
@@ -296,7 +344,7 @@ func (c *Client) Sync(ctx context.Context) (blobTotal int, rowTotal int, resultE
 				rowCount += end - start
 				start = end
 			}
-			if len(rows) < limit {
+			if len(plainRows) < limit {
 				break
 			}
 		}
@@ -304,7 +352,198 @@ func (c *Client) Sync(ctx context.Context) (blobTotal int, rowTotal int, resultE
 	return blobs, rowCount, nil
 }
 
-func rowBatchEnd(rows []Row, start, headerBytes int) (int, error) {
+func (c *Client) prepareRowsForUpload(plainRows []Row) ([]Row, error) {
+	rows := make([]Row, len(plainRows))
+	for i, pr := range plainRows {
+		row := pr
+		if c.Cipher != nil {
+			sealed, err := c.Cipher.Seal(pr.Data, pr.Table+":"+pr.ID)
+			if err != nil {
+				return nil, err
+			}
+			row.Ciphertext = sealed
+			row.Data = nil
+		}
+		rows[i] = row
+	}
+	return rows, nil
+}
+
+func (c *Client) ensureServerLimits(ctx context.Context, limits *serverLimits) {
+	if limits.fetched {
+		return
+	}
+	limits.fetched = true
+	u := strings.TrimRight(c.Config.Endpoint, "/") + "/api/config"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return
+	}
+	resp, err := c.httpClient().Do(req)
+	if err != nil {
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return
+	}
+	var cfg struct {
+		SyncLimits struct {
+			RowRequestBytes int `json:"rowRequestBytes"`
+			BlobBytes       int `json:"blobBytes"`
+		} `json:"syncLimits"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&cfg); err != nil {
+		return
+	}
+	if cfg.SyncLimits.RowRequestBytes > 0 {
+		// Leave a small 4 KiB safety cushion for JSON framing variance.
+		capped := cfg.SyncLimits.RowRequestBytes - 4096
+		if capped < minRowRequestBytes {
+			capped = cfg.SyncLimits.RowRequestBytes
+		}
+		if capped > 0 && capped < limits.rowRequestBytes {
+			limits.rowRequestBytes = capped
+		}
+	}
+	if cfg.SyncLimits.BlobBytes > 0 && cfg.SyncLimits.BlobBytes < limits.blobBytes {
+		limits.blobBytes = cfg.SyncLimits.BlobBytes
+	}
+}
+
+func isPayloadTooLarge(err error) bool {
+	var re *RemoteError
+	return errors.As(err, &re) && re.StatusCode == http.StatusRequestEntityTooLarge
+}
+
+func singleRowSize(row Row) int {
+	b, err := json.Marshal(row)
+	if err != nil {
+		return maxRowRequestBytes + 1
+	}
+	return len(b)
+}
+
+func (c *Client) fitRowToLimit(plainRow Row, maxEncodedRowBytes int) (Row, error) {
+	if maxEncodedRowBytes < 1024 {
+		return Row{}, fmt.Errorf("sync row %s exceeds the request size limit", plainRow.ID)
+	}
+	budget := maxEncodedRowBytes - 256
+	if c.Cipher != nil {
+		// Base64 + AES-GCM adds ~33% plus nonce/tag overhead.
+		budget = (budget * 3) / 4
+	}
+	for attempt := 0; attempt < 8 && budget >= 512; attempt++ {
+		trimmedData, changed := shrinkRowData(plainRow.Table, plainRow.Data, budget)
+		candidate := Row{Table: plainRow.Table, ID: plainRow.ID, Data: trimmedData}
+		if c.Cipher != nil {
+			sealed, err := c.Cipher.Seal(trimmedData, plainRow.Table+":"+plainRow.ID)
+			if err != nil {
+				return Row{}, err
+			}
+			candidate.Ciphertext = sealed
+			candidate.Data = nil
+		}
+		if singleRowSize(candidate) <= maxEncodedRowBytes {
+			return candidate, nil
+		}
+		if !changed {
+			break
+		}
+		budget = (budget * 3) / 4
+	}
+	return Row{}, fmt.Errorf("sync row %s exceeds the request size limit", plainRow.ID)
+}
+
+var shrinkableRowFields = []string{"reasoning", "tool_calls", "content", "prompt", "files_read", "body", "detail"}
+
+func shrinkRowData(table string, raw []byte, maxBytes int) ([]byte, bool) {
+	if len(raw) <= maxBytes {
+		return raw, false
+	}
+	var obj map[string]any
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return raw, false
+	}
+	target := obj
+	if table == "sync_updates" {
+		if inner, ok := obj["data"].(map[string]any); ok {
+			target = inner
+		}
+	}
+	excess := len(raw) - maxBytes
+	changed := false
+	// Trim the largest shrinkable text fields first until the excess is covered.
+	type candidate struct {
+		field string
+		size  int
+	}
+	var fields []candidate
+	for _, f := range shrinkableRowFields {
+		if s, ok := target[f].(string); ok && len(s) > len(syncTruncatedSuffix)+64 {
+			fields = append(fields, candidate{field: f, size: len(s)})
+		}
+	}
+	sort.Slice(fields, func(i, j int) bool { return fields[i].size > fields[j].size })
+	for _, f := range fields {
+		if excess <= 0 {
+			break
+		}
+		s := target[f.field].(string)
+		keep := len(s) - excess - len(syncTruncatedSuffix) - 32
+		if keep < 64 {
+			keep = 64
+		}
+		shrunk := truncateSyncField(f.field, s, keep)
+		if len(shrunk) < len(s) {
+			target[f.field] = shrunk
+			excess -= len(s) - len(shrunk)
+			changed = true
+		}
+	}
+	if !changed {
+		return raw, false
+	}
+	out, err := json.Marshal(obj)
+	if err != nil {
+		return raw, false
+	}
+	return out, true
+}
+
+func truncateSyncField(field, value string, keep int) string {
+	// Keep JSON array fields valid JSON when trimming.
+	if (field == "tool_calls" || field == "files_read") && strings.HasPrefix(strings.TrimSpace(value), "[") {
+		var items []any
+		if err := json.Unmarshal([]byte(value), &items); err == nil {
+			for len(items) > 0 {
+				b, err := json.Marshal(items)
+				if err == nil && len(b) <= keep {
+					return string(b)
+				}
+				if len(items) == 1 {
+					items = items[:0]
+					break
+				}
+				items = items[:len(items)/2]
+			}
+			return "[]"
+		}
+	}
+	if keep <= 0 {
+		return strings.TrimSpace(syncTruncatedSuffix)
+	}
+	if keep >= len(value) {
+		return value
+	}
+	cut := keep
+	for cut > 0 && !utf8.ValidString(value[:cut]) {
+		cut--
+	}
+	return value[:cut] + syncTruncatedSuffix
+}
+
+func rowBatchEndWithLimit(rows []Row, start, headerBytes, maxBytes int) (int, error) {
 	size := headerBytes
 	end := start
 	for end < len(rows) {
@@ -316,7 +555,7 @@ func rowBatchEnd(rows []Row, start, headerBytes int) (int, error) {
 		if end > start {
 			additional++ // comma between rows
 		}
-		if size+additional > maxRowRequestBytes || (end > start && size+additional > targetRowRequestBytes) {
+		if size+additional > maxBytes || (end > start && size+additional > targetRowRequestBytes) {
 			break
 		}
 		size += additional
@@ -482,6 +721,10 @@ func readRows(db *sql.DB, bs *blob.Store, table, after string, limit int) ([]Row
 }
 
 func (c *Client) syncBlobs(ctx context.Context) (int, error) {
+	return c.syncBlobsWithLimits(ctx, &serverLimits{rowRequestBytes: maxRowRequestBytes, blobBytes: 8 << 20})
+}
+
+func (c *Client) syncBlobsWithLimits(ctx context.Context, limits *serverLimits) (int, error) {
 	hashes, err := referencedHashes(c.DB, c.Blobs, true)
 	if err != nil {
 		return 0, err
@@ -523,6 +766,13 @@ func (c *Client) syncBlobs(ctx context.Context) (int, error) {
 			if err != nil {
 				return uploaded, err
 			}
+			if len(plain) > limits.blobBytes {
+				if err := c.uploadLegacyBlobChunked(ctx, h, plain); err != nil {
+					return uploaded, err
+				}
+				uploaded++
+				continue
+			}
 			encoded := base64.StdEncoding.EncodeToString(plain)
 			if c.Cipher != nil {
 				encoded, err = c.Cipher.Seal(plain, "blob:"+h)
@@ -535,12 +785,39 @@ func (c *Client) syncBlobs(ctx context.Context) (int, error) {
 				request["salt"] = base64.StdEncoding.EncodeToString(c.Cipher.Salt)
 			}
 			if err := c.post(ctx, "/v1/sync/blobs", request, nil); err != nil {
+				if isPayloadTooLarge(err) && len(plain) > 64*1024 {
+					c.ensureServerLimits(ctx, limits)
+					if limits.blobBytes > freeBlobBytes {
+						limits.blobBytes = freeBlobBytes
+					}
+					if cerr := c.uploadLegacyBlobChunked(ctx, h, plain); cerr == nil {
+						uploaded++
+						continue
+					}
+				}
 				return uploaded, err
 			}
 			uploaded++
 		}
 	}
 	return uploaded, nil
+}
+
+// uploadLegacyBlobChunked splits an older unchunked blob exceeding the server's
+// whole-blob limit into 64 KiB chunks in the local store and uploads it via
+// chunked-v1 without changing its whole-file SHA-256 identity.
+func (c *Client) uploadLegacyBlobChunked(ctx context.Context, hash string, plain []byte) error {
+	if _, err := c.Blobs.Put(bytes.NewReader(plain)); err != nil {
+		return err
+	}
+	chunks, err := c.Blobs.Chunks(blob.Hash(hash))
+	if err != nil {
+		return err
+	}
+	if len(chunks) == 0 {
+		return errors.New("could not chunk oversized blob")
+	}
+	return c.uploadChunked(ctx, hash, chunks)
 }
 
 // referencedHashes lists the objects a history needs. Content of paths Trace

@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
+	"github.com/UseTrace-SI/trace-cli/internal/manifest"
+	"github.com/UseTrace-SI/trace-cli/internal/redact"
 	"github.com/spf13/cobra"
 )
 
@@ -98,6 +100,7 @@ func newDashboardHandler(db *sql.DB, port int, token string) http.Handler {
 		}
 		writeDashboardJSON(w, counts)
 	})
+	redactor := redact.Redactor{}
 	api.HandleFunc("/api/comments", func(w http.ResponseWriter, r *http.Request) {
 		type comment struct {
 			ID   string `json:"id"`
@@ -108,13 +111,24 @@ func newDashboardHandler(db *sql.DB, port int, token string) http.Handler {
 		}
 		out, err := dashboardRows(r, db, "SELECT id,file,line,body,at FROM comments ORDER BY at DESC LIMIT 100", nil, func(rows *sql.Rows) (comment, error) {
 			var c comment
-			return c, rows.Scan(&c.ID, &c.File, &c.Line, &c.Body, &c.At)
+			if err := rows.Scan(&c.ID, &c.File, &c.Line, &c.Body, &c.At); err != nil {
+				return c, err
+			}
+			c.Body = redactor.Text(c.Body)
+			return c, nil
 		})
 		if err != nil {
 			dashboardError(w, fmt.Errorf("listing comments: %w", err))
 			return
 		}
-		writeDashboardJSON(w, out)
+		filtered := make([]comment, 0, len(out))
+		for _, c := range out {
+			if c.File != "" && manifest.Excluded(c.File) {
+				continue
+			}
+			filtered = append(filtered, c)
+		}
+		writeDashboardJSON(w, filtered)
 	})
 	api.HandleFunc("/api/timeline", func(w http.ResponseWriter, r *http.Request) {
 		type op struct {
@@ -131,7 +145,14 @@ func newDashboardHandler(db *sql.DB, port int, token string) http.Handler {
 			dashboardError(w, fmt.Errorf("listing operations: %w", err))
 			return
 		}
-		writeDashboardJSON(w, out)
+		filtered := make([]op, 0, len(out))
+		for _, o := range out {
+			if o.Path != "" && manifest.Excluded(o.Path) {
+				continue
+			}
+			filtered = append(filtered, o)
+		}
+		writeDashboardJSON(w, filtered)
 	})
 	api.HandleFunc("/api/log", func(w http.ResponseWriter, r *http.Request) {
 		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
@@ -145,7 +166,11 @@ func newDashboardHandler(db *sql.DB, port int, token string) http.Handler {
 		}
 		out, err := dashboardRows(r, db, "SELECT k.seq,COALESCE(s.agent,''),COALESCE(t.prompt,'') FROM keyframes k LEFT JOIN turns t ON t.id=k.turn_id LEFT JOIN sessions s ON s.id=t.session_id ORDER BY k.seq DESC LIMIT ?", []any{limit}, func(rows *sql.Rows) (step, error) {
 			var st step
-			return st, rows.Scan(&st.Step, &st.Agent, &st.Prompt)
+			if err := rows.Scan(&st.Step, &st.Agent, &st.Prompt); err != nil {
+				return st, err
+			}
+			st.Prompt = redactor.Text(st.Prompt)
+			return st, nil
 		})
 		if err != nil {
 			dashboardError(w, fmt.Errorf("listing steps: %w", err))
