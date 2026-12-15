@@ -1,10 +1,16 @@
 package watch
 
 import (
+	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/fsnotify/fsnotify"
 )
@@ -81,5 +87,173 @@ func TestAddDirsExcludesPrivatePaths(t *testing.T) {
 		if seen[p] != tc.want {
 			t.Fatalf("watch %s=%t want %t", tc.name, seen[p], tc.want)
 		}
+	}
+}
+
+type fakeDirWatcher struct {
+	mu      sync.Mutex
+	added   map[string]bool
+	failFor map[string]error
+}
+
+func (f *fakeDirWatcher) Add(name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err, ok := f.failFor[name]; ok {
+		return err
+	}
+	if f.added == nil {
+		f.added = map[string]bool{}
+	}
+	f.added[name] = true
+	return nil
+}
+
+func TestAddDirsWithStatsReportsWatchErrors(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"a", "b"} {
+		if err := os.MkdirAll(filepath.Join(root, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fw := &fakeDirWatcher{failFor: map[string]error{filepath.Join(root, "b"): syscall.EMFILE}}
+	skipped, firstErr, err := addDirsWithStats(fw, root)
+	if err != nil {
+		t.Fatalf("addDirsWithStats returned fatal err: %v", err)
+	}
+	if skipped != 1 || !errors.Is(firstErr, syscall.EMFILE) {
+		t.Fatalf("skipped=%d firstErr=%v, want 1 and EMFILE", skipped, firstErr)
+	}
+	if !fw.added[root] || !fw.added[filepath.Join(root, "a")] {
+		t.Fatalf("expected remaining dirs to be watched, got %v", fw.added)
+	}
+}
+
+func TestWatchCreatedDirsWorkerBatchesAndFiltersIgnored(t *testing.T) {
+	root := t.TempDir()
+	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %s: %v", out, err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("ignored_dir/\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{
+		filepath.Join(root, "src", "nested", "a.go"),
+		filepath.Join(root, "ignored_dir", "deep", "b.go"),
+		filepath.Join(root, "blocked_dir", "c.go"),
+	} {
+		if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("package x\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	fw := &fakeDirWatcher{failFor: map[string]error{filepath.Join(root, "blocked_dir"): syscall.ENOSPC}}
+	dirCh := make(chan string, 8)
+	discoveredCh := make(chan []string, 8)
+	var overflowErr atomic.Value
+
+	ctx, cancel := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		watchCreatedDirsWorker(ctx, fw, root, dirCh, discoveredCh, func(err error) {
+			overflowErr.Store(err)
+		})
+	}()
+
+	dirCh <- filepath.Join(root, "src")
+	dirCh <- filepath.Join(root, "ignored_dir")
+	dirCh <- filepath.Join(root, "blocked_dir")
+
+	var discovered []string
+	deadline := time.After(5 * time.Second)
+	for len(discovered) < 2 {
+		select {
+		case batch := <-discoveredCh:
+			discovered = append(discovered, batch...)
+		case <-deadline:
+			cancel()
+			wg.Wait()
+			t.Fatalf("timed out waiting for discovered files, got %v", discovered)
+		}
+	}
+	cancel()
+	wg.Wait()
+
+	fw.mu.Lock()
+	defer fw.mu.Unlock()
+	if !fw.added[filepath.Join(root, "src")] || !fw.added[filepath.Join(root, "src", "nested")] {
+		t.Fatalf("missing watched created dirs: %v", fw.added)
+	}
+	if fw.added[filepath.Join(root, "ignored_dir")] || fw.added[filepath.Join(root, "ignored_dir", "deep")] {
+		t.Fatalf("watched git-ignored created dir: %v", fw.added)
+	}
+	seenFiles := map[string]bool{}
+	for _, f := range discovered {
+		seenFiles[f] = true
+	}
+	if !seenFiles[filepath.Join(root, "src", "nested", "a.go")] {
+		t.Fatalf("expected src/nested/a.go in discovered files: %v", discovered)
+	}
+	if seenFiles[filepath.Join(root, "ignored_dir", "deep", "b.go")] {
+		t.Fatalf("git-ignored file leaked into discovered files: %v", discovered)
+	}
+	gotErr, _ := overflowErr.Load().(error)
+	if !errors.Is(gotErr, syscall.ENOSPC) {
+		t.Fatalf("expected ENOSPC overflow notification, got %v", gotErr)
+	}
+}
+
+func TestRunWithOptionsWatchesCreatedSubdir(t *testing.T) {
+	root := t.TempDir()
+	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %s: %v", out, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var mu sync.Mutex
+	seen := map[string]bool{}
+	done := make(chan struct{})
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- RunWithOptions(ctx, root, func(paths []string) {
+			mu.Lock()
+			defer mu.Unlock()
+			for _, p := range paths {
+				seen[p] = true
+			}
+			if seen[filepath.Join(root, "pkg", "hello.go")] {
+				select {
+				case <-done:
+				default:
+					close(done)
+				}
+			}
+		}, Options{})
+	}()
+
+	// Give fsnotify a moment to attach root watch before creating a subdir + file.
+	time.Sleep(100 * time.Millisecond)
+	target := filepath.Join(root, "pkg", "hello.go")
+	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte("package pkg\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("watcher did not report created file %s", target)
+	}
+	cancel()
+	if err := <-errCh; err != nil {
+		t.Fatalf("RunWithOptions returned error: %v", err)
 	}
 }

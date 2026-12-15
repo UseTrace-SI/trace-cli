@@ -635,6 +635,28 @@ func (e *Engine) turnEnd(ev event.Event) error {
 	if forceErr != nil && !os.IsNotExist(forceErr) {
 		return fmt.Errorf("checking full-scan marker: %w", forceErr)
 	}
+	// Scan the repository, hash blobs, compute diffs/symbols, save the
+	// content-addressed manifest, and query git HEAD BEFORE acquiring the
+	// SQLite IMMEDIATE write lock so concurrent readers and writers never
+	// stall behind filesystem or diff work.
+	var approxSeq int64
+	if err := e.DB.QueryRow("SELECT COALESCE(MAX(seq),0)+1 FROM keyframes").Scan(&approxSeq); err != nil {
+		return fmt.Errorf("finding keyframe sequence: %w", err)
+	}
+	full := unknown || approxSeq%50 == 0 || forceErr == nil
+	m, changes, err := e.prepareChanges(dirty, full)
+	if err != nil {
+		return err
+	}
+	h, err := m.Save(e.Blobs)
+	if err != nil {
+		return err
+	}
+	gitHead := e.head()
+	keyID, err := id.New()
+	if err != nil {
+		return err
+	}
 	// Ops, the turn update and the keyframe must commit together. Otherwise a
 	// later failure leaves ops without a keyframe and replay duplicates them.
 	tx, err := e.DB.Begin()
@@ -646,17 +668,7 @@ func (e *Engine) turnEnd(ev event.Event) error {
 	if err := tx.QueryRow("SELECT COALESCE(MAX(seq),0)+1 FROM keyframes").Scan(&seq); err != nil {
 		return fmt.Errorf("finding keyframe sequence: %w", err)
 	}
-	full := unknown || seq%50 == 0 || forceErr == nil
-	m, err := e.recordChangesForTurn(dirty, full, tx, tid, sessionID, ev.Agent)
-	if err != nil {
-		return err
-	}
-	h, err := m.Save(e.Blobs)
-	if err != nil {
-		return err
-	}
-	keyID, err := id.New()
-	if err != nil {
+	if err := e.writePreparedChanges(tx, changes, tid, sessionID, ev.Agent); err != nil {
 		return err
 	}
 	attributed, err := tx.Query(`UPDATE ops SET turn_id=?,session_id=? WHERE turn_id IS NULL
@@ -693,7 +705,7 @@ func (e *Engine) turnEnd(ev event.Event) error {
 			return fmt.Errorf("saving Claude transcript offset: %w", err)
 		}
 	}
-	if _, err := tx.Exec("INSERT INTO keyframes(id,turn_id,seq,manifest_hash,git_head,tag,created_at) VALUES(?,?,?,?,?,?,?)", keyID, tid, seq, h, e.head(), "turn", ev.At); err != nil {
+	if _, err := tx.Exec("INSERT INTO keyframes(id,turn_id,seq,manifest_hash,git_head,tag,created_at) VALUES(?,?,?,?,?,?,?)", keyID, tid, seq, h, gitHead, "turn", ev.At); err != nil {
 		return fmt.Errorf("saving keyframe: %w", err)
 	}
 	if recordedPrompt == "" && transcriptPrompt != "" {

@@ -235,6 +235,7 @@ func (e *Engine) applyRewind(current, target manifest.Manifest, changed []string
 }
 
 func (e *Engine) saveRewindPlan(safetyID, ref string, before, after blob.Hash) (int64, error) {
+	gitHead := e.head()
 	tx, err := e.DB.Begin()
 	if err != nil {
 		return 0, fmt.Errorf("starting rewind plan: %w", err)
@@ -243,7 +244,7 @@ func (e *Engine) saveRewindPlan(safetyID, ref string, before, after blob.Hash) (
 	var seq int64
 	if err := tx.QueryRow(`INSERT INTO keyframes(id,seq,manifest_hash,git_head,tag,created_at)
 		SELECT ?,COALESCE(MAX(seq),0)+1,?,?,'pre-rewind',? FROM keyframes RETURNING seq`,
-		safetyID, before, e.head(), time.Now().UnixMilli()).Scan(&seq); err != nil {
+		safetyID, before, gitHead, time.Now().UnixMilli()).Scan(&seq); err != nil {
 		return 0, fmt.Errorf("saving safety keyframe: %w", err)
 	}
 	if _, err := tx.Exec("INSERT INTO rewind_plans(safety_id,target_hash,git_ref,pending) VALUES(?,?,?,1)", safetyID, after, ref); err != nil {
@@ -264,17 +265,22 @@ func (e *Engine) finishRewindPlan(target manifest.Manifest, after blob.Hash, saf
 	if err != nil {
 		return err
 	}
+	changes, err := e.prepareManifestChanges(target)
+	if err != nil {
+		return err
+	}
+	gitHead := e.head()
 	tx, err := e.DB.Begin()
 	if err != nil {
 		return fmt.Errorf("starting rewind completion: %w", err)
 	}
 	defer tx.Rollback()
-	if _, err := e.recordManifest(target, tx); err != nil {
+	if err := e.writePreparedChanges(tx, changes, "", "", ""); err != nil {
 		return err
 	}
 	now := time.Now().UnixMilli()
 	if _, err := tx.Exec(`INSERT INTO keyframes(id,seq,manifest_hash,git_head,tag,created_at)
-		SELECT ?,COALESCE(MAX(seq),0)+1,?,?,'rewind',? FROM keyframes`, restoredID, after, e.head(), now); err != nil {
+		SELECT ?,COALESCE(MAX(seq),0)+1,?,?,'rewind',? FROM keyframes`, restoredID, after, gitHead, now); err != nil {
 		return fmt.Errorf("saving rewind keyframe: %w", err)
 	}
 	if _, err := tx.Exec("INSERT INTO ops(id,path,kind,source,at) VALUES(?,'','rewind','user',?)", opID, now); err != nil {

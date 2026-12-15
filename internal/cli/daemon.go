@@ -234,13 +234,20 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if err := watch.Run(ctx, root, func(paths []string) {
+			if err := watch.RunWithOptions(ctx, root, func(paths []string) {
 				if !watchedCaptureAllowed(e) {
 					return
 				}
 				if err := e.RecordChanges(paths); err != nil {
 					logger.Error("recording file changes", "error", err)
 				}
+			}, watch.Options{
+				Logger: logger,
+				OnOverflow: func(_ error) {
+					if err := os.WriteFile(filepath.Join(dir, "force-scan"), []byte("1\n"), 0600); err != nil {
+						logger.Error("marking full scan after watcher overflow", "error", err)
+					}
+				},
 			}); err != nil {
 				logger.Error("watcher stopped", "error", err)
 			}

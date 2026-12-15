@@ -101,3 +101,88 @@ func TestStreamingPreservesChunkBoundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestRollingHashDependsOnlyOnWindow(t *testing.T) {
+	suffix := make([]byte, rollingWindow)
+	for i := range suffix {
+		suffix[i] = byte((i*37 + 13) & 0xff)
+	}
+	a := append([]byte("alpha prefix of arbitrary length 1234567890"), suffix...)
+	b := append([]byte("completely different longer prefix zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"), suffix...)
+
+	var ra, rb rollingHash
+	var ha, hb uint64
+	for _, ch := range a {
+		ha = ra.push(ch)
+	}
+	for _, ch := range b {
+		hb = rb.push(ch)
+	}
+	if ha != hb {
+		t.Fatalf("rolling hash depends on bytes outside %d-byte window: %x != %x", rollingWindow, ha, hb)
+	}
+}
+
+func TestRollingHashDeduplicatesInsertedPrefix(t *testing.T) {
+	base := make([]byte, 512*1024)
+	var x uint32 = 42
+	for i := range base {
+		x = x*1664525 + 1013904223
+		base[i] = byte(x >> 24)
+	}
+	shifted := append([]byte("inserted-17-bytes"), base...)
+
+	bs, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hBase, err := bs.Put(bytes.NewReader(base))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hShifted, err := bs.Put(bytes.NewReader(shifted))
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseChunks, err := bs.Chunks(hBase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shiftedChunks, err := bs.Chunks(hShifted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(baseChunks) < 8 {
+		t.Fatalf("expected >=8 chunks for 512 KiB file, got %d", len(baseChunks))
+	}
+	baseSet := make(map[Hash]bool, len(baseChunks))
+	for _, ch := range baseChunks {
+		baseSet[ch] = true
+	}
+	shared := 0
+	for _, ch := range shiftedChunks {
+		if baseSet[ch] {
+			shared++
+		}
+	}
+	// After the first chunk absorbs the 17-byte prefix, subsequent cut points
+	// must resynchronize so most chunks deduplicate.
+	if shared*4 < len(baseChunks)*3 {
+		t.Fatalf("prefix insertion broke CDC deduplication: shared %d/%d chunks", shared, len(baseChunks))
+	}
+	// Both blobs must still round-trip byte-for-byte.
+	for name, tc := range map[string]struct {
+		h    Hash
+		want []byte
+	}{"base": {hBase, base}, "shifted": {hShifted, shifted}} {
+		r, err := bs.Get(tc.h)
+		if err != nil {
+			t.Fatalf("Get(%s): %v", name, err)
+		}
+		got, err := io.ReadAll(r)
+		r.Close()
+		if err != nil || !bytes.Equal(got, tc.want) {
+			t.Fatalf("Get(%s) content mismatch: err=%v", name, err)
+		}
+	}
+}

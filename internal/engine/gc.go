@@ -100,6 +100,7 @@ func (e *Engine) GCWith(opts GCOptions) (GCResult, error) {
 		if err != nil {
 			return result, err
 		}
+		gitHead := e.head()
 		tx, err := e.DB.Begin()
 		if err != nil {
 			return result, err
@@ -109,7 +110,7 @@ func (e *Engine) GCWith(opts GCOptions) (GCResult, error) {
 		if err := tx.QueryRow("SELECT COALESCE(MAX(seq),0)+1 FROM keyframes").Scan(&seq); err != nil {
 			return result, err
 		}
-		if _, err := tx.Exec("INSERT INTO keyframes(id,seq,manifest_hash,git_head,tag,created_at) VALUES(?,?,?,?,?,?)", keyID, seq, h, e.head(), "gc-safety", time.Now().UnixMilli()); err != nil {
+		if _, err := tx.Exec("INSERT INTO keyframes(id,seq,manifest_hash,git_head,tag,created_at) VALUES(?,?,?,?,?,?)", keyID, seq, h, gitHead, "gc-safety", time.Now().UnixMilli()); err != nil {
 			return result, fmt.Errorf("saving GC safety keyframe: %w", err)
 		}
 		removedSessions := map[string]bool{}
@@ -242,7 +243,10 @@ func (e *Engine) GCWith(opts GCOptions) (GCResult, error) {
 			marked[child] = true
 		}
 	}
-	objects := filepath.Join(e.Root, ".trace", "objects")
+	objects := e.Blobs.Dir()
+	if objects == "" {
+		objects = filepath.Join(repo.TraceDir(e.Root), "objects")
+	}
 	err = filepath.WalkDir(objects, func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -284,7 +288,7 @@ func (e *Engine) GCWith(opts GCOptions) (GCResult, error) {
 	}
 	if len(victims) > 0 {
 		e.current = current
-		if err := os.WriteFile(filepath.Join(e.Root, ".trace", "force-scan"), []byte("1\n"), 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(repo.TraceDir(e.Root), "force-scan"), []byte("1\n"), 0600); err != nil {
 			return result, fmt.Errorf("marking full scan after GC: %w", err)
 		}
 	}

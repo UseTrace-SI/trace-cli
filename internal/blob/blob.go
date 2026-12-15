@@ -18,6 +18,53 @@ import (
 type Hash string
 type Store struct{ dir string }
 
+// Dir returns the root directory where this blob store keeps objects and chunks.
+func (s *Store) Dir() string {
+	if s == nil {
+		return ""
+	}
+	return s.dir
+}
+
+const rollingPrime uint64 = 0x9e3779b97f4a7c15
+const rollingWindow = 64
+
+var rollingPrimePow = func() uint64 {
+	p := uint64(1)
+	for i := 0; i < rollingWindow; i++ {
+		p *= rollingPrime
+	}
+	return p
+}()
+
+// rollingHash computes an exact 64-byte polynomial rolling hash modulo 2^64.
+// Once 64 bytes have been pushed, the value depends strictly on the last 64
+// bytes so chunk cut points resynchronize after prefix insertions or edits.
+type rollingHash struct {
+	h      uint64
+	window [rollingWindow]byte
+	pos    int
+	count  int
+}
+
+func (r *rollingHash) push(b byte) uint64 {
+	r.h = r.h*rollingPrime + uint64(b) + 1
+	if r.count >= rollingWindow {
+		r.h -= (uint64(r.window[r.pos]) + 1) * rollingPrimePow
+	} else {
+		r.count++
+	}
+	r.window[r.pos] = b
+	r.pos = (r.pos + 1) % rollingWindow
+	return r.h
+}
+
+func (r *rollingHash) reset() {
+	r.h = 0
+	r.pos = 0
+	r.count = 0
+}
+
 // OpenReadOnly never creates source state. Missing referenced objects fail on
 // lookup; an empty history need not have an objects directory yet.
 func OpenReadOnly(dir string) (*Store, error) {
@@ -137,9 +184,7 @@ func (s *Store) storeStream(r io.Reader) (Hash, error) {
 	manifest := chunkManifest{}
 	data := make([]byte, 0, 64*1024)
 	buffer := make([]byte, 64*1024)
-	var rolling uint64
-	var window [64]byte
-	position, count := 0, 0
+	var rh rollingHash
 	flush := func() error {
 		if len(manifest.Chunks) >= 100000 {
 			return errors.New("blob exceeds 100000 chunks")
@@ -159,9 +204,7 @@ func (s *Store) storeStream(r io.Reader) (Hash, error) {
 		}
 		manifest.Chunks = append(manifest.Chunks, string(ch))
 		data = data[:0]
-		rolling = 0
-		position = 0
-		count = 0
+		rh.reset()
 		return nil
 	}
 	emptyReads := 0
@@ -178,15 +221,8 @@ func (s *Store) storeStream(r io.Reader) (Hash, error) {
 		}
 		for _, b := range buffer[:n] {
 			data = append(data, b)
-			rolling = rolling*uint64(0x9e3779b97f4a7c15) + uint64(b) + 1
-			if count >= len(window) {
-				rolling -= uint64(window[position]) + 1
-			} else {
-				count++
-			}
-			window[position] = b
-			position = (position + 1) % len(window)
-			if len(data) >= 8*1024 && (len(data) >= 64*1024 || rolling&uint64(32*1024-1) == 0) {
+			h := rh.push(b)
+			if len(data) >= 8*1024 && (len(data) >= 64*1024 || h&uint64(32*1024-1) == 0) {
 				if e := flush(); e != nil {
 					return "", e
 				}
@@ -522,27 +558,17 @@ func chunkBoundaries(data []byte) []int {
 	if len(data) == 0 {
 		return append(bounds, 0)
 	}
-	// rolling hash state
-	var h uint64
-	window := make([]byte, 0, 64)
-	prime := uint64(0x9e3779b97f4a7c15)
+	// rolling hash state (shared implementation with storeStream)
+	var rh rollingHash
 	last := 0
 	for i := 0; i < len(data); i++ {
-		b := data[i]
-		h = h*prime + uint64(b) + 1
-		window = append(window, b)
-		if len(window) > 64 {
-			old := window[0]
-			window = window[1:]
-			h -= uint64(old) + 1
-		}
+		h := rh.push(data[i])
 		chunkLen := i + 1 - last
 		if chunkLen >= minSize {
 			if chunkLen >= maxSize || (h&mask == 0) {
 				bounds = append(bounds, i+1)
 				last = i + 1
-				h = 0
-				window = window[:0]
+				rh.reset()
 			}
 		}
 	}

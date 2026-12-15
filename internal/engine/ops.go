@@ -102,6 +102,15 @@ func (e *Engine) blobText(h blob.Hash) (string, error) {
 	return string(b), nil
 }
 
+type preparedFileChange struct {
+	path     string
+	oldHash  blob.Hash
+	newHash  blob.Hash
+	baseKind string
+	hunks    []hunk
+	symbols  []structure.Change
+}
+
 func (e *Engine) RecordChanges(dirty []string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -110,10 +119,18 @@ func (e *Engine) RecordChanges(dirty []string) error {
 }
 
 func (e *Engine) recordChanges(dirty []string, full bool, tx *sql.Tx) (manifest.Manifest, error) {
-	return e.recordChangesForTurn(dirty, full, tx, "", "", "")
+	next, changes, err := e.prepareChanges(dirty, full)
+	if err != nil {
+		return nil, err
+	}
+	return e.commitPreparedChanges(next, changes, tx, "", "", "")
 }
 
-func (e *Engine) recordChangesForTurn(dirty []string, full bool, tx *sql.Tx, turnID, sessionID, agent string) (manifest.Manifest, error) {
+// prepareChanges scans or updates the manifest and computes all file diffs and
+// structural classifications. Callers should run this outside any SQLite write
+// transaction so filesystem walks, blob I/O, LCS diffing and AST parsing never
+// hold the database write lock.
+func (e *Engine) prepareChanges(dirty []string, full bool) (manifest.Manifest, []preparedFileChange, error) {
 	var next manifest.Manifest
 	var err error
 	if full || e.current == nil {
@@ -122,51 +139,25 @@ func (e *Engine) recordChangesForTurn(dirty []string, full bool, tx *sql.Tx, tur
 		next, err = manifest.Update(e.current, e.Root, dirty, nil, e.Blobs)
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return e.recordManifestForTurn(next, tx, turnID, sessionID, agent)
+	changes, err := e.prepareManifestChanges(next)
+	if err != nil {
+		return nil, nil, err
+	}
+	return next, changes, nil
 }
 
-func (e *Engine) recordManifest(next manifest.Manifest, tx *sql.Tx) (manifest.Manifest, error) {
-	return e.recordManifestForTurn(next, tx, "", "", "")
-}
-
-// recordManifestForTurn writes file-change ops. When tx is nil it owns a transaction
-// and updates e.current after committing; callers that pass a transaction are
-// responsible for committing it and updating e.current (used by turnEnd so ops,
-// the keyframe and the turn update commit atomically).
-func (e *Engine) recordManifestForTurn(next manifest.Manifest, tx *sql.Tx, turnID, sessionID, agent string) (manifest.Manifest, error) {
-	owned := tx == nil
-	if owned {
-		var err error
-		tx, err = e.DB.Begin()
-		if err != nil {
-			return nil, fmt.Errorf("starting change record: %w", err)
-		}
-		defer tx.Rollback()
-	}
-	commit := func() error {
-		if !owned {
-			return nil
-		}
-		if err := tx.Commit(); err != nil {
-			return fmt.Errorf("committing change record: %w", err)
-		}
-		return nil
-	}
+// prepareManifestChanges diffs e.current against next and computes hunks and
+// structural symbols for every non-excluded changed path without touching SQLite.
+func (e *Engine) prepareManifestChanges(next manifest.Manifest) ([]preparedFileChange, error) {
 	if e.current == nil {
-		if owned {
-			e.current = next
-		}
-		if err := commit(); err != nil {
-			return nil, err
-		}
-		return next, nil
+		return nil, nil
 	}
-	changed := make([]string, 0)
 	added, modified, deleted := manifest.Diff(e.current, next)
 	// A keyframe recorded before a path was excluded can list it; scans now
 	// skip it, which must not be recorded as a deletion nobody made.
+	changed := make([]string, 0, len(added)+len(modified)+len(deleted))
 	for _, group := range [][]string{added, modified, deleted} {
 		for _, p := range group {
 			if !manifest.Excluded(p) {
@@ -175,24 +166,9 @@ func (e *Engine) recordManifestForTurn(next manifest.Manifest, tx *sql.Tx, turnI
 		}
 	}
 	if len(changed) == 0 {
-		if owned {
-			e.current = next
-		}
-		if err := commit(); err != nil {
-			return nil, err
-		}
-		return next, nil
+		return nil, nil
 	}
-	if turnID == "" {
-		err := tx.QueryRow(`SELECT t.id,t.session_id,s.agent FROM turns t JOIN sessions s ON s.id=t.session_id
-			WHERE s.worktree=? AND t.ended_at IS NULL ORDER BY t.started_at DESC LIMIT 1`, e.Root).Scan(&turnID, &sessionID, &agent)
-		if err != nil && err != sql.ErrNoRows {
-			return nil, fmt.Errorf("finding active turn: %w", err)
-		}
-		if err == sql.ErrNoRows {
-			turnID, sessionID = "", ""
-		}
-	}
+	prepared := make([]preparedFileChange, 0, len(changed))
 	for _, p := range changed {
 		oldHash := e.current[p].Hash
 		newHash := next[p].Hash
@@ -210,13 +186,75 @@ func (e *Engine) recordManifestForTurn(next manifest.Manifest, tx *sql.Tx, turnI
 		} else if newHash == "" {
 			kind = "delete"
 		}
+		prepared = append(prepared, preparedFileChange{
+			path:     p,
+			oldHash:  oldHash,
+			newHash:  newHash,
+			baseKind: kind,
+			hunks:    changedHunks(before, after),
+			symbols:  structure.Classify(p, before, after),
+		})
+	}
+	return prepared, nil
+}
+
+// commitPreparedChanges persists prepared file-change ops. When tx is nil it
+// opens a transaction only when changes exist and updates e.current after
+// committing; callers that pass a transaction commit it and update e.current.
+func (e *Engine) commitPreparedChanges(next manifest.Manifest, changes []preparedFileChange, tx *sql.Tx, turnID, sessionID, agent string) (manifest.Manifest, error) {
+	if e.current == nil || len(changes) == 0 {
+		if tx == nil {
+			e.current = next
+		}
+		return next, nil
+	}
+	owned := tx == nil
+	if owned {
+		var err error
+		tx, err = e.DB.Begin()
+		if err != nil {
+			return nil, fmt.Errorf("starting change record: %w", err)
+		}
+		defer tx.Rollback()
+	}
+	if err := e.writePreparedChanges(tx, changes, turnID, sessionID, agent); err != nil {
+		return nil, err
+	}
+	if owned {
+		if err := tx.Commit(); err != nil {
+			return nil, fmt.Errorf("committing change record: %w", err)
+		}
+		e.current = next
+	}
+	return next, nil
+}
+
+// writePreparedChanges persists precomputed file and symbol ops inside tx
+// without performing filesystem I/O, blob decoding, diffing or parsing.
+func (e *Engine) writePreparedChanges(tx *sql.Tx, changes []preparedFileChange, turnID, sessionID, agent string) error {
+	if len(changes) == 0 {
+		return nil
+	}
+	if turnID == "" {
+		err := tx.QueryRow(`SELECT t.id,t.session_id,s.agent FROM turns t JOIN sessions s ON s.id=t.session_id
+			WHERE s.worktree=? AND t.ended_at IS NULL ORDER BY t.started_at DESC LIMIT 1`, e.Root).Scan(&turnID, &sessionID, &agent)
+		if err != nil && err != sql.ErrNoRows {
+			return fmt.Errorf("finding active turn: %w", err)
+		}
+		if err == sql.ErrNoRows {
+			turnID, sessionID = "", ""
+		}
+	}
+	for _, ch := range changes {
+		p := ch.path
+		kind := ch.baseKind
 		opAt := time.Now().UnixMilli()
 		if turnID != "" {
 			var count int
 			err := tx.QueryRow(`SELECT COUNT(*) FROM ops WHERE path=? AND session_id IS NOT NULL
 				AND session_id<>? AND at>=? AND at<=?`, p, sessionID, opAt-2000, opAt).Scan(&count)
 			if err != nil {
-				return nil, fmt.Errorf("checking concurrent edits: %w", err)
+				return fmt.Errorf("checking concurrent edits: %w", err)
 			}
 			if count > 0 {
 				kind = "contested"
@@ -226,54 +264,43 @@ func (e *Engine) recordManifestForTurn(next manifest.Manifest, tx *sql.Tx, turnI
 		if turnID != "" {
 			var n int
 			if err := tx.QueryRow("SELECT COUNT(*) FROM ops WHERE turn_id=? AND path=? AND source='tool'", turnID, p).Scan(&n); err != nil {
-				return nil, fmt.Errorf("checking tool edit: %w", err)
+				return fmt.Errorf("checking tool edit: %w", err)
 			}
 			if n > 0 {
 				source = "tool"
 			}
 		}
-		for _, h := range changedHunks(before, after) {
+		var tid, sid any
+		if turnID != "" {
+			tid = turnID
+			sid = sessionID
+		}
+		actor := agent
+		if actor == "" {
+			actor = "watcher"
+		}
+		if turnID == "" {
+			actor = "human"
+		}
+		for _, h := range ch.hunks {
 			opID, err := id.New()
 			if err != nil {
-				return nil, err
-			}
-			var tid, sid any
-			if turnID != "" {
-				tid = turnID
-				sid = sessionID
-			}
-			actor := agent
-			if actor == "" {
-				actor = "watcher"
-			}
-			if turnID == "" {
-				actor = "human"
+				return err
 			}
 			var parent any
 			var pid string
 			if err := tx.QueryRow("SELECT id FROM ops WHERE path=? ORDER BY at DESC, id DESC LIMIT 1", p).Scan(&pid); err == nil {
 				parent = pid
 			}
-			_, err = tx.Exec("INSERT INTO ops(id,turn_id,session_id,path,kind,start_line,end_line,before_hash,after_hash,source,actor,at,parent_op_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", opID, tid, sid, p, kind, h.start, h.end, oldHash, newHash, source, actor, opAt, parent)
+			_, err = tx.Exec("INSERT INTO ops(id,turn_id,session_id,path,kind,start_line,end_line,before_hash,after_hash,source,actor,at,parent_op_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", opID, tid, sid, p, kind, h.start, h.end, ch.oldHash, ch.newHash, source, actor, opAt, parent)
 			if err != nil {
-				return nil, fmt.Errorf("recording file change: %w", err)
+				return fmt.Errorf("recording file change: %w", err)
 			}
 		}
-		for _, symbol := range structure.Classify(p, before, after) {
+		for _, symbol := range ch.symbols {
 			opID, err := id.New()
 			if err != nil {
-				return nil, err
-			}
-			var tid, sid any
-			if turnID != "" {
-				tid, sid = turnID, sessionID
-			}
-			actor := agent
-			if actor == "" {
-				actor = "watcher"
-			}
-			if turnID == "" {
-				actor = "human"
+				return err
 			}
 			var parent any
 			var pid string
@@ -281,17 +308,11 @@ func (e *Engine) recordManifestForTurn(next manifest.Manifest, tx *sql.Tx, turnI
 				parent = pid
 			}
 			_, err = tx.Exec("INSERT INTO ops(id,turn_id,session_id,path,kind,detail,start_line,end_line,before_hash,after_hash,source,actor,at,parent_op_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-				opID, tid, sid, p, symbol.Kind, symbol.Name, symbol.StartLine, symbol.EndLine, oldHash, newHash, source, actor, time.Now().UnixMilli(), parent)
+				opID, tid, sid, p, symbol.Kind, symbol.Name, symbol.StartLine, symbol.EndLine, ch.oldHash, ch.newHash, source, actor, time.Now().UnixMilli(), parent)
 			if err != nil {
-				return nil, fmt.Errorf("recording structural change: %w", err)
+				return fmt.Errorf("recording structural change: %w", err)
 			}
 		}
 	}
-	if err := commit(); err != nil {
-		return nil, err
-	}
-	if owned {
-		e.current = next
-	}
-	return next, nil
+	return nil
 }

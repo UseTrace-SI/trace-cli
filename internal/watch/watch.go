@@ -3,36 +3,64 @@ package watch
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	"github.com/fsnotify/fsnotify"
 )
 
+// Options configures logging and degraded-watch notifications for RunWithOptions.
+type Options struct {
+	Logger *slog.Logger
+	// OnOverflow is called when watcher events may have been missed (such as an
+	// fsnotify queue overflow, OS watch limit like EMFILE/ENOSPC, or a burst of
+	// directory creations exceeding the async watch queue). Callers can schedule
+	// a full repository scan so edits are not silently dropped.
+	OnOverflow func(error)
+}
+
+type dirWatcher interface {
+	Add(name string) error
+}
+
 // addDirs watches every directory Git considers relevant. Asking git for the
 // tracked and untracked-but-not-ignored files avoids descending into large
 // ignored trees such as node_modules or build output.
 func addDirs(w *fsnotify.Watcher, root string) error {
+	_, _, err := addDirsWithStats(w, root)
+	return err
+}
+
+func addDirsWithStats(w dirWatcher, root string) (skipped int, firstErr error, err error) {
 	dirs, err := dirsToWatch(root)
 	if err != nil {
-		return err
+		return 0, nil, err
 	}
 	for _, dir := range dirs {
-		if err := w.Add(dir); err != nil {
-			// Do not abort the whole watcher when a single directory cannot be
-			// watched (e.g. EMFILE / too many open files). Skip it and keep
-			// capturing changes everywhere else.
-			continue
+		if addErr := w.Add(dir); addErr != nil {
+			if os.IsNotExist(addErr) {
+				continue
+			}
+			// Do not abort the whole watcher when a directory cannot be watched
+			// (e.g. EMFILE / ENOSPC). Report the shortfall to the caller so it
+			// can log and schedule a full scan, and keep watching the rest.
+			skipped++
+			if firstErr == nil {
+				firstErr = fmt.Errorf("watching %s: %w", dir, addErr)
+			}
 		}
 	}
-	return nil
+	return skipped, firstErr, nil
 }
 
 func dirsToWatch(root string) ([]string, error) {
@@ -72,9 +100,35 @@ func dirsToWatch(root string) ([]string, error) {
 	return outDirs, nil
 }
 
-func ignoredDir(root, rel string) bool {
-	cmd := exec.Command("git", "-C", root, "check-ignore", "-q", "--", rel)
-	return cmd.Run() == nil
+// ignoredPaths checks a batch of repository-relative slash paths against Git's
+// ignore rules in a single `git check-ignore --stdin -z` invocation.
+func ignoredPaths(ctx context.Context, root string, rels []string) map[string]bool {
+	ignored := make(map[string]bool)
+	if len(rels) == 0 {
+		return ignored
+	}
+	var stdin bytes.Buffer
+	for _, rel := range rels {
+		stdin.WriteString(rel)
+		stdin.WriteByte(0)
+	}
+	cmd := exec.CommandContext(ctx, "git", "-C", root, "check-ignore", "--stdin", "-z")
+	cmd.Stdin = &stdin
+	out, err := cmd.Output()
+	if err != nil {
+		// git check-ignore exits 1 when none of the paths are ignored.
+		var exitErr *exec.ExitError
+		if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
+			return ignored
+		}
+	}
+	for _, raw := range bytes.Split(out, []byte{0}) {
+		if len(raw) == 0 {
+			continue
+		}
+		ignored[filepath.ToSlash(string(raw))] = true
+	}
+	return ignored
 }
 
 func insideRoot(root, p string) bool {
@@ -107,18 +161,110 @@ func walkDirs(root string) ([]string, error) {
 	return dirs, nil
 }
 
+// walkCreatedSubtree gathers directories and files under a newly created dir
+// without forking git. Excluded paths are pruned immediately; transient
+// disappearance errors are ignored.
+func walkCreatedSubtree(root, dir string) (dirs []string, files []string) {
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			if os.IsNotExist(walkErr) {
+				return nil
+			}
+			return filepath.SkipDir
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return filepath.SkipDir
+		}
+		rel = filepath.ToSlash(rel)
+		if rel == ".." || strings.HasPrefix(rel, "../") || (rel != "." && manifest.Excluded(rel)) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() {
+			dirs = append(dirs, p)
+		} else {
+			files = append(files, p)
+		}
+		return nil
+	})
+	return dirs, files
+}
+
 func Run(ctx context.Context, root string, onDirty func([]string)) error {
+	return RunWithOptions(ctx, root, onDirty, Options{})
+}
+
+func RunWithOptions(ctx context.Context, root string, onDirty func([]string), opts Options) error {
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
 		return fmt.Errorf("creating watcher: %w", err)
 	}
 	defer w.Close()
-	if err := addDirs(w, root); err != nil {
+
+	var overflowMu sync.Mutex
+	var lastOverflow time.Time
+	notifyOverflow := func(reason error) {
+		if reason == nil {
+			return
+		}
+		overflowMu.Lock()
+		now := time.Now()
+		shouldLog := lastOverflow.IsZero() || now.Sub(lastOverflow) >= 5*time.Second
+		shouldNotify := lastOverflow.IsZero() || now.Sub(lastOverflow) >= time.Second
+		if shouldNotify {
+			lastOverflow = now
+		}
+		overflowMu.Unlock()
+		if shouldLog && opts.Logger != nil {
+			opts.Logger.Warn("file watcher degraded; scheduling full scan", "error", reason)
+		}
+		if shouldNotify && opts.OnOverflow != nil {
+			opts.OnOverflow(reason)
+		}
+	}
+
+	skipped, firstErr, err := addDirsWithStats(w, root)
+	if err != nil {
 		return err
 	}
+	if skipped > 0 {
+		notifyOverflow(fmt.Errorf("could not watch %d directories: %w", skipped, firstErr))
+	}
+
+	workerCtx, cancelWorker := context.WithCancel(ctx)
+	dirCh := make(chan string, 256)
+	discoveredCh := make(chan []string, 64)
+	var workerWG sync.WaitGroup
+	workerWG.Add(1)
+	go func() {
+		defer workerWG.Done()
+		watchCreatedDirsWorker(workerCtx, w, root, dirCh, discoveredCh, notifyOverflow)
+	}()
+	defer func() {
+		cancelWorker()
+		workerWG.Wait()
+	}()
+
 	set := map[string]bool{}
 	var timer *time.Timer
 	var tick <-chan time.Time
+	resetTimer := func() {
+		if timer == nil {
+			timer = time.NewTimer(150 * time.Millisecond)
+		} else {
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			timer.Reset(150 * time.Millisecond)
+		}
+		tick = timer.C
+	}
 	flush := func() {
 		if len(set) == 0 {
 			return
@@ -149,31 +295,141 @@ func Run(ctx context.Context, root string, onDirty func([]string)) error {
 				continue
 			}
 			if ev.Op&fsnotify.Create != 0 {
-				if info, err := os.Lstat(ev.Name); err == nil && info.IsDir() && !ignoredDir(root, rel) {
-					_ = addDirs(w, ev.Name)
+				if info, err := os.Lstat(ev.Name); err == nil && info.IsDir() {
+					select {
+					case dirCh <- ev.Name:
+					default:
+						notifyOverflow(errors.New("watcher directory registration queue overflow"))
+					}
 				}
 			}
 			set[ev.Name] = true
-			if timer == nil {
-				timer = time.NewTimer(150 * time.Millisecond)
-			} else {
-				if !timer.Stop() {
-					select {
-					case <-timer.C:
-					default:
-					}
-				}
-				timer.Reset(150 * time.Millisecond)
+			resetTimer()
+		case paths := <-discoveredCh:
+			for _, p := range paths {
+				set[p] = true
 			}
-			tick = timer.C
+			if len(paths) > 0 {
+				resetTimer()
+			}
 		case <-tick:
 			flush()
 			tick = nil
-		case _, ok := <-w.Errors:
+		case watchErr, ok := <-w.Errors:
 			if !ok {
 				flush()
 				return nil
 			}
+			if watchErr != nil {
+				notifyOverflow(watchErr)
+			}
 		}
 	}
+}
+
+// watchCreatedDirsWorker registers newly created directories asynchronously so
+// git check-ignore and subtree walks never stall the fsnotify event loop.
+func watchCreatedDirsWorker(ctx context.Context, w dirWatcher, root string, dirCh <-chan string, discoveredCh chan<- []string, notifyOverflow func(error)) {
+	for {
+		var batch []string
+		select {
+		case <-ctx.Done():
+			return
+		case dir := <-dirCh:
+			batch = append(batch, dir)
+		}
+		// Coalesce burst creations into one batched git check-ignore call.
+	drain:
+		for len(batch) < 64 {
+			select {
+			case dir := <-dirCh:
+				batch = append(batch, dir)
+			default:
+				break drain
+			}
+		}
+		seenDirs := make(map[string]bool, len(batch))
+		var candidateDirs []string
+		var candidateFiles []string
+		for _, dir := range batch {
+			if seenDirs[dir] {
+				continue
+			}
+			dirs, files := walkCreatedSubtree(root, dir)
+			for _, d := range dirs {
+				if !seenDirs[d] {
+					seenDirs[d] = true
+					candidateDirs = append(candidateDirs, d)
+				}
+			}
+			candidateFiles = append(candidateFiles, files...)
+		}
+		if len(candidateDirs) == 0 && len(candidateFiles) == 0 {
+			continue
+		}
+		allRels := make([]string, 0, len(candidateDirs)+len(candidateFiles))
+		dirRels := make([]string, len(candidateDirs))
+		for i, d := range candidateDirs {
+			if rel, err := filepath.Rel(root, d); err == nil {
+				rel = filepath.ToSlash(rel)
+				dirRels[i] = rel
+				allRels = append(allRels, rel)
+			}
+		}
+		fileRels := make([]string, len(candidateFiles))
+		for i, f := range candidateFiles {
+			if rel, err := filepath.Rel(root, f); err == nil {
+				rel = filepath.ToSlash(rel)
+				fileRels[i] = rel
+				allRels = append(allRels, rel)
+			}
+		}
+		ignored := ignoredPaths(ctx, root, allRels)
+		if ctx.Err() != nil {
+			return
+		}
+		var skipped int
+		var firstErr error
+		for i, d := range candidateDirs {
+			rel := dirRels[i]
+			if rel == "" || ignored[rel] || hasIgnoredAncestor(rel, ignored) {
+				continue
+			}
+			if err := w.Add(d); err != nil && !os.IsNotExist(err) {
+				skipped++
+				if firstErr == nil {
+					firstErr = fmt.Errorf("watching %s: %w", d, err)
+				}
+			}
+		}
+		if skipped > 0 {
+			notifyOverflow(fmt.Errorf("could not watch %d created directories: %w", skipped, firstErr))
+		}
+		var dirty []string
+		for i, f := range candidateFiles {
+			rel := fileRels[i]
+			if rel == "" || ignored[rel] || hasIgnoredAncestor(rel, ignored) {
+				continue
+			}
+			dirty = append(dirty, f)
+		}
+		if len(dirty) > 0 {
+			select {
+			case discoveredCh <- dirty:
+			case <-ctx.Done():
+				return
+			default:
+				notifyOverflow(errors.New("watcher discovered-file queue overflow"))
+			}
+		}
+	}
+}
+
+func hasIgnoredAncestor(rel string, ignored map[string]bool) bool {
+	for idx := strings.LastIndexByte(rel, '/'); idx > 0; idx = strings.LastIndexByte(rel[:idx], '/') {
+		if ignored[rel[:idx]] {
+			return true
+		}
+	}
+	return false
 }

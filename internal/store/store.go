@@ -36,7 +36,16 @@ func Open(path string) (*DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("opening database: %w", err)
 	}
-	db.SetMaxOpenConns(1)
+	// WAL allows concurrent readers alongside one writer. Keep a small pool
+	// for file-backed databases so read queries (blame, MCP, dashboard, brief)
+	// never block behind another reader, while IMMEDIATE transactions serialize
+	// writes. In-memory databases are per-connection and must stay single.
+	if path == "" || path == ":memory:" {
+		db.SetMaxOpenConns(1)
+	} else {
+		db.SetMaxOpenConns(8)
+		db.SetMaxIdleConns(4)
+	}
 	if err := migrate(db); err != nil {
 		db.Close()
 		return nil, err
