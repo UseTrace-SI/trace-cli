@@ -13,6 +13,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/export"
 	"github.com/UseTrace-SI/trace-cli/internal/historysearch"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
+	traceotel "github.com/UseTrace-SI/trace-cli/internal/otel"
 	"github.com/UseTrace-SI/trace-cli/internal/restore"
 	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -456,6 +457,67 @@ func NewWithVersion(e *engine.Engine, version string) *mcp.Server {
 			return nil, PRMarkdownOutput{}, err
 		}
 		return nil, PRMarkdownOutput{Session: sid, Markdown: md, ContentTrust: ContentTrust}, nil
+	})
+	type SessionTreeInput struct {
+		Session string `json:"session,omitempty"`
+		Limit   int    `json:"limit,omitempty"`
+	}
+	type SessionTreeItem struct {
+		ID                     string                       `json:"id"`
+		ParentSessionID        string                       `json:"parent_session_id,omitempty"`
+		Depth                  int                          `json:"depth"`
+		Agent                  string                       `json:"agent"`
+		StartedAt              int64                        `json:"started_at"`
+		DurationMs             int64                        `json:"duration_ms"`
+		Turns                  int                          `json:"turns"`
+		TokensIn               int64                        `json:"tokens_in"`
+		TokensOut              int64                        `json:"tokens_out"`
+		CostUSD                float64                      `json:"cost_usd,omitempty"`
+		SubtreeTokensIn        int64                        `json:"subtree_tokens_in"`
+		SubtreeTokensOut       int64                        `json:"subtree_tokens_out"`
+		SubtreeCacheReadTokens int64                        `json:"subtree_cache_read_tokens,omitempty"`
+		SubtreeCostUSD         float64                      `json:"subtree_cost_usd,omitempty"`
+		SpanCount              int                          `json:"span_count"`
+		StuckLoops             []traceotel.StuckLoopWarning `json:"stuck_loops,omitempty"`
+	}
+	type SessionTreeOutput struct {
+		Nodes        []SessionTreeItem `json:"nodes"`
+		ContentTrust string            `json:"content_trust,omitempty"`
+	}
+	mcp.AddTool(s, &mcp.Tool{Name: "get_session_tree", Description: "Get parent-child subagent session hierarchy, execution spans, rolled-up tokens/cost and stuck-loop warnings." + untrustedNotice}, func(_ context.Context, _ *mcp.CallToolRequest, in SessionTreeInput) (*mcp.CallToolResult, SessionTreeOutput, error) {
+		trees, err := traceotel.BuildSessionTrees(e.DB.DB, in.Session, capLimit(in.Limit))
+		if err != nil {
+			return nil, SessionTreeOutput{}, err
+		}
+		out := SessionTreeOutput{Nodes: []SessionTreeItem{}, ContentTrust: ContentTrust}
+		var flatten func(n *traceotel.SessionNode, depth int)
+		flatten = func(n *traceotel.SessionNode, depth int) {
+			out.Nodes = append(out.Nodes, SessionTreeItem{
+				ID:                     n.ID,
+				ParentSessionID:        n.ParentSessionID,
+				Depth:                  depth,
+				Agent:                  n.Agent,
+				StartedAt:              n.StartedAt,
+				DurationMs:             n.DurationMs,
+				Turns:                  n.Turns,
+				TokensIn:               n.TokensIn,
+				TokensOut:              n.TokensOut,
+				CostUSD:                n.CostUSD,
+				SubtreeTokensIn:        n.SubtreeTokensIn,
+				SubtreeTokensOut:       n.SubtreeTokensOut,
+				SubtreeCacheReadTokens: n.SubtreeCacheReadTokens,
+				SubtreeCostUSD:         n.SubtreeCostUSD,
+				SpanCount:              len(n.Spans),
+				StuckLoops:             n.StuckLoops,
+			})
+			for _, ch := range n.Children {
+				flatten(ch, depth+1)
+			}
+		}
+		for _, rootNode := range trees {
+			flatten(rootNode, 0)
+		}
+		return nil, out, nil
 	})
 	registerTrailTools(s, e)
 	registerCompanionGatewayTools(s, e)

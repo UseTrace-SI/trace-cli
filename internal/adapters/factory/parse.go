@@ -14,6 +14,15 @@ type payload struct {
 	SessionID        string          `json:"session_id"`
 	ParentSessionID  string          `json:"parent_session_id"`
 	HookEventName    string          `json:"hook_event_name"`
+	Model            string          `json:"model"`
+	Usage            *struct {
+		InputTokens         int64   `json:"input_tokens"`
+		OutputTokens        int64   `json:"output_tokens"`
+		CacheReadTokens     int64   `json:"cache_read_input_tokens"`
+		CacheCreationTokens int64   `json:"cache_creation_input_tokens"`
+		ReasoningTokens     int64   `json:"reasoning_tokens"`
+		CostUSD             float64 `json:"cost_usd"`
+	} `json:"usage"`
 	Prompt           string          `json:"prompt"`
 	ToolName         string          `json:"tool_name"`
 	CWD              string          `json:"cwd"`
@@ -36,7 +45,15 @@ func Parse(name string, body []byte, root string) ([]event.Event, error) {
 	if p.SessionID == "" {
 		return nil, nil
 	}
-	ev := event.Event{Agent: "factory", AgentSessionID: p.SessionID, ParentSessionID: p.ParentSessionID, Worktree: root, At: time.Now().UnixMilli()}
+	ev := event.Event{Agent: "factory", AgentSessionID: p.SessionID, ParentSessionID: p.ParentSessionID, Worktree: root, At: time.Now().UnixMilli(), Model: event.CleanModel(p.Model)}
+	if p.Usage != nil {
+		ev.TokensIn = p.Usage.InputTokens
+		ev.TokensOut = p.Usage.OutputTokens
+		ev.CacheReadTokens = p.Usage.CacheReadTokens
+		ev.CacheWriteTokens = p.Usage.CacheCreationTokens
+		ev.ReasoningTokens = p.Usage.ReasoningTokens
+		ev.CostUSD = p.Usage.CostUSD
+	}
 	switch name {
 	case "SessionStart":
 		ev.Kind = event.SessionStart

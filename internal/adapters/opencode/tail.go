@@ -20,27 +20,41 @@ import (
 // pollCursor retains fingerprints in an overlap window to tolerate updates
 // committed out of timestamp order, including within the same millisecond.
 type pollCursor struct {
-	updated int64
-	seen    map[string]seenPart
+	updated   int64
+	seen      map[string]seenPart
 	// v2 is OpenCode 2.x's layout (session_v2, session_message, session_part).
-	v2 bool
+	v2        bool
+	hasParent bool
 }
 
-// Row queries return id, session, update time, JSON data, directory and role
-// (?1 is the repository root, ?2 the cutoff). OpenCode 2.x keeps the prompt on
-// the user message and ends a turn with an idle message; its parts have no id
-// of their own and are keyed by message and position.
+// Row queries return id, session, update time, JSON data, directory, role,
+// optional model and optional parent session ID (?1 is the repository root,
+// ?2 the cutoff). OpenCode 2.x keeps the prompt on the user message and ends a
+// turn with an idle message; its parts have no id of their own and are keyed
+// by message and position.
 const (
-	v1Rows = `SELECT p.id, p.session_id, p.time_updated, p.data, s.directory, COALESCE(json_extract(m.data,'$.role'),'')
+	v1Rows = `SELECT p.id, p.session_id, p.time_updated, p.data, s.directory, COALESCE(json_extract(m.data,'$.role'),''), COALESCE(json_extract(m.data,'$.modelID'),''), ''
+        FROM part p JOIN session s ON s.id=p.session_id LEFT JOIN message m ON m.id=p.message_id
+        WHERE p.time_updated >= ?2 AND s.directory = ?1 ORDER BY p.time_updated, p.id`
+	v1RowsWithParent = `SELECT p.id, p.session_id, p.time_updated, p.data, s.directory, COALESCE(json_extract(m.data,'$.role'),''), COALESCE(json_extract(m.data,'$.modelID'),''), COALESCE(s.parent_id,'')
         FROM part p JOIN session s ON s.id=p.session_id LEFT JOIN message m ON m.id=p.message_id
         WHERE p.time_updated >= ?2 AND s.directory = ?1 ORDER BY p.time_updated, p.id`
 	v1Latest = `SELECT COALESCE(MAX(p.time_updated),0) FROM part p JOIN session s ON s.id=p.session_id WHERE s.directory=?1`
 	v2Rows   = `SELECT * FROM (
-        SELECT 'm:'||m.id AS id, m.session_id, m.time_updated, m.data, s.directory, m.type AS role
+        SELECT 'm:'||m.id AS id, m.session_id, m.time_updated, m.data, s.directory, m.type AS role, COALESCE(json_extract(m.data,'$.modelID'),'') AS model, '' AS parent_id
           FROM session_message m JOIN session_v2 s ON s.id=m.session_id
           WHERE m.type IN ('user','idle') AND m.time_updated >= ?2 AND s.directory = ?1
         UNION ALL
-        SELECT 'p:'||p.message_id||':'||p.ordinal, p.session_id, p.time_updated, p.data, s.directory, ''
+        SELECT 'p:'||p.message_id||':'||p.ordinal, p.session_id, p.time_updated, p.data, s.directory, '', '', ''
+          FROM session_part p JOIN session_v2 s ON s.id=p.session_id
+          WHERE p.time_updated >= ?2 AND s.directory = ?1)
+        ORDER BY time_updated, id`
+	v2RowsWithParent = `SELECT * FROM (
+        SELECT 'm:'||m.id AS id, m.session_id, m.time_updated, m.data, s.directory, m.type AS role, COALESCE(json_extract(m.data,'$.modelID'),'') AS model, COALESCE(s.parent_id,'') AS parent_id
+          FROM session_message m JOIN session_v2 s ON s.id=m.session_id
+          WHERE m.type IN ('user','idle') AND m.time_updated >= ?2 AND s.directory = ?1
+        UNION ALL
+        SELECT 'p:'||p.message_id||':'||p.ordinal, p.session_id, p.time_updated, p.data, s.directory, '', '', COALESCE(s.parent_id,'')
           FROM session_part p JOIN session_v2 s ON s.id=p.session_id
           WHERE p.time_updated >= ?2 AND s.directory = ?1)
         ORDER BY time_updated, id`
@@ -51,7 +65,13 @@ const (
 
 func (c *pollCursor) queries() (rows, latest string) {
 	if c.v2 {
+		if c.hasParent {
+			return v2RowsWithParent, v2Latest
+		}
 		return v2Rows, v2Latest
+	}
+	if c.hasParent {
+		return v1RowsWithParent, v1Latest
 	}
 	return v1Rows, v1Latest
 }
@@ -189,6 +209,14 @@ func initializeCursor(ctx context.Context, db *sql.DB, root string, cursor *poll
 		return fmt.Errorf("detecting OpenCode schema: %w", err)
 	}
 	start.v2 = tables > 0
+	sessionTable := "session"
+	if start.v2 {
+		sessionTable = "session_v2"
+	}
+	var parentCols int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('`+sessionTable+`') WHERE name='parent_id'`).Scan(&parentCols); err == nil {
+		start.hasParent = parentCols > 0
+	}
 	rowsQuery, latestQuery := start.queries()
 	if err := tx.QueryRowContext(ctx, latestQuery, root).Scan(&start.updated); err != nil {
 		return fmt.Errorf("finding latest OpenCode part: %w", err)
@@ -199,9 +227,9 @@ func initializeCursor(ctx context.Context, db *sql.DB, root string, cursor *poll
 		return fmt.Errorf("reading OpenCode starting cursor: %w", err)
 	}
 	for rows.Next() {
-		var id, session, data, dir, role string
+		var id, session, data, dir, role, model, parentID string
 		var updated int64
-		if err := rows.Scan(&id, &session, &updated, &data, &dir, &role); err != nil {
+		if err := rows.Scan(&id, &session, &updated, &data, &dir, &role, &model, &parentID); err != nil {
 			rows.Close()
 			return fmt.Errorf("reading OpenCode starting row: %w", err)
 		}
@@ -229,13 +257,13 @@ func poll(ctx context.Context, db *sql.DB, root string, cursor *pollCursor, proc
 	}
 	defer rows.Close()
 	type row struct {
-		id, sessionID, data, dir, role string
-		timeCreated                    int64
+		id, sessionID, data, dir, role, model, parentID string
+		timeCreated                                     int64
 	}
 	var collected []row
 	for rows.Next() {
 		var r row
-		if err := rows.Scan(&r.id, &r.sessionID, &r.timeCreated, &r.data, &r.dir, &r.role); err != nil {
+		if err := rows.Scan(&r.id, &r.sessionID, &r.timeCreated, &r.data, &r.dir, &r.role, &r.model, &r.parentID); err != nil {
 			return fmt.Errorf("reading OpenCode part: %w", err)
 		}
 		collected = append(collected, r)
@@ -271,7 +299,7 @@ func poll(ctx context.Context, db *sql.DB, root string, cursor *pollCursor, proc
 			if r.role == "user" {
 				text, _ := d["text"].(string)
 				if text != "" {
-					ev := event.Event{Kind: event.TurnStart, Agent: "opencode", AgentSessionID: r.sessionID, Worktree: root, At: r.timeCreated, Prompt: text}
+					ev := event.Event{Kind: event.TurnStart, Agent: "opencode", AgentSessionID: r.sessionID, ParentSessionID: r.parentID, Worktree: root, At: r.timeCreated, Prompt: text}
 					if err := process(ev); err != nil {
 						return err
 					}
@@ -304,7 +332,30 @@ func poll(ctx context.Context, db *sql.DB, root string, cursor *pollCursor, proc
 			if reason != "stop" {
 				break
 			}
-			ev := event.Event{Kind: event.TurnEnd, Agent: "opencode", AgentSessionID: r.sessionID, Worktree: root, At: r.timeCreated}
+			ev := event.Event{
+				Kind:            event.TurnEnd,
+				Agent:           "opencode",
+				AgentSessionID:  r.sessionID,
+				ParentSessionID: r.parentID,
+				Worktree:        root,
+				At:              r.timeCreated,
+				Model:           event.CleanModel(r.model),
+			}
+			if m, ok := d["model"].(string); ok && ev.Model == "" {
+				ev.Model = event.CleanModel(m)
+			}
+			if cost, ok := d["cost"].(float64); ok && cost > 0 {
+				ev.CostUSD = cost
+			}
+			if tok, ok := d["tokens"].(map[string]any); ok {
+				ev.TokensIn = int64FromAny(tok["input"])
+				ev.TokensOut = int64FromAny(tok["output"])
+				ev.ReasoningTokens = int64FromAny(tok["reasoning"])
+				if cache, ok := tok["cache"].(map[string]any); ok {
+					ev.CacheReadTokens = int64FromAny(cache["read"])
+					ev.CacheWriteTokens = int64FromAny(cache["write"])
+				}
+			}
 			if err := process(ev); err != nil {
 				return err
 			}
@@ -329,4 +380,18 @@ func poll(ctx context.Context, db *sql.DB, root string, cursor *pollCursor, proc
 		}
 	}
 	return nil
+}
+
+func int64FromAny(v any) int64 {
+	switch n := v.(type) {
+	case float64:
+		if n > 0 {
+			return int64(n)
+		}
+	case int64:
+		if n > 0 {
+			return n
+		}
+	}
+	return 0
 }

@@ -290,3 +290,25 @@ func TestRefreshRewrittenReplacesCopiedNoteAndRemovesStale(t *testing.T) {
 		t.Fatalf("non-Trace note was altered: exists=%v err=%v body=%q", exists, err, body)
 	}
 }
+
+func TestNoteIncludesUsageAndCostWhenRecorded(t *testing.T) {
+	t.Setenv("TRACE_HOME", t.TempDir())
+	root, db, bs, sha := fixture(t)
+	if _, err := db.Exec(`UPDATE turns SET tokens_in=1500, tokens_out=400, cache_read_tokens=600, cache_write_tokens=100, reasoning_tokens=50, cost_usd=0.0125, pricing_source='catalog'`); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Write(db, bs, root, sha, true, false)
+	if err != nil || res.Status != Written {
+		t.Fatalf("Write: %+v %v", res, err)
+	}
+	meta, _ := res.Record.Metadata["dev.usetrace"].(map[string]any)
+	agg, _ := meta["usage"].(map[string]any)
+	if agg == nil || agg["tokens_in"] != int64(1500) || agg["tokens_out"] != int64(400) || agg["cache_read_tokens"] != int64(600) || agg["cost_usd"] != 0.0125 {
+		t.Fatalf("unexpected note aggregate usage: %#v", agg)
+	}
+	// Ensure signed note still passes signature and interop ParseTraceNote.
+	hints, err := interop.ParseTraceNote(sha, res.Body)
+	if err != nil || len(hints) == 0 {
+		t.Fatalf("ParseTraceNote failed on usage-enriched note: err=%v hints=%+v", err, hints)
+	}
+}

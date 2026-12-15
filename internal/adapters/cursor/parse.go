@@ -9,17 +9,64 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 )
 
+type usagePayload struct {
+	InputTokens         int64   `json:"input_tokens"`
+	PromptTokens        int64   `json:"prompt_tokens"`
+	OutputTokens        int64   `json:"output_tokens"`
+	CompletionTokens    int64   `json:"completion_tokens"`
+	CacheReadTokens     int64   `json:"cache_read_input_tokens"`
+	CachedTokens        int64   `json:"cached_tokens"`
+	CacheCreationTokens int64   `json:"cache_creation_input_tokens"`
+	ReasoningTokens     int64   `json:"reasoning_tokens"`
+	CostUSD             float64 `json:"cost_usd"`
+}
+
 type payload struct {
-	ConversationID       string `json:"conversation_id"`
-	SessionID            string `json:"session_id"`
-	ParentSessionID      string `json:"parent_session_id"`
-	ParentConversationID string `json:"parent_conversation_id"`
-	HookEventName        string `json:"hook_event_name"`
-	Prompt               string `json:"prompt"`
-	Text                 string `json:"text"`
-	Summary              string `json:"summary"`
-	FilePath             string `json:"file_path"`
-	TranscriptPath       string `json:"transcript_path"`
+	ConversationID       string        `json:"conversation_id"`
+	SessionID            string        `json:"session_id"`
+	ParentSessionID      string        `json:"parent_session_id"`
+	ParentConversationID string        `json:"parent_conversation_id"`
+	HookEventName        string        `json:"hook_event_name"`
+	Model                string        `json:"model"`
+	Usage                *usagePayload `json:"usage"`
+	Prompt               string        `json:"prompt"`
+	Text                 string        `json:"text"`
+	Summary              string        `json:"summary"`
+	FilePath             string        `json:"file_path"`
+	TranscriptPath       string        `json:"transcript_path"`
+}
+
+func applyUsage(ev *event.Event, model string, u *usagePayload) {
+	if ev.Model == "" && model != "" {
+		ev.Model = event.CleanModel(model)
+	}
+	if u == nil {
+		return
+	}
+	if u.InputTokens > 0 {
+		ev.TokensIn = u.InputTokens
+	} else if u.PromptTokens > 0 {
+		ev.TokensIn = u.PromptTokens
+	}
+	if u.OutputTokens > 0 {
+		ev.TokensOut = u.OutputTokens
+	} else if u.CompletionTokens > 0 {
+		ev.TokensOut = u.CompletionTokens
+	}
+	if u.CacheReadTokens > 0 {
+		ev.CacheReadTokens = u.CacheReadTokens
+	} else if u.CachedTokens > 0 {
+		ev.CacheReadTokens = u.CachedTokens
+	}
+	if u.CacheCreationTokens > 0 {
+		ev.CacheWriteTokens = u.CacheCreationTokens
+	}
+	if u.ReasoningTokens > 0 {
+		ev.ReasoningTokens = u.ReasoningTokens
+	}
+	if u.CostUSD > 0 {
+		ev.CostUSD = u.CostUSD
+	}
 }
 
 func Parse(name string, body []byte, root string) ([]event.Event, error) {
@@ -42,6 +89,7 @@ func Parse(name string, body []byte, root string) ([]event.Event, error) {
 		parentSID = p.ParentSessionID
 	}
 	ev := event.Event{Agent: "cursor", AgentSessionID: sid, ParentSessionID: parentSID, Worktree: root, At: time.Now().UnixMilli(), TranscriptPath: p.TranscriptPath}
+	applyUsage(&ev, p.Model, p.Usage)
 	switch name {
 	case "sessionStart":
 		ev.Kind = event.SessionStart

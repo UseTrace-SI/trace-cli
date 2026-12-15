@@ -279,3 +279,51 @@ func TestPollOpenCodeV2Layout(t *testing.T) {
 		t.Fatalf("events: %+v", got)
 	}
 }
+
+func TestPollOpenCodeV1TokensCostAndParentSession(t *testing.T) {
+	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "fixture.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	repoDir := testpath.Abs("/repo")
+	for _, q := range []string{
+		`CREATE TABLE session (id TEXT PRIMARY KEY, directory TEXT, parent_id TEXT)`,
+		`CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, data TEXT)`,
+		`CREATE TABLE part (id TEXT PRIMARY KEY, session_id TEXT, message_id TEXT, time_updated INTEGER, data TEXT)`,
+		`INSERT INTO session VALUES ('parent-s','` + repoDir + `',''), ('child-s','` + repoDir + `','parent-s')`,
+		`INSERT INTO message VALUES ('m1','child-s','{"role":"user"}'), ('m2','child-s','{"role":"assistant","modelID":"claude-sonnet-4-5-20250929"}')`,
+		`INSERT INTO part VALUES ('p1','child-s','m1',10,'{"type":"text","text":"subtask prompt"}')`,
+		`INSERT INTO part VALUES ('p2','child-s','m2',20,'{"type":"step-finish","reason":"stop","cost":0.042,"tokens":{"input":1200,"output":300,"reasoning":80,"cache":{"read":500,"write":100}}}')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var cursor pollCursor
+	if err := initializeCursor(context.Background(), db, repoDir, &cursor); err != nil {
+		t.Fatal(err)
+	}
+	if !cursor.hasParent {
+		t.Fatal("expected parent_id column to be detected")
+	}
+	cursor.seen = map[string]seenPart{}
+	cursor.updated = 0
+	var got []event.Event
+	if err := poll(context.Background(), db, repoDir, &cursor, func(ev event.Event) error {
+		got = append(got, ev)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("got %d events: %+v", len(got), got)
+	}
+	if got[0].ParentSessionID != "parent-s" {
+		t.Fatalf("TurnStart ParentSessionID = %q, want parent-s", got[0].ParentSessionID)
+	}
+	end := got[1]
+	if end.Kind != event.TurnEnd || end.Model != "claude-sonnet-4-5-20250929" || end.TokensIn != 1200 || end.TokensOut != 300 || end.CacheReadTokens != 500 || end.CacheWriteTokens != 100 || end.ReasoningTokens != 80 || end.CostUSD != 0.042 || end.ParentSessionID != "parent-s" {
+		t.Fatalf("unexpected OpenCode TurnEnd: %+v", end)
+	}
+}

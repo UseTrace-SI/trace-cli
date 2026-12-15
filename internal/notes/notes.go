@@ -94,6 +94,9 @@ func build(db attribution.Querier, blobs *blob.Store, root, sha string, includeH
 	}
 	meta["schema"] = Schema
 	rec.Metadata["dev.usetrace"] = meta
+	if err := addUsage(db, meta); err != nil {
+		return export.Record{}, false, err
+	}
 	if IntentEnabled(root) {
 		if err := addIntents(db, meta); err != nil {
 			return export.Record{}, false, err
@@ -147,6 +150,92 @@ func addIntents(db attribution.Querier, meta map[string]any) error {
 		if intent := textutil.Intent(redact.Redactor{}.Text(prompt)); intent != "" {
 			turn["intent"] = intent
 		}
+	}
+	return nil
+}
+
+// addUsage attaches non-zero token and USD cost totals from recorded turns to
+// metadata["dev.usetrace"] while keeping trace.notes/v1 backward-compatible.
+// When turns have zero recorded tokens and cost, nothing is added.
+func addUsage(db attribution.Querier, meta map[string]any) error {
+	turns, _ := meta["turns"].(map[string]map[string]any)
+	if len(turns) == 0 {
+		return nil
+	}
+	var totalIn, totalOut, totalCacheRead, totalCacheWrite, totalReasoning int64
+	var totalCost float64
+	for url, turn := range turns {
+		id, ok := strings.CutPrefix(url, "trace://turn/")
+		if !ok {
+			continue
+		}
+		var tIn, tOut, cRead, cWrite, rTok int64
+		var cost float64
+		var pricingSource string
+		err := db.QueryRow(`SELECT COALESCE(tokens_in,0), COALESCE(tokens_out,0),
+			COALESCE(cache_read_tokens,0), COALESCE(cache_write_tokens,0),
+			COALESCE(reasoning_tokens,0), COALESCE(cost_usd,0), COALESCE(pricing_source,'')
+			FROM turns WHERE id=?`, id).Scan(&tIn, &tOut, &cRead, &cWrite, &rTok, &cost, &pricingSource)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("reading usage for turn %s: %w", id, err)
+		}
+		if tIn == 0 && tOut == 0 && cRead == 0 && cWrite == 0 && rTok == 0 && cost == 0 {
+			continue
+		}
+		usage := map[string]any{}
+		if tIn > 0 {
+			usage["tokens_in"] = tIn
+			totalIn += tIn
+		}
+		if tOut > 0 {
+			usage["tokens_out"] = tOut
+			totalOut += tOut
+		}
+		if cRead > 0 {
+			usage["cache_read_tokens"] = cRead
+			totalCacheRead += cRead
+		}
+		if cWrite > 0 {
+			usage["cache_write_tokens"] = cWrite
+			totalCacheWrite += cWrite
+		}
+		if rTok > 0 {
+			usage["reasoning_tokens"] = rTok
+			totalReasoning += rTok
+		}
+		if cost > 0 {
+			usage["cost_usd"] = cost
+			totalCost += cost
+		}
+		if pricingSource != "" {
+			usage["pricing_source"] = pricingSource
+		}
+		turn["usage"] = usage
+	}
+	if totalIn > 0 || totalOut > 0 || totalCacheRead > 0 || totalCacheWrite > 0 || totalReasoning > 0 || totalCost > 0 {
+		agg := map[string]any{}
+		if totalIn > 0 {
+			agg["tokens_in"] = totalIn
+		}
+		if totalOut > 0 {
+			agg["tokens_out"] = totalOut
+		}
+		if totalCacheRead > 0 {
+			agg["cache_read_tokens"] = totalCacheRead
+		}
+		if totalCacheWrite > 0 {
+			agg["cache_write_tokens"] = totalCacheWrite
+		}
+		if totalReasoning > 0 {
+			agg["reasoning_tokens"] = totalReasoning
+		}
+		if totalCost > 0 {
+			agg["cost_usd"] = totalCost
+		}
+		meta["usage"] = agg
 	}
 	return nil
 }
