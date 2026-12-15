@@ -39,6 +39,9 @@ type Event struct {
 	Kind            Kind       `json:"kind"`
 	Agent           string     `json:"agent"`
 	AgentSessionID  string     `json:"agent_session_id,omitempty"`
+	ParentSessionID string     `json:"parent_session_id,omitempty"`
+	SubagentID      string     `json:"subagent_id,omitempty"`
+	Traceparent     string     `json:"traceparent,omitempty"`
 	Worktree        string     `json:"worktree"`
 	At              int64      `json:"at"`
 	Prompt          string     `json:"prompt,omitempty"`
@@ -102,6 +105,16 @@ func (e Event) Sanitized() Event {
 	if r.Text(e.AgentSessionID) != e.AgentSessionID {
 		sum := sha256.Sum256([]byte(e.AgentSessionID))
 		e.AgentSessionID = fmt.Sprintf("redacted-session-%x", sum)
+	}
+	if e.ParentSessionID != "" && r.Text(e.ParentSessionID) != e.ParentSessionID {
+		sum := sha256.Sum256([]byte(e.ParentSessionID))
+		e.ParentSessionID = fmt.Sprintf("redacted-session-%x", sum)
+	}
+	if e.SubagentID != "" && r.Text(e.SubagentID) != e.SubagentID {
+		e.SubagentID = ""
+	}
+	if _, _, ok := ParseTraceparent(e.Traceparent); !ok {
+		e.Traceparent = ""
 	}
 	e.Agent = r.Text(e.Agent)
 	e.Worktree = r.Text(e.Worktree)
@@ -193,4 +206,44 @@ func CleanModel(model string) string {
 		return ""
 	}
 	return model
+}
+
+// ParseTraceparent validates a W3C Trace Context traceparent header
+// ("00-<32-hex-trace-id>-<16-hex-parent-id>-<2-hex-flags>") and returns its
+// normalized lowercase trace ID and parent span ID.
+func ParseTraceparent(s string) (traceID, parentSpanID string, ok bool) {
+	s = strings.TrimSpace(strings.ToLower(s))
+	parts := strings.Split(s, "-")
+	if len(parts) != 4 {
+		return "", "", false
+	}
+	ver, tid, pid, flags := parts[0], parts[1], parts[2], parts[3]
+	if len(ver) != 2 || ver == "ff" || len(tid) != 32 || len(pid) != 16 || len(flags) != 2 {
+		return "", "", false
+	}
+	if !isLowerHex(ver) || !isLowerHex(tid) || !isLowerHex(pid) || !isLowerHex(flags) {
+		return "", "", false
+	}
+	if isAllZero(tid) || isAllZero(pid) {
+		return "", "", false
+	}
+	return tid, pid, true
+}
+
+func isLowerHex(s string) bool {
+	for _, c := range s {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return len(s) > 0
+}
+
+func isAllZero(s string) bool {
+	for _, c := range s {
+		if c != '0' {
+			return false
+		}
+	}
+	return true
 }

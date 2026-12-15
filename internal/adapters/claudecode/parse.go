@@ -11,6 +11,8 @@ import (
 
 type payload struct {
 	SessionID            string `json:"session_id"`
+	ParentSessionID      string `json:"parent_session_id"`
+	ParentSessionCamel   string `json:"parentSessionId"`
 	AgentID              string `json:"agent_id"`
 	TranscriptPath       string `json:"transcript_path"`
 	CWD                  string `json:"cwd"`
@@ -33,13 +35,43 @@ func Parse(name string, body []byte, root string) ([]event.Event, error) {
 	if p.HookEventName != "" && p.HookEventName != name {
 		return nil, fmt.Errorf("claude event name mismatch: %s != %s", p.HookEventName, name)
 	}
-	if p.SessionID == "" || (p.AgentID != "" && name != "PostToolUse") {
+	if p.SessionID == "" {
 		return nil, nil
 	}
-	ev := event.Event{Agent: "claude-code", AgentSessionID: p.SessionID, Worktree: root, At: time.Now().UnixMilli(), TranscriptPath: p.TranscriptPath}
+	if p.AgentID != "" && name != "PostToolUse" && name != "SubagentStart" && name != "SubagentStop" {
+		return nil, nil
+	}
+	parentSID := p.ParentSessionID
+	if parentSID == "" {
+		parentSID = p.ParentSessionCamel
+	}
+	ev := event.Event{
+		Agent:           "claude-code",
+		AgentSessionID:  p.SessionID,
+		ParentSessionID: parentSID,
+		Worktree:        root,
+		At:              time.Now().UnixMilli(),
+		TranscriptPath:  p.TranscriptPath,
+	}
 	switch name {
 	case "SessionStart":
 		ev.Kind = event.SessionStart
+	case "SubagentStart":
+		if p.AgentID == "" {
+			return nil, nil
+		}
+		ev.Kind = event.SessionStart
+		ev.ParentSessionID = p.SessionID
+		ev.AgentSessionID = p.SessionID + ":" + p.AgentID
+		ev.SubagentID = p.AgentID
+	case "SubagentStop":
+		if p.AgentID == "" {
+			return nil, nil
+		}
+		ev.Kind = event.SessionEnd
+		ev.ParentSessionID = p.SessionID
+		ev.AgentSessionID = p.SessionID + ":" + p.AgentID
+		ev.SubagentID = p.AgentID
 	case "UserPromptSubmit":
 		ev.Kind = event.TurnStart
 		ev.Prompt = p.Prompt

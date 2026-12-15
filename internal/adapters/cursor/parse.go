@@ -10,14 +10,16 @@ import (
 )
 
 type payload struct {
-	ConversationID string `json:"conversation_id"`
-	SessionID      string `json:"session_id"`
-	HookEventName  string `json:"hook_event_name"`
-	Prompt         string `json:"prompt"`
-	Text           string `json:"text"`
-	Summary        string `json:"summary"`
-	FilePath       string `json:"file_path"`
-	TranscriptPath string `json:"transcript_path"`
+	ConversationID       string `json:"conversation_id"`
+	SessionID            string `json:"session_id"`
+	ParentSessionID      string `json:"parent_session_id"`
+	ParentConversationID string `json:"parent_conversation_id"`
+	HookEventName        string `json:"hook_event_name"`
+	Prompt               string `json:"prompt"`
+	Text                 string `json:"text"`
+	Summary              string `json:"summary"`
+	FilePath             string `json:"file_path"`
+	TranscriptPath       string `json:"transcript_path"`
 }
 
 func Parse(name string, body []byte, root string) ([]event.Event, error) {
@@ -35,7 +37,11 @@ func Parse(name string, body []byte, root string) ([]event.Event, error) {
 	if sid == "" {
 		return nil, nil
 	}
-	ev := event.Event{Agent: "cursor", AgentSessionID: sid, Worktree: root, At: time.Now().UnixMilli(), TranscriptPath: p.TranscriptPath}
+	parentSID := p.ParentConversationID
+	if parentSID == "" {
+		parentSID = p.ParentSessionID
+	}
+	ev := event.Event{Agent: "cursor", AgentSessionID: sid, ParentSessionID: parentSID, Worktree: root, At: time.Now().UnixMilli(), TranscriptPath: p.TranscriptPath}
 	switch name {
 	case "sessionStart":
 		ev.Kind = event.SessionStart

@@ -39,12 +39,20 @@ func (p *Parser) Feed(line []byte) ([]event.Event, error) {
 		at = t.UnixMilli()
 	}
 	var x struct {
-		Type      string `json:"type"`
-		ID        string `json:"id"`
-		SessionID string `json:"session_id"`
-		CWD       string `json:"cwd"`
-		Role      string `json:"role"`
-		Content   []struct {
+		Type            string `json:"type"`
+		ID              string `json:"id"`
+		SessionID       string `json:"session_id"`
+		ParentSessionID string `json:"parent_session_id"`
+		Source          *struct {
+			Subagent *struct {
+				ThreadSpawn *struct {
+					ParentThreadID string `json:"parent_thread_id"`
+				} `json:"thread_spawn"`
+			} `json:"subagent"`
+		} `json:"source"`
+		CWD     string `json:"cwd"`
+		Role    string `json:"role"`
+		Content []struct {
 			Type string `json:"type"`
 			Text string `json:"text"`
 		} `json:"content"`
@@ -70,6 +78,10 @@ func (p *Parser) Feed(line []byte) ([]event.Event, error) {
 		if p.SessionID == "" {
 			p.SessionID = x.ID
 		}
+		parentSID := x.ParentSessionID
+		if parentSID == "" && x.Source != nil && x.Source.Subagent != nil && x.Source.Subagent.ThreadSpawn != nil {
+			parentSID = x.Source.Subagent.ThreadSpawn.ParentThreadID
+		}
 		p.Active = filepath.Clean(x.CWD) == filepath.Clean(p.Root)
 		if !p.Active && filepath.IsAbs(x.CWD) {
 			worktree, err := repo.FindWorktreeRoot(x.CWD)
@@ -77,7 +89,7 @@ func (p *Parser) Feed(line []byte) ([]event.Event, error) {
 			p.Active = err == nil && rootErr == nil && worktree == root
 		}
 		if p.Active {
-			return []event.Event{{Kind: event.SessionStart, Agent: "codex", AgentSessionID: p.SessionID, Worktree: p.Root, At: at}}, nil
+			return []event.Event{{Kind: event.SessionStart, Agent: "codex", AgentSessionID: p.SessionID, ParentSessionID: parentSID, Worktree: p.Root, At: at}}, nil
 		}
 		return nil, nil
 	}

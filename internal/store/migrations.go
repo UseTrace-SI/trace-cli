@@ -656,5 +656,42 @@ INSERT OR IGNORE INTO schema_version(version) VALUES(24);`); err != nil {
 			return err
 		}
 	}
+	// Structured local OpenTelemetry-compatible execution spans and parent
+	// session index for hierarchical subagent trees.
+	var n31 int
+	if err := db.QueryRow("SELECT COUNT(*) FROM schema_version WHERE version=31").Scan(&n31); err != nil {
+		return fmt.Errorf("checking spans migration: %w", err)
+	}
+	if n31 == 0 {
+		if err := migrateVersion(db, 31, func(tx *sql.Tx) error {
+			for _, stmt := range []string{
+				`CREATE TABLE IF NOT EXISTS spans (
+  span_id TEXT PRIMARY KEY,
+  trace_id TEXT NOT NULL,
+  parent_span_id TEXT NOT NULL DEFAULT '',
+  session_id TEXT NOT NULL DEFAULT '',
+  turn_id TEXT NOT NULL DEFAULT '',
+  kind INTEGER NOT NULL DEFAULT 1,
+  name TEXT NOT NULL,
+  operation TEXT NOT NULL DEFAULT '',
+  status_code INTEGER NOT NULL DEFAULT 0,
+  start_ms INTEGER NOT NULL,
+  end_ms INTEGER NOT NULL DEFAULT 0,
+  attrs_json TEXT NOT NULL DEFAULT '{}'
+)`,
+				`CREATE INDEX IF NOT EXISTS idx_spans_session ON spans(session_id, start_ms)`,
+				`CREATE INDEX IF NOT EXISTS idx_spans_trace ON spans(trace_id, start_ms)`,
+				`CREATE INDEX IF NOT EXISTS idx_spans_turn ON spans(turn_id)`,
+				`CREATE INDEX IF NOT EXISTS idx_sessions_parent ON sessions(parent_session_id)`,
+			} {
+				if _, err := tx.Exec(stmt); err != nil {
+					return fmt.Errorf("creating spans schema: %w", err)
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
 	return nil
 }

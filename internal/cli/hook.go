@@ -123,6 +123,18 @@ func runHook(repoPath, name, hookEvent string) {
 		}
 		return
 	}
+	traceparent := os.Getenv("TRACEPARENT")
+	parentSession := os.Getenv("TRACE_PARENT_SESSION_ID")
+	if traceparent != "" || parentSession != "" {
+		for i := range events {
+			if events[i].Traceparent == "" && traceparent != "" {
+				events[i].Traceparent = traceparent
+			}
+			if events[i].ParentSessionID == "" && parentSession != "" {
+				events[i].ParentSessionID = parentSession
+			}
+		}
+	}
 	dir := filepath.Join(root, ".trace")
 	if agent.FramePerEvent() {
 		for _, ev := range events {

@@ -3,8 +3,11 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"strings"
 
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
+	traceotel "github.com/UseTrace-SI/trace-cli/internal/otel"
 	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 	"github.com/spf13/cobra"
 )
@@ -20,6 +23,7 @@ type sessionSummary struct {
 
 func sessionsCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var limit int
+	var tree bool
 	cmd := &cobra.Command{Use: "sessions", Short: "List recent recorded agent sessions", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
 		if limit < 1 || limit > 200 {
 			return fmt.Errorf("limit must be between 1 and 200")
@@ -33,6 +37,21 @@ func sessionsCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return err
 		}
 		defer e.Close()
+		if tree {
+			trees, err := traceotel.BuildSessionTrees(e.DB.DB, "", limit)
+			if err != nil {
+				return err
+			}
+			if *jsonOutput {
+				return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"trees": trees})
+			}
+			for _, n := range trees {
+				if err := printSessionTree(c.OutOrStdout(), n, 0); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
 		rows, err := e.DB.QueryContext(c.Context(), `WITH recent AS (
 			SELECT id,agent,started_at,ended_at FROM sessions ORDER BY started_at DESC,id DESC LIMIT ?
 		)
@@ -65,7 +84,33 @@ func sessionsCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		return nil
 	}}
 	cmd.Flags().IntVar(&limit, "limit", 20, "maximum sessions to return (1–200)")
+	cmd.Flags().BoolVar(&tree, "tree", false, "show parent-child subagent session hierarchy, rolled-up usage and stuck-loop warnings")
 	return cmd
+}
+
+func printSessionTree(w io.Writer, n *traceotel.SessionNode, depth int) error {
+	indent := strings.Repeat("  ", depth)
+	prefix := ""
+	if depth > 0 {
+		prefix = "└─ "
+	}
+	extra := ""
+	if n.SubtreeCostUSD > 0 {
+		extra += fmt.Sprintf("\t$%.4f", n.SubtreeCostUSD)
+	}
+	if len(n.StuckLoops) > 0 {
+		extra += fmt.Sprintf("\t[stuck-loop:%s x%d]", n.StuckLoops[0].ToolName, n.StuckLoops[0].Count)
+	}
+	if _, err := fmt.Fprintf(w, "%s%s%s\t%s\tturns=%d\ttokens=%d/%d%s\n",
+		indent, prefix, n.ID, n.Agent, n.Turns, n.SubtreeTokensIn, n.SubtreeTokensOut, extra); err != nil {
+		return err
+	}
+	for _, ch := range n.Children {
+		if err := printSessionTree(w, ch, depth+1); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type turnSummary struct {

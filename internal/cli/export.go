@@ -12,12 +12,13 @@ import (
 
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	traceexport "github.com/UseTrace-SI/trace-cli/internal/export"
+	traceotel "github.com/UseTrace-SI/trace-cli/internal/otel"
 	"github.com/spf13/cobra"
 )
 
 func exportCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
-	var format, out, rev, session, githubPR, githubPRURL string
-	var publish, includeExcluded bool
+	var format, out, rev, session, githubPR, githubPRURL, endpoint string
+	var publish, includeExcluded, includeContent bool
 	cmd := &cobra.Command{Use: "export", Short: "Export code attribution", RunE: func(c *cobra.Command, _ []string) error {
 		hasPRFile, hasPRURL := c.Flags().Changed("github-pr"), c.Flags().Changed("github-pr-url")
 		if hasPRFile && hasPRURL {
@@ -67,8 +68,11 @@ func exportCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			}
 			return exportPRMarkdown(c, *repoPath, out, session, *jsonOutput)
 		}
+		if format == "otlp" {
+			return exportOTLP(c, *repoPath, out, session, endpoint, includeContent, *jsonOutput)
+		}
 		if format != "agent-trace" {
-			return fmt.Errorf("unsupported export format %q (want agent-trace, markdown, pr-markdown or bundle)", format)
+			return fmt.Errorf("unsupported export format %q (want agent-trace, markdown, pr-markdown, otlp or bundle)", format)
 		}
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
@@ -119,9 +123,11 @@ func exportCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}
 		return err
 	}}
-	cmd.Flags().StringVar(&format, "format", "agent-trace", "export format: agent-trace, markdown, pr-markdown or bundle")
-	cmd.Flags().StringVar(&out, "out", "", "output path (agent-trace/pr-markdown: stdout when omitted or -)")
-	cmd.Flags().StringVar(&session, "session", "", "markdown/pr-markdown: export only this session ID (pr-markdown defaults to latest)")
+	cmd.Flags().StringVar(&format, "format", "agent-trace", "export format: agent-trace, markdown, pr-markdown, otlp or bundle")
+	cmd.Flags().StringVar(&out, "out", "", "output path (agent-trace/pr-markdown/otlp: stdout when omitted or -)")
+	cmd.Flags().StringVar(&session, "session", "", "markdown/pr-markdown/otlp: export only this session ID (pr-markdown defaults to latest)")
+	cmd.Flags().StringVar(&endpoint, "endpoint", "", "otlp: OTLP/HTTP collector URL (overrides OTEL_EXPORTER_OTLP_ENDPOINT and .trace/otlp-endpoint)")
+	cmd.Flags().BoolVar(&includeContent, "include-content", false, "otlp: include redacted prompt text (metadata-only by default)")
 	cmd.Flags().StringVar(&rev, "rev", "", "agent-trace: commit or A..B; pr-markdown: A..B or PR diff A...B")
 	cmd.Flags().StringVar(&githubPR, "github-pr", "", "pr-markdown: use a local GitHub pull request response or event JSON file")
 	cmd.Flags().StringVar(&githubPRURL, "github-pr-url", "", "pr-markdown: look up a github.com pull request with gh")
@@ -283,5 +289,64 @@ func exportPRMarkdown(c *cobra.Command, repoPath, out, session string, jsonOutpu
 		})
 	}
 	_, err = fmt.Fprintf(c.OutOrStdout(), "Exported PR markdown for session %s to %s\n", session, out)
+	return err
+}
+
+func exportOTLP(c *cobra.Command, repoPath, out, session, endpoint string, includeContent, jsonOutput bool) error {
+	root, err := initializedRoot(repoPath)
+	if err != nil {
+		return err
+	}
+	e, err := engine.Open(root)
+	if err != nil {
+		return err
+	}
+	defer e.Close()
+	payload, stats, err := traceotel.ExportTracesJSON(e.DB.DB, root, traceotel.ExportOptions{
+		SessionID:      session,
+		IncludeContent: includeContent,
+	})
+	if err != nil {
+		return err
+	}
+	if out != "" && out != "-" {
+		if err := writePrivateFile(out, func(w io.Writer) error { _, err := w.Write(payload); return err }); err != nil {
+			return err
+		}
+		if jsonOutput {
+			return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{
+				"format":   "otlp",
+				"path":     out,
+				"sessions": stats.Sessions,
+				"spans":    stats.Spans,
+			})
+		}
+		_, err = fmt.Fprintf(c.OutOrStdout(), "Exported %d OTLP spans (%d sessions) to %s\n", stats.Spans, stats.Sessions, out)
+		return err
+	}
+	tracesURL := ""
+	if out == "" {
+		tracesURL, err = traceotel.ResolveTracesURL(root, endpoint)
+		if err != nil {
+			return err
+		}
+	}
+	if tracesURL != "" {
+		headers := traceotel.ParseHeaders(os.Getenv("OTEL_EXPORTER_OTLP_HEADERS"))
+		if err := traceotel.SendTraces(c.Context(), nil, tracesURL, headers, payload); err != nil {
+			return err
+		}
+		if jsonOutput {
+			return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{
+				"format":   "otlp",
+				"endpoint": tracesURL,
+				"sessions": stats.Sessions,
+				"spans":    stats.Spans,
+			})
+		}
+		_, err = fmt.Fprintf(c.OutOrStdout(), "Sent %d OTLP spans (%d sessions) to %s\n", stats.Spans, stats.Sessions, tracesURL)
+		return err
+	}
+	_, err = c.OutOrStdout().Write(payload)
 	return err
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
 	"github.com/UseTrace-SI/trace-cli/internal/notes"
 	"github.com/UseTrace-SI/trace-cli/internal/oplog"
+	traceotel "github.com/UseTrace-SI/trace-cli/internal/otel"
 	"github.com/spf13/cobra"
 )
 
@@ -30,10 +31,18 @@ func configCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			for _, s := range switches {
 				m[strings.ReplaceAll(s.key, "-", "_")] = s.get(root)
 			}
+			if ep := traceotel.Endpoint(root); ep != "" {
+				m["otlp_endpoint"] = ep
+			}
 			return json.NewEncoder(c.OutOrStdout()).Encode(m)
 		}
 		for _, s := range switches {
 			if _, err := fmt.Fprintf(c.OutOrStdout(), "%s %s\n", s.key, onOff(s.get(root))); err != nil {
+				return err
+			}
+		}
+		if ep := traceotel.Endpoint(root); ep != "" {
+			if _, err := fmt.Fprintf(c.OutOrStdout(), "otlp-endpoint %s\n", ep); err != nil {
 				return err
 			}
 		}
@@ -51,6 +60,17 @@ func configCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if err != nil {
 			return err
 		}
+		if args[0] == "otlp-endpoint" {
+			ep := traceotel.Endpoint(root)
+			if *jsonOutput {
+				return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"key": "otlp-endpoint", "value": ep})
+			}
+			if ep == "" {
+				ep = "off"
+			}
+			_, err := fmt.Fprintf(c.OutOrStdout(), "otlp-endpoint %s\n", ep)
+			return err
+		}
 		s, err := findSwitch(args[0])
 		if err != nil {
 			return err
@@ -60,6 +80,20 @@ func configCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	cmd.AddCommand(&cobra.Command{Use: "set " + switchNames("|") + " on|off", Short: "Change a setting", Args: cobra.ExactArgs(2), RunE: func(c *cobra.Command, args []string) error {
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
+			return err
+		}
+		if args[0] == "otlp-endpoint" {
+			if err := traceotel.SetEndpoint(root, args[1]); err != nil {
+				return err
+			}
+			ep := traceotel.Endpoint(root)
+			if *jsonOutput {
+				return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"key": "otlp-endpoint", "value": ep})
+			}
+			if ep == "" {
+				ep = "off"
+			}
+			_, err := fmt.Fprintf(c.OutOrStdout(), "otlp-endpoint %s\n", ep)
 			return err
 		}
 		s, err := findSwitch(args[0])

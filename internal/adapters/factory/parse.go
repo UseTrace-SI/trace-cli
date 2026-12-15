@@ -12,6 +12,7 @@ import (
 
 type payload struct {
 	SessionID        string          `json:"session_id"`
+	ParentSessionID  string          `json:"parent_session_id"`
 	HookEventName    string          `json:"hook_event_name"`
 	Prompt           string          `json:"prompt"`
 	ToolName         string          `json:"tool_name"`
@@ -35,7 +36,7 @@ func Parse(name string, body []byte, root string) ([]event.Event, error) {
 	if p.SessionID == "" {
 		return nil, nil
 	}
-	ev := event.Event{Agent: "factory", AgentSessionID: p.SessionID, Worktree: root, At: time.Now().UnixMilli()}
+	ev := event.Event{Agent: "factory", AgentSessionID: p.SessionID, ParentSessionID: p.ParentSessionID, Worktree: root, At: time.Now().UnixMilli()}
 	switch name {
 	case "SessionStart":
 		ev.Kind = event.SessionStart

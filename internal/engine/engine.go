@@ -165,6 +165,9 @@ func (e *Engine) endSession(ev event.Event) error {
 		if _, err := tx.Exec("UPDATE sessions SET ended_at=? WHERE id=?", ev.At, id); err != nil {
 			return fmt.Errorf("ending session: %w", err)
 		}
+		if err := finishSessionSpan(tx, id, ev.At); err != nil {
+			return err
+		}
 		if err := store.RecordUpdate(tx, "sessions", id); err != nil {
 			return fmt.Errorf("recording session end: %w", err)
 		}
@@ -186,9 +189,14 @@ func (e *Engine) endSession(ev event.Event) error {
 }
 
 func (e *Engine) session(ev event.Event) (string, error) {
+	parentSID := e.resolveParentSessionID(ev.ParentSessionID)
 	var sid string
 	err := e.DB.QueryRow("SELECT id FROM sessions WHERE agent=? AND agent_sid=? AND worktree=? AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1", ev.Agent, ev.AgentSessionID, e.Root).Scan(&sid)
 	if err == nil {
+		if parentSID != "" && parentSID != sid {
+			_, _ = e.DB.Exec("UPDATE sessions SET parent_session_id=? WHERE id=? AND COALESCE(parent_session_id,'')=''", parentSID, sid)
+		}
+		_, _, _ = e.ensureSessionSpan(sid, parentSID, ev.Agent, ev.Traceparent, ev.At)
 		return sid, nil
 	}
 	if err != sql.ErrNoRows {
@@ -199,6 +207,10 @@ func (e *Engine) session(ev event.Event) (string, error) {
 	// the same row instead of starting a duplicate one.
 	err = e.DB.QueryRow("SELECT id FROM sessions WHERE agent=? AND agent_sid=? AND worktree=? AND agent_sid<>'' ORDER BY started_at DESC LIMIT 1", ev.Agent, ev.AgentSessionID, e.Root).Scan(&sid)
 	if err == nil {
+		if parentSID != "" && parentSID != sid {
+			_, _ = e.DB.Exec("UPDATE sessions SET parent_session_id=? WHERE id=? AND COALESCE(parent_session_id,'')=''", parentSID, sid)
+		}
+		_, _, _ = e.ensureSessionSpan(sid, parentSID, ev.Agent, ev.Traceparent, ev.At)
 		return sid, e.reopenSession(sid)
 	}
 	if err != sql.ErrNoRows {
@@ -212,9 +224,15 @@ func (e *Engine) session(ev event.Event) (string, error) {
 	if readErr != nil && !os.IsNotExist(readErr) {
 		return "", fmt.Errorf("reading fork origin: %w", readErr)
 	}
-	_, err = e.DB.Exec("INSERT INTO sessions(id,agent,agent_sid,worktree,started_at,forked_from) VALUES(?,?,?,?,?,?)", sid, ev.Agent, ev.AgentSessionID, e.Root, ev.At, strings.TrimSpace(string(forkedFrom)))
+	if parentSID == sid {
+		parentSID = ""
+	}
+	_, err = e.DB.Exec("INSERT INTO sessions(id,agent,agent_sid,worktree,started_at,forked_from,parent_session_id) VALUES(?,?,?,?,?,?,NULLIF(?,''))", sid, ev.Agent, ev.AgentSessionID, e.Root, ev.At, strings.TrimSpace(string(forkedFrom)), parentSID)
 	if err != nil {
 		return "", fmt.Errorf("creating session: %w", err)
+	}
+	if _, _, err := e.ensureSessionSpan(sid, parentSID, ev.Agent, ev.Traceparent, ev.At); err != nil {
+		return "", err
 	}
 	return sid, nil
 }
@@ -287,6 +305,9 @@ func (e *Engine) turnStart(ev event.Event) error {
 	_, err = e.DB.Exec("INSERT INTO turns(id,session_id,seq,prompt,started_at) VALUES(?,?,(SELECT COALESCE(MAX(seq),0)+1 FROM turns),?,?)", tid, sid, e.Redactor.Text(prompt), ev.At)
 	if err != nil {
 		return fmt.Errorf("creating turn: %w", err)
+	}
+	if err := e.startTurnSpan(sid, tid, ev.Agent, ev.Traceparent, ev.At); err != nil {
+		return err
 	}
 	if prompt != "" {
 		if err := e.recordMessage(sid, tid, "user", prompt, ev.At); err != nil {
@@ -385,6 +406,9 @@ func (e *Engine) toolEdit(ev event.Event) error {
 	}
 	if ev.ToolName != "" {
 		if err := e.appendToolCall(tid, ev.ToolName, firstPath); err != nil {
+			return err
+		}
+		if err := e.recordToolSpan(sessionID, tid, ev.ToolName, ev.SubagentID, "edit", len(ev.Paths), ev.At); err != nil {
 			return err
 		}
 	}
@@ -493,6 +517,14 @@ func (e *Engine) fileRead(ev event.Event) error {
 	}
 	if _, err := e.DB.Exec("UPDATE turns SET files_read=? WHERE id=?", string(b), tid); err != nil {
 		return fmt.Errorf("saving turn read paths: %w", err)
+	}
+	if ev.ToolName != "" {
+		var sessionID string
+		if err := e.DB.QueryRow("SELECT session_id FROM turns WHERE id=?", tid).Scan(&sessionID); err == nil {
+			if err := e.recordToolSpan(sessionID, tid, ev.ToolName, ev.SubagentID, "read", len(ev.Paths), ev.At); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -751,6 +783,25 @@ func (e *Engine) turnEnd(ev event.Event) error {
 	}
 	if _, err := tx.Exec("INSERT INTO keyframes(id,turn_id,seq,manifest_hash,git_head,tag,created_at) VALUES(?,?,?,?,?,?,?)", keyID, tid, seq, h, gitHead, "turn", ev.At); err != nil {
 		return fmt.Errorf("saving keyframe: %w", err)
+	}
+	if err := finishTurnSpan(tx, turnSpanMeta{
+		SessionID:       sessionID,
+		TurnID:          tid,
+		Agent:           ev.Agent,
+		Model:           model,
+		StartedAt:       startedAt,
+		EndedAt:         ev.At,
+		TokensIn:        tokensIn,
+		TokensOut:       tokensOut,
+		CacheRead:       cacheRead,
+		CacheWrite:      cacheWrite,
+		ReasoningTokens: reasoningTokens,
+		CostUSD:         costUSD,
+		PricingSource:   pricingSource,
+		GitHead:         gitHead,
+		FilesChanged:    len(changes),
+	}); err != nil {
+		return err
 	}
 	if recordedPrompt == "" && transcriptPrompt != "" {
 		messageID, err := id.New()

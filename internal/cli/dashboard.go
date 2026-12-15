@@ -18,6 +18,7 @@ import (
 
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
+	traceotel "github.com/UseTrace-SI/trace-cli/internal/otel"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 	"github.com/spf13/cobra"
 )
@@ -177,6 +178,19 @@ func newDashboardHandler(db *sql.DB, port int, token string) http.Handler {
 			return
 		}
 		writeDashboardJSON(w, out)
+	})
+	api.HandleFunc("/api/waterfall", func(w http.ResponseWriter, r *http.Request) {
+		sessionID := r.URL.Query().Get("session")
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		if limit <= 0 || limit > 100 {
+			limit = 20
+		}
+		trees, err := traceotel.BuildSessionTrees(db, sessionID, limit)
+		if err != nil {
+			dashboardError(w, fmt.Errorf("building session waterfall: %w", err))
+			return
+		}
+		writeDashboardJSON(w, trees)
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
