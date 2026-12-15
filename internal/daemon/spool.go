@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -390,6 +391,11 @@ func keepSpoolSuffix(f *os.File, head []byte, offset int64) error {
 	rest, err := io.ReadAll(io.NewSectionReader(f, offset, info.Size()-offset))
 	if err != nil {
 		return err
+	}
+	// Both halves already fit in memory, so their sum cannot overflow in
+	// practice; never size an allocation by an unchecked sum.
+	if len(head) > math.MaxInt-len(rest) {
+		return errors.New("retained spool frames are too large to rewrite")
 	}
 	data := append(append(make([]byte, 0, len(head)+len(rest)), head...), rest...)
 	if _, err := f.WriteAt(data, 0); err != nil {

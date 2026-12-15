@@ -156,6 +156,11 @@ Changes after the 0.0.1 source (`5e8126a`, pinned in the platform's
   `--rank relevance` was ignored with the default `--scope all`, and
   `--rank relevance --scope messages` failed with an SQL error. Relevance
   now ranks each turn by its best match in every scope.
+- **CodeQL findings.** The retained-spool rewrite now checks its allocation
+  size instead of summing two lengths unchecked, and the Slack webhook
+  redaction pattern requires the same start-of-credential boundary as the
+  other provider patterns, so a webhook URL glued to a preceding letter is
+  no longer treated as a credential.
 
 ## [0.0.1] - 2026-12-09
 
