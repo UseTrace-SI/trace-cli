@@ -229,10 +229,10 @@ func newDashboardHandler(db *sql.DB, port int, token string) http.Handler {
 				// would then fail. Lax is as safe here: other sites' subresource
 				// and fetch requests still carry no cookie, every route is
 				// GET-only and read-only, and the Host check stops rebinding.
-				// codeql[go/cookie-secure-not-set] Plain HTTP on loopback
-				// only (127.0.0.1, localhost, [::1]): http clients would
-				// not send a Secure cookie back, and there is no network
-				// path for it to leak on.
+				// The dashboard is plain HTTP on loopback only (127.0.0.1,
+				// localhost, [::1]): http clients would not send a Secure
+				// cookie back, and there is no network path to leak on.
+				// codeql[go/cookie-secure-not-set]
 				http.SetCookie(w, &http.Cookie{Name: cookieName, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
 				http.Redirect(w, r, "/", http.StatusSeeOther)
 				return
