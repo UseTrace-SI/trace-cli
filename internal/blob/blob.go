@@ -27,11 +27,42 @@ var zstdEncoderPool = sync.Pool{
 	},
 }
 
+var zstdDecoderPool = sync.Pool{
+	New: func() any {
+		dec, err := zstd.NewReader(nil, zstd.WithDecoderConcurrency(1), zstd.WithDecoderLowmem(true), zstd.WithDecoderMaxMemory(64<<20))
+		if err != nil {
+			return nil
+		}
+		return dec
+	},
+}
+
 func borrowZstdEncoder() (*zstd.Encoder, error) {
 	if enc, ok := zstdEncoderPool.Get().(*zstd.Encoder); ok && enc != nil {
 		return enc, nil
 	}
 	return zstd.NewWriter(nil, zstd.WithEncoderConcurrency(1))
+}
+
+func borrowZstdDecoder(r io.Reader) (*zstd.Decoder, error) {
+	if dec, ok := zstdDecoderPool.Get().(*zstd.Decoder); ok && dec != nil {
+		if err := dec.Reset(r); err == nil {
+			return dec, nil
+		}
+		dec.Close()
+	}
+	return zstd.NewReader(r, zstd.WithDecoderConcurrency(1), zstd.WithDecoderLowmem(true), zstd.WithDecoderMaxMemory(64<<20))
+}
+
+func returnZstdDecoder(dec *zstd.Decoder) {
+	if dec == nil {
+		return
+	}
+	if err := dec.Reset(nil); err != nil {
+		dec.Close()
+		return
+	}
+	zstdDecoderPool.Put(dec)
 }
 
 func encodeZstd(data []byte) ([]byte, error) {
@@ -357,14 +388,14 @@ func (s *Store) Get(h Hash) (io.ReadCloser, error) {
 		if err := json.Unmarshal(data, &m); err == nil && len(m.Chunks) > 0 {
 			return s.getChunked(h, m)
 		}
-		dec, err := zstd.NewReader(bytes.NewReader(data), zstd.WithDecoderConcurrency(1), zstd.WithDecoderLowmem(true), zstd.WithDecoderMaxMemory(64<<20))
+		dec, err := borrowZstdDecoder(bytes.NewReader(data))
 		if err != nil {
 			return nil, fmt.Errorf("creating decompressor: %w", err)
 		}
 		return &verifyReader{decoder: dec, expected: string(h), hash: sha256.New(), limit: 8 << 20}, nil
 	}
 	// Legacy whole-file compressed: reuse the already-open file handle.
-	dec, err := zstd.NewReader(file, zstd.WithDecoderConcurrency(1), zstd.WithDecoderLowmem(true), zstd.WithDecoderMaxMemory(64<<20))
+	dec, err := borrowZstdDecoder(file)
 	if err != nil {
 		file.Close()
 		return nil, fmt.Errorf("creating decompressor: %w", err)
@@ -466,7 +497,7 @@ func (s *Store) GetChunk(h Hash) (io.ReadCloser, error) {
 	if err != nil {
 		return nil, err
 	}
-	decoder, err := zstd.NewReader(f, zstd.WithDecoderConcurrency(1), zstd.WithDecoderLowmem(true), zstd.WithDecoderMaxMemory(64<<20))
+	decoder, err := borrowZstdDecoder(f)
 	if err != nil {
 		f.Close()
 		return nil, err
@@ -561,11 +592,15 @@ type verifyReader struct {
 	hash     hash.Hash
 	expected string
 	checked  bool
+	closed   bool
 	limit    int64
 	read     int64
 }
 
 func (v *verifyReader) Read(p []byte) (int, error) {
+	if v.closed || v.decoder == nil {
+		return 0, os.ErrClosed
+	}
 	n, err := v.decoder.Read(p)
 	v.read += int64(n)
 	if v.read > v.limit {
@@ -584,9 +619,16 @@ func (v *verifyReader) Read(p []byte) (int, error) {
 }
 
 func (v *verifyReader) Close() error {
-	v.decoder.Close()
+	if v.closed {
+		return nil
+	}
+	v.closed = true
+	returnZstdDecoder(v.decoder)
+	v.decoder = nil
 	if v.file != nil {
-		return v.file.Close()
+		f := v.file
+		v.file = nil
+		return f.Close()
 	}
 	return nil
 }

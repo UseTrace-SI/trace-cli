@@ -6,8 +6,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
@@ -192,6 +195,14 @@ func ApplyPlannedInStage(target manifest.Manifest, root string, changed []string
 			return nil, fmt.Errorf("removing %s: %w", rel, err)
 		}
 	}
+	type restoreJob struct {
+		rel    string
+		entry  manifest.Entry
+		dir    string
+		parent string
+		dest   string
+	}
+	jobs := make([]restoreJob, 0, len(changed))
 	for _, rel := range changed {
 		entry, exists := target[rel]
 		if !exists {
@@ -230,13 +241,59 @@ func ApplyPlannedInStage(target manifest.Manifest, root string, changed []string
 		if dir == "" {
 			dir = parent
 		}
-		err = writeRestoredFile(bs, entry, rel, dir, p)
-		if dir != parent && platform.IsCrossDevice(err) {
+		jobs = append(jobs, restoreJob{rel: rel, entry: entry, dir: dir, parent: parent, dest: p})
+	}
+	runJob := func(j restoreJob) error {
+		err := writeRestoredFile(bs, j.entry, j.rel, j.dir, j.dest)
+		if j.dir != j.parent && platform.IsCrossDevice(err) {
 			// A separately mounted directory requires a temporary sibling.
-			err = writeRestoredFile(bs, entry, rel, parent, p)
+			err = writeRestoredFile(bs, j.entry, j.rel, j.parent, j.dest)
 		}
-		if err != nil {
-			return nil, err
+		return err
+	}
+	workers := runtime.GOMAXPROCS(0)
+	if workers > 8 {
+		workers = 8
+	}
+	if workers < 1 {
+		workers = 1
+	}
+	if workers == 1 || len(jobs) <= 1 {
+		for _, j := range jobs {
+			if err := runJob(j); err != nil {
+				return nil, err
+			}
+		}
+	} else {
+		if workers > len(jobs) {
+			workers = len(jobs)
+		}
+		errs := make([]error, len(jobs))
+		var next atomic.Int64
+		var failed atomic.Bool
+		var wg sync.WaitGroup
+		wg.Add(workers)
+		for range workers {
+			go func() {
+				defer wg.Done()
+				for !failed.Load() {
+					idx := int(next.Add(1) - 1)
+					if idx >= len(jobs) {
+						return
+					}
+					if err := runJob(jobs[idx]); err != nil {
+						errs[idx] = err
+						failed.Store(true)
+						return
+					}
+				}
+			}()
+		}
+		wg.Wait()
+		for _, err := range errs {
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 	pruned, err := pruneCreatedDirs(root, created)
