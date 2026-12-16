@@ -82,7 +82,7 @@ func TestOTLPExportConfigAndSessionsTreeCLI(t *testing.T) {
 		case "config":
 			cmd = configCommand(&rp, &jo)
 		case "export":
-			cmd = exportCommand(&rp, &jo)
+			cmd = exportCommandWithVersion(&rp, &jo, "0.0.2")
 		case "sessions":
 			cmd = sessionsCommand(&rp, &jo)
 		default:
@@ -102,12 +102,26 @@ func TestOTLPExportConfigAndSessionsTreeCLI(t *testing.T) {
 	if !strings.Contains(out, srv.URL) {
 		t.Fatalf("config set output: %q", out)
 	}
+	// Verify config set otlp-endpoint recorded an undoable oplog entry.
+	eCheck, err := engine.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var opCount int
+	if err := eCheck.DB.QueryRow(`SELECT COUNT(*) FROM oplog WHERE command='config set otlp-endpoint' AND reversible=1`).Scan(&opCount); err != nil || opCount != 1 {
+		eCheck.Close()
+		t.Fatalf("expected 1 reversible oplog entry for otlp-endpoint, got %d (err=%v)", opCount, err)
+	}
+	eCheck.Close()
 	out = run(true, "export", "--format", "otlp")
 	if !strings.Contains(out, `"format":"otlp"`) || len(gotPayload) == 0 {
 		t.Fatalf("export otlp output=%q received=%d", out, len(gotPayload))
 	}
 	if strings.Contains(string(gotPayload), `"gen_ai.system"`) {
 		t.Fatalf("exported OTLP payload contains deprecated gen_ai.system")
+	}
+	if !strings.Contains(string(gotPayload), `"service.version"`) || !strings.Contains(string(gotPayload), `"0.0.2"`) {
+		t.Fatalf("exported OTLP payload missing service.version 0.0.2:\n%s", string(gotPayload))
 	}
 
 	treeJSON := run(true, "sessions", "--tree")

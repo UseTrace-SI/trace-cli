@@ -6,7 +6,7 @@ two optional companions, `trace-brain` and `trace-graph` (see
 all three plus `trc`, a short alias for `trace`. A source build and the Nix
 package contain the CLI only.
 
-Examples on this page use version `0.0.1` (tag `v0.0.1`). Which version is
+Examples on this page use version `0.0.2` (tag `v0.0.2`). Which version is
 currently published is reported by `trace update-check` and by
 `https://usetrace.si/stack.json`.
 
@@ -25,7 +25,7 @@ currently published is reported by `trace update-check` and by
 
 | | |
 | --- | --- |
-| Operating system | macOS or Linux. Windows is a [preview](windows.md) that can only be built from source today |
+| Operating system | macOS, Linux or Windows. Windows is a [preview](windows.md); x64 and ARM64 archives are published |
 | Architecture | x86-64 (`amd64`) or ARM64 (`arm64`) |
 | Runtime | Git. The binaries are statically linked pure Go and need nothing else |
 | Installer script | A POSIX shell with `curl`, `tar`, `awk`, `install`, `mktemp` and either `shasum` or `sha256sum` |
@@ -56,12 +56,12 @@ Options are passed after `sh -s --`, or as environment variables:
 
 | Flag | Environment variable | Effect |
 | --- | --- | --- |
-| `--version VERSION` | `TRACE_VERSION` | Install a specific version, for example `v0.0.1`. Without it, the installer installs the version the hosted service currently publishes |
+| `--version VERSION` | `TRACE_VERSION` | Install a specific version, for example `v0.0.2`. Without it, the installer installs the version the hosted service currently publishes |
 | `--install-dir PATH` | `TRACE_INSTALL_DIR` | Install into another directory (default `$HOME/.local/bin`) |
 | `--help` | | Print usage |
 
 ```sh
-curl -fsSL https://usetrace.si/install.sh | sh -s -- --version v0.0.1
+curl -fsSL https://usetrace.si/install.sh | sh -s -- --version v0.0.2
 curl -fsSL https://usetrace.si/install.sh | sh -s -- --install-dir "$HOME/bin"
 ```
 
@@ -153,10 +153,35 @@ been verified.
 
 ## Windows
 
-Windows support is a preview: the CLI and daemon compile for Windows on x64
-and ARM64, but have not yet been verified on a Windows machine. The release
-archives, the installer script above and the Homebrew formula cover macOS and
-Linux only, so today a Windows build has to be made from a clone:
+Windows support is a preview: 0.0.2 publishes
+`trace_0.0.2_windows_amd64.zip` and `trace_0.0.2_windows_arm64.zip`, each with
+`trace.exe`, `trace-brain.exe` and `trace-graph.exe`. The PowerShell installer
+is hosted:
+
+```powershell
+irm https://usetrace.si/install.ps1 | iex
+```
+
+It installs `trace.exe`, `trc.exe`, `trace-brain.exe` and `trace-graph.exe`
+into `%LOCALAPPDATA%\Programs\Trace\bin` by default, needs no administrator
+rights, verifies the archive's SHA-256 checksum and leaves an existing
+installation untouched if a step fails. Set `TRACE_VERSION` to pin a release,
+or download the script and pass `-Version`:
+
+```powershell
+$env:TRACE_VERSION = 'v0.0.2'; irm https://usetrace.si/install.ps1 | iex
+Invoke-WebRequest https://usetrace.si/install.ps1 -OutFile install.ps1
+.\install.ps1 -Version v0.0.2
+```
+
+`-AddToPath` adds the directory to the current user's `PATH`; without it the
+installer prints the line to run for the current session. The installer's
+source is [`scripts/install.ps1`](../scripts/install.ps1). It is tested on
+`windows-latest` with PowerShell 7 and Windows PowerShell 5.1 against a fixture
+release. The `install-ps1-live` packaging job, which installs from
+`https://usetrace.si`, is started by hand and was skipped for the 0.0.2 run.
+
+A Windows build can still be made from a clone:
 
 ```powershell
 git clone https://github.com/UseTrace-SI/trace-cli
@@ -164,11 +189,12 @@ cd trace-cli
 go build -o trace.exe ./cmd/trace
 ```
 
-A PowerShell installer ([`scripts/install.ps1`](../scripts/install.ps1)) is in
-the repository, but it cannot install anything until a release publishes
-Windows archives, and it is not hosted: `https://usetrace.si/install.ps1` does
-not exist yet. There is no Scoop bucket yet either. [Windows](windows.md) has
-the requirements, the installer's options and the known limitations.
+The `windows` CI job passed on the 0.0.2 source (`234cb99`): it builds and vets
+for Windows, runs the Windows-compatible package tests and a CLI smoke test on
+`windows-latest`. The full `go test ./...` suite and live agent capture on
+Windows have not been verified. There is no Scoop bucket yet.
+[Windows](windows.md) has the requirements, the installer's options and the
+known limitations.
 
 Running the Linux build under WSL has not been verified.
 
@@ -188,11 +214,24 @@ no man pages.
 ## Verify a download
 
 The installer script and the Homebrew formula verify SHA-256 checksums
-themselves. To verify independently, use the release's signed checksum file.
-Releases published on GitHub by this repository's release workflow contain the
-archives, `checksums.txt` and `checksums.sigstore.json`, a
+themselves. To verify independently, download the release's `checksums.txt`
+from `https://usetrace.si/downloads/v<version>/` and check your archive
+against it:
+
+```sh
+curl -fsSLO https://usetrace.si/downloads/v0.0.2/checksums.txt
+curl -fsSLO https://usetrace.si/downloads/v0.0.2/trace_0.0.2_linux_amd64.tar.gz
+grep 'trace_0.0.2_linux_amd64.tar.gz' checksums.txt | sha256sum --check -
+```
+
+On macOS use `shasum -a 256 --check -` for the last step, and replace
+`linux_amd64` with your platform (`darwin_arm64`, `darwin_amd64`,
+`linux_arm64`, `windows_amd64` or `windows_arm64`; Windows archives are
+`.zip`). The hosted download does not include a cosign bundle. GitHub
+releases published by this repository's release workflow also contain
+`checksums.sigstore.json`; the example below uses `v0.0.1`, a
 [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) keyless
-signature of `checksums.txt`.
+signature of `checksums.txt`:
 
 ```sh
 gh release download v0.0.1 --repo UseTrace-SI/trace-cli \
@@ -207,10 +246,8 @@ cosign verify-blob --bundle checksums.sigstore.json \
 grep 'trace_0.0.1_linux_amd64.tar.gz' checksums.txt | sha256sum --check -
 ```
 
-On macOS use `shasum -a 256 --check -` for the last step, and replace
-`linux_amd64` with your platform (`darwin_arm64`, `darwin_amd64`,
-`linux_arm64`). The first command proves that `checksums.txt` was signed by
-this repository's release workflow; the second that your archive matches it.
+The cosign command proves that `checksums.txt` was signed by this repository's
+release workflow; the last command that your archive matches it.
 [Release setup](release.md) explains the two accepted signing identities.
 
 ## Upgrade

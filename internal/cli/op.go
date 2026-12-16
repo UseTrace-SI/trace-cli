@@ -11,6 +11,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
 	"github.com/UseTrace-SI/trace-cli/internal/oplog"
+	traceotel "github.com/UseTrace-SI/trace-cli/internal/otel"
 	"github.com/spf13/cobra"
 )
 
@@ -265,6 +266,12 @@ func restoreOperation(ctx context.Context, e *engine.Engine, entry oplog.Entry) 
 		}
 		return "removed the imported rows", nil
 	case oplog.RecipeConfig:
+		if recipe.Key == "otlp-endpoint" {
+			if err := traceotel.SetEndpoint(e.Root, recipe.Before); err != nil {
+				return "", err
+			}
+			return "otlp-endpoint " + recipe.Before, nil
+		}
 		if recipe.Key != "commit-trailer" {
 			s, err := findSwitch(recipe.Key)
 			if err != nil {

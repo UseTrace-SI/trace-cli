@@ -17,6 +17,10 @@ import (
 )
 
 func exportCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
+	return exportCommandWithVersion(repoPath, jsonOutput, cliVersion)
+}
+
+func exportCommandWithVersion(repoPath *string, jsonOutput *bool, version string) *cobra.Command {
 	var format, out, rev, session, githubPR, githubPRURL, endpoint string
 	var publish, includeExcluded, includeContent bool
 	cmd := &cobra.Command{Use: "export", Short: "Export code attribution", RunE: func(c *cobra.Command, _ []string) error {
@@ -69,7 +73,7 @@ func exportCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return exportPRMarkdown(c, *repoPath, out, session, *jsonOutput)
 		}
 		if format == "otlp" {
-			return exportOTLP(c, *repoPath, out, session, endpoint, includeContent, *jsonOutput)
+			return exportOTLP(c, *repoPath, out, session, endpoint, version, includeContent, *jsonOutput)
 		}
 		if format != "agent-trace" {
 			return fmt.Errorf("unsupported export format %q (want agent-trace, markdown, pr-markdown, otlp or bundle)", format)
@@ -292,7 +296,7 @@ func exportPRMarkdown(c *cobra.Command, repoPath, out, session string, jsonOutpu
 	return err
 }
 
-func exportOTLP(c *cobra.Command, repoPath, out, session, endpoint string, includeContent, jsonOutput bool) error {
+func exportOTLP(c *cobra.Command, repoPath, out, session, endpoint, serviceVersion string, includeContent, jsonOutput bool) error {
 	root, err := initializedRoot(repoPath)
 	if err != nil {
 		return err
@@ -304,6 +308,7 @@ func exportOTLP(c *cobra.Command, repoPath, out, session, endpoint string, inclu
 	defer e.Close()
 	payload, stats, err := traceotel.ExportTracesJSON(e.DB.DB, root, traceotel.ExportOptions{
 		SessionID:      session,
+		ServiceVersion: serviceVersion,
 		IncludeContent: includeContent,
 	})
 	if err != nil {

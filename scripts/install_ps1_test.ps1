@@ -703,7 +703,7 @@ Invoke-Test 'invalid versions are rejected before any request' {
         'V0.0.1', 'vv0.0.1', '0.0.1-', '0.0.1_1', '1.0.x', '-0.0.1', '0.0.1-rc 1', '0.0.1-rc/1', '0.0.1$(x)', 'a.b.c')
     foreach ($version in $invalid) {
         $result = Invoke-Installer -Arguments @{ Version = $version }
-        Assert-Failure $result 'invalid release version \(expected v0\.0\.1 or a semantic prerelease\)'
+        Assert-Failure $result 'invalid release version \(expected v0\.0\.2 or a semantic prerelease\)'
     }
     Assert-That ($script:Shim.Requests.Count -eq 0) 'a request was made for an invalid version'
     Assert-That (-not (Test-Path -LiteralPath $script:Sandbox.Bin)) 'the install directory was created for an invalid version'

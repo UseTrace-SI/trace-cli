@@ -11,11 +11,11 @@ import (
 )
 
 type payload struct {
-	SessionID        string          `json:"session_id"`
-	ParentSessionID  string          `json:"parent_session_id"`
-	HookEventName    string          `json:"hook_event_name"`
-	Model            string          `json:"model"`
-	Usage            *struct {
+	SessionID       string `json:"session_id"`
+	ParentSessionID string `json:"parent_session_id"`
+	HookEventName   string `json:"hook_event_name"`
+	Model           string `json:"model"`
+	Usage           *struct {
 		InputTokens         int64   `json:"input_tokens"`
 		OutputTokens        int64   `json:"output_tokens"`
 		CacheReadTokens     int64   `json:"cache_read_input_tokens"`

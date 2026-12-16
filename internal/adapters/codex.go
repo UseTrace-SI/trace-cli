@@ -47,21 +47,26 @@ func (codexAdapter) EnableMarker() Marker {
 
 // StartSessionReader tails the rollouts in the Codex home's sessions
 // directory.
-func (codexAdapter) StartSessionReader(ctx context.Context, root string, logger *slog.Logger, process func(event.Event) error) {
+func (codexAdapter) StartSessionReader(ctx context.Context, root string, logger *slog.Logger, process func(event.Event) error) <-chan struct{} {
+	done := make(chan struct{})
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return
+		close(done)
+		return done
 	}
 	config, err := codex.ConfigHome(home)
 	if err != nil {
 		logger.Error("resolving Codex home", "error", err)
-		return
+		close(done)
+		return done
 	}
 	go func() {
-		if err := codex.Run(ctx, root, filepath.Join(config, "sessions"), process); err != nil {
+		defer close(done)
+		if err := codex.RunWithLogger(ctx, root, filepath.Join(config, "sessions"), logger, process); err != nil {
 			logger.Error("Codex adapter stopped", "error", err)
 		}
 	}()
+	return done
 }
 
 // HooksSupersedeSessions: the rollout reader is the fallback for hooks the

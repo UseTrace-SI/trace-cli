@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-project=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+project=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 binary=${TRACE_E2E_BINARY:-"$project/bin/trace"}
 if [ ! -x "$binary" ]; then
   echo 'build bin/trace before running e2e' >&2

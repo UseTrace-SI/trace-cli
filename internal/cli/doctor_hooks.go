@@ -10,6 +10,7 @@ import (
 
 	"github.com/UseTrace-SI/trace-cli/internal/adapters"
 	"github.com/UseTrace-SI/trace-cli/internal/adapters/claudecode"
+	"github.com/UseTrace-SI/trace-cli/internal/adapters/codex"
 	"github.com/UseTrace-SI/trace-cli/internal/adapters/hookcmd"
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
 )
@@ -83,13 +84,36 @@ func installedHookSources(root string) []hookSource {
 			return err
 		}})
 	}
-	if home, err := os.UserHomeDir(); err == nil {
-		path := claudecode.UserSettingsPath(home)
-		if claudecode.HasSettingsHooks(path) {
-			sources = append(sources, hookSource{path: path, label: path, repair: "claude-code user hooks", fix: func() error {
-				global, ok := adapters.ForGlobal("claude-code")
+	sources = append(sources, userAgentHookSources()...)
+	return sources
+}
+
+// userAgentHookSources returns user-level agent hook configs installed via
+// `trace setup` / `trace enable`, shared between `agent integration installed`
+// and `hook executable` checks so `trace doctor` stays self-consistent.
+func userAgentHookSources() []hookSource {
+	var sources []hookSource
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	claudePath := claudecode.UserSettingsPath(home)
+	if claudecode.HasSettingsHooks(claudePath) {
+		sources = append(sources, hookSource{path: claudePath, label: claudePath, repair: "claude-code user hooks", fix: func() error {
+			global, ok := adapters.ForGlobal("claude-code")
+			if !ok {
+				return fmt.Errorf("claude-code has no user-level installer")
+			}
+			return global.SetupGlobal(home, false)
+		}})
+	}
+	if codexHome, err := codex.ConfigHome(home); err == nil {
+		codexPath := filepath.Join(codexHome, "hooks.json")
+		if b, err := os.ReadFile(codexPath); err == nil && strings.Contains(string(b), " hook codex ") {
+			sources = append(sources, hookSource{path: codexPath, label: codexPath, repair: "codex user hooks", fix: func() error {
+				global, ok := adapters.ForGlobal("codex")
 				if !ok {
-					return fmt.Errorf("claude-code has no user-level installer")
+					return fmt.Errorf("codex has no user-level installer")
 				}
 				return global.SetupGlobal(home, false)
 			}})

@@ -2,8 +2,27 @@
 
 `trace mcp` serves a repository's Trace history to coding agents over the
 [Model Context Protocol](https://modelcontextprotocol.io) on standard input and
-output. Every tool is read-only: an agent can look up history, attribution and
-context, but cannot rewind, write memories or change files through it.
+output, or over Streamable HTTP when `--http HOST:PORT` is passed. Every tool is
+read-only: an agent can look up history, attribution and context, but cannot
+rewind, write memories or change files through it.
+
+## Streamable HTTP transport
+
+Pass `--http 127.0.0.1:8765` to serve `/mcp` over MCP Streamable HTTP:
+
+```sh
+trace mcp --http 127.0.0.1:8765
+trace mcp --http 127.0.0.1:8765 --stateless --json-response
+trace mcp --http 0.0.0.0:8765 --allow-remote --auth-token "$TRACE_MCP_AUTH_TOKEN"
+```
+
+- Loopback-only by default (`127.0.0.1`, `localhost`, `[::1]`) with DNS-rebinding
+  `Host` and `Origin` checks. Non-loopback binds require both `--allow-remote`
+  and a Bearer token (`--auth-token` or `TRACE_MCP_AUTH_TOKEN`).
+- Tokens must be passed via `Authorization: Bearer ...`, never in query strings.
+- Idle stateful sessions expire automatically after 30 minutes; `--stateless`
+  enables sessionless MCP requests (`GET`/`DELETE` return `405`).
+- `--allowed-origin` adds trusted browser `Origin` values beyond loopback.
 
 ## Registration
 
@@ -40,7 +59,8 @@ A repository recorded only through user-level hooks (`trace setup` or
 | `search_history` | Matches in turn text, messages and edited paths. It accepts the same `query`, `scope` and `edited_path` inputs as `trace search`, and is the history-only alias for `search(source="history")` |
 | `search` | Unified search over recorded history, saved memories and the code map. `source` selects `all` (default), `history`, `memory`, `code` or a comma-separated set, and `limit` caps each source. Every source reports `ok`, `unavailable` (with a reason) or `error`, and results keep the source's native kind and IDs |
 | `why_line` | The edit responsible for a line, as `trace why` |
-| `get_ai_attribution` | A per-agent summary of attribution: operations, files touched, turns and tokens |
+| `get_ai_attribution` | A per-agent summary of attribution: operations, files touched, turns, tokens (including cache/reasoning) and cost |
+| `get_session_tree` | Parent-child subagent session hierarchy, execution spans, rolled-up tokens/cost and stuck-loop warnings |
 | `list_comments` | Anchored review comments |
 | `trail_list` | Trails with their goal, status and recorded step range, optionally filtered by status |
 | `trail_show` | One trail's goal, member checkpoints and open findings |

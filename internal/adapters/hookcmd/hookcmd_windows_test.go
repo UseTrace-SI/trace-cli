@@ -6,10 +6,16 @@ import (
 )
 
 // A hook command as Trace writes it into an agent's JSON config on Windows:
-// Command quotes the path, and the JSON encoding doubles its backslashes.
+// Command double-quotes the path, and the JSON encoding doubles its backslashes.
 func TestReferencesWindows(t *testing.T) {
 	exe := `C:\Users\a b\.local\bin\trace.exe`
-	config, err := json.Marshal(map[string]string{"command": shellPath(exe) + " hook claude-code Stop"})
+	quoted := shellPath(exe)
+	wantQuoted := `"` + exe + `"`
+	if quoted != wantQuoted {
+		t.Fatalf("shellPath(%q) = %q, want %q", exe, quoted, wantQuoted)
+	}
+	cmd := quoted + " hook claude-code Stop"
+	config, err := json.Marshal(map[string]string{"command": cmd})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -17,7 +23,7 @@ func TestReferencesWindows(t *testing.T) {
 	if len(got) != 1 || got[0] != exe {
 		t.Fatalf("References(%s) = %q, want [%q]", config, got, exe)
 	}
-	if !IsTraceHook(shellPath(exe)+" hook claude-code Stop", "claude-code") {
+	if !IsTraceHook(cmd, "claude-code") {
 		t.Fatal("IsTraceHook does not recognize the command Command writes")
 	}
 }

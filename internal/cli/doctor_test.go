@@ -110,6 +110,7 @@ func isolateUserConfig(t *testing.T) string {
 	home := t.TempDir()
 	testpath.SetHome(t, home)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("CODEX_HOME", "")
 	t.Setenv("TRACE_HOME", filepath.Join(home, ".trace"))
 	return home
 }
@@ -248,5 +249,30 @@ func TestClaudePluginIDsForInit(t *testing.T) {
 	}
 	if ids := claudePluginIDs(); len(ids) != 1 || ids[0] != "trace@usetrace" {
 		t.Fatalf("ids = %v", ids)
+	}
+}
+
+func TestDoctorRecognizesUserLevelHooksConsistently(t *testing.T) {
+	home := isolateUserConfig(t)
+	root := competitiveRepo(t)
+	// Without project or user hooks, agent integration check fails.
+	if c := doctorChecks(t, root)["agent integration installed"]; c.OK {
+		t.Fatalf("expected agent integration check to fail without hooks: %+v", c)
+	}
+	// Installing user-level Claude hooks must satisfy agent integration check
+	// consistently with hook executable check.
+	global, ok := adapters.ForGlobal("claude-code")
+	if !ok {
+		t.Fatal("claude-code global adapter not registered")
+	}
+	if err := global.SetupGlobal(home, false); err != nil {
+		t.Fatal(err)
+	}
+	checks := doctorChecks(t, root)
+	if c := checks["agent integration installed"]; !c.OK || !strings.Contains(c.Detail, "settings.json") {
+		t.Fatalf("user-level Claude hooks not recognized by doctor: %+v", c)
+	}
+	if c := checks["hook executable"]; !c.OK {
+		t.Fatalf("hook executable failed for user-level Claude hooks: %+v", c)
 	}
 }

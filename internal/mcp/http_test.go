@@ -163,3 +163,45 @@ func TestValidateBindAddr(t *testing.T) {
 		t.Fatalf("authorized non-loopback rejected: %v", err)
 	}
 }
+
+func TestIsLoopbackHostHandlesBareIPv6Brackets(t *testing.T) {
+	for _, tc := range []struct {
+		host string
+		want bool
+	}{
+		{"localhost", true},
+		{"127.0.0.1", true},
+		{"::1", true},
+		{"[::1]", true},
+		{"[::ffff:127.0.0.1]", true},
+		{"[2001:db8::1]", false},
+		{"evil.example", false},
+	} {
+		if got := isLoopbackHost(tc.host); got != tc.want {
+			t.Errorf("isLoopbackHost(%q) = %v, want %v", tc.host, got, tc.want)
+		}
+	}
+	// Bare Host: [::1] without a port must pass loopback Host validation (not 403).
+	root := t.TempDir()
+	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %s: %v", out, err)
+	}
+	e, err := engine.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	h := NewHTTPHandler(e, "0.0.2", HTTPOptions{Stateless: true, JSONResponse: true})
+	req := httptest.NewRequest(http.MethodGet, "http://[::1]/mcp", nil)
+	req.Host = "[::1]"
+	req.RemoteAddr = "[::1]:54321"
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code == http.StatusForbidden {
+		t.Fatalf("bare IPv6 loopback Host: [::1] rejected with 403: %s", rec.Body.String())
+	}
+	// Stateless GET should reach the MCP handler and return 405 Method Not Allowed.
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("bare IPv6 loopback GET /mcp status = %d, want 405", rec.Code)
+	}
+}

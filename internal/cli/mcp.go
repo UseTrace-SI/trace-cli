@@ -7,6 +7,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
@@ -29,8 +31,14 @@ func mcpCommand(repoPath *string, version string) *cobra.Command {
 			return err
 		}
 		defer e.Close()
+		sigCtx, stop := signal.NotifyContext(c.Context(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
 		if httpAddr == "" {
-			return mcpserver.NewWithVersion(e, version).Run(context.Background(), &mcp.StdioTransport{})
+			err := mcpserver.NewWithVersion(e, version).Run(sigCtx, &mcp.StdioTransport{})
+			if errors.Is(err, context.Canceled) {
+				return nil
+			}
+			return err
 		}
 		if authToken == "" {
 			authToken = os.Getenv("TRACE_MCP_AUTH_TOKEN")
@@ -43,6 +51,8 @@ func mcpCommand(repoPath *string, version string) *cobra.Command {
 			return fmt.Errorf("listening for MCP Streamable HTTP: %w", err)
 		}
 		defer ln.Close()
+		// Omit WriteTimeout because Streamable HTTP serves long-lived SSE
+		// event streams on GET /mcp.
 		srv := &http.Server{
 			Handler: mcpserver.NewHTTPHandler(e, version, mcpserver.HTTPOptions{
 				Stateless:      stateless,
@@ -51,15 +61,26 @@ func mcpCommand(repoPath *string, version string) *cobra.Command {
 				AuthToken:      authToken,
 				AllowedOrigins: allowedOrigins,
 			}),
+			BaseContext:       func(net.Listener) context.Context { return sigCtx },
 			ReadHeaderTimeout: 5 * time.Second,
 			ReadTimeout:       30 * time.Second,
-			WriteTimeout:      60 * time.Second,
 			IdleTimeout:       120 * time.Second,
 			MaxHeaderBytes:    64 << 10,
 		}
 		fmt.Fprintf(c.ErrOrStderr(), "trace mcp serving Streamable HTTP on http://%s/mcp\n", ln.Addr().String())
-		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			return fmt.Errorf("serving MCP Streamable HTTP: %w", err)
+		shutdownDone := make(chan struct{})
+		go func() {
+			defer close(shutdownDone)
+			<-sigCtx.Done()
+			shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = srv.Shutdown(shutCtx)
+		}()
+		serveErr := srv.Serve(ln)
+		stop()
+		<-shutdownDone
+		if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+			return fmt.Errorf("serving MCP Streamable HTTP: %w", serveErr)
 		}
 		return nil
 	}}

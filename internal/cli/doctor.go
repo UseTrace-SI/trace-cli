@@ -91,9 +91,10 @@ func doctorCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			}
 			return "run: trace daemon start (or any hook will auto-start it)"
 		}())
-		// Any supported adapter is enough: an enable marker or a file that
-		// shows the agent's project integration.
+		// Any supported adapter is enough: an enable marker, a project
+		// integration file, or user-level agent hooks (e.g. ~/.claude/settings.json).
 		hooksOK := false
+		hooksDetail := ""
 		for _, agent := range adapters.Markers() {
 			if _, err := os.Stat(filepath.Join(td, agent.EnableMarker().File)); err == nil {
 				hooksOK = true
@@ -110,11 +111,17 @@ func doctorCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				}
 			}
 		}
+		if !hooksOK {
+			if userHooks := userAgentHookSources(); len(userHooks) > 0 {
+				hooksOK = true
+				hooksDetail = "user hooks (" + userHooks[0].label + ")"
+			}
+		}
 		add("agent integration installed", hooksOK, func() string {
 			if hooksOK {
-				return ""
+				return hooksDetail
 			}
-			return "run: trace init --agent NAME"
+			return "run: trace init --agent NAME (or trace setup)"
 		}())
 		// Hooks name an absolute executable; a package upgrade that removes
 		// it stops capture without any error the agent shows.

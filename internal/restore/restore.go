@@ -216,7 +216,7 @@ func ApplyPlannedInStage(target manifest.Manifest, root string, changed []string
 		if err != nil {
 			return nil, err
 		}
-		if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+		if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
 			return nil, fmt.Errorf("creating directory for %s: %w", rel, err)
 		}
 		for _, dir := range missing {
@@ -268,7 +268,7 @@ func writeRestoredFile(bs *blob.Store, entry manifest.Entry, rel, staging, dest 
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("closing %s: %w", rel, err)
 	}
-	if err := os.Rename(tmp.Name(), dest); err != nil {
+	if err := platform.ReplaceFile(tmp.Name(), dest); err != nil {
 		return fmt.Errorf("replacing %s: %w", rel, err)
 	}
 	return nil

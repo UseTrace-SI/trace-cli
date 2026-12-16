@@ -7,10 +7,12 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 While the version is below 1.0.0, minor and patch releases may change behavior,
 flags and file formats.
 
-## [Unreleased]
+## [0.0.2] - 2026-12-15
 
-Changes after the 0.0.1 source (`5e8126a`, pinned in the platform's
-`stack.lock.json` and tagged `v0.0.1`). They are not part of 0.0.1.
+0.0.2 is the current public release (source `234cb99`, pinned in the
+platform's `stack.lock.json`). It adds commit notes, policy checks, reports,
+trails, session briefs and turn intent, and publishes Windows archives for the
+first time.
 
 ### Added
 
@@ -130,6 +132,12 @@ Changes after the 0.0.1 source (`5e8126a`, pinned in the platform's
   `trace undo` inspect and restore them; reversible commands have tested
   inverses, irreversible ones are documented, the log is never synced and it
   never touches Git history.
+- **Windows release archives and installer.** 0.0.2 publishes
+  `trace_0.0.2_windows_amd64.zip` and `trace_0.0.2_windows_arm64.zip`, and the
+  PowerShell installer is hosted at `https://usetrace.si/install.ps1`. The
+  `windows` CI job passed on this source: it builds and vets for Windows, runs
+  the Windows-compatible package tests and a CLI smoke test. Live agent capture
+  and the full test suite on Windows remain unverified.
 
 ### Changed
 

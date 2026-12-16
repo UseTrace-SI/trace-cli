@@ -37,13 +37,14 @@ Contents: [commands](#commands) · [search and line lookup](#search-and-line-loo
 | `trace agent add NAME [--force]` | Enable one more agent adapter in an initialized repository |
 | `trace agent remove NAME` | Remove one agent adapter and its installed hooks |
 | `trace status` | Show daemon, session and storage status |
-| `trace doctor [--bundle FILE]` | Check setup, store size against `TRACE_MAX_STORE_BYTES` and recently dropped hook events. The bundle contains check results, not daemon log contents |
+| `trace doctor [--bundle FILE] [--fix]` | Check setup, hook executables, store size against `TRACE_MAX_STORE_BYTES` and recently dropped hook events. `--fix` rewrites missing or versioned hook executables; the bundle contains check results, not daemon log contents |
 | `trace gc [--keep-days N] [--dry-run]` | Remove expired history and unused blobs. The daemon also runs it automatically with the default 30-day retention at most once a day (hourly while `.trace` exceeds `TRACE_MAX_STORE_BYTES`, default 5 GiB), never while sync is configured; `TRACE_AUTO_GC=0` turns that off |
 | `trace clean [--force]` | Preview removal of unlinked local history; apply with `--force`. Baseline and commit-linked keyframes are preserved |
 | `trace config get\|set commit-trailer [on\|off]` | Opt in to (or out of) `Trace-Turn:` [commit trailers](#commit-trailers); off by default |
 | `trace config get\|set notes [on\|off]` | Opt in to (or out of) automatic [commit notes](#commit-notes); off by default |
 | `trace config get\|set notes-intent [on\|off]` | Opt in to (or out of) each turn's one-line [intent](#turn-intent) in [commit notes](#commit-notes); off by default |
 | `trace config get\|set session-brief [on\|off]` | Opt in to (or out of) the [session brief](#session-brief) a new Claude Code, Codex or Gemini CLI session gets; off by default |
+| `trace config get\|set otlp-endpoint [URL\|off]` | Set or clear the repository's default OTLP/HTTP traces collector URL used by `trace export --format otlp`; off by default |
 | `trace configure` | View or interactively change the repository settings |
 | `trace uninstall [--purge]` | Remove the repository's integrations, MCP entry, Git hooks and `trace notes setup` config and stop the daemon; `--purge` also deletes `.trace/` |
 | `trace update-check` | Check the hosted stack manifest for a newer release, yanked versions and advisories; see [Updates and upgrades](#updates-and-upgrades) |
@@ -68,12 +69,12 @@ adapter; `trace uninstall` removes all integrations of the repository.
 | `trace blame FILE [--with-imported]` | Show the origin, commit, confidence and rewrites of every line |
 | `trace search [TERMS...] [--source all\|history,memory,code] [--compact] [--scope all\|turns\|messages] [--edited-path GLOB] [--limit N]` | Search history, memories and the code map |
 | `trace messages [--step N] [--session ID] [--limit N] [--offset N]` | Read recorded conversation, optionally filtered and paged |
-| `trace sessions [--limit N] --json` | List recent agent sessions and token totals, for editors and scripts |
+| `trace sessions [--limit N] [--tree] --json` | List recent agent sessions and token totals, or (`--tree`) parent-child subagent hierarchies with span waterfalls and stuck-loop warnings |
 | `trace turns --session ID [--limit N] --json` | List recent turns in a session with their keyframe steps |
 | `trace activity [--days N]` | Summarize local turns, sessions, changed files and agent activity |
 | `trace dispatch [--limit N]` | Print a chronological summary of recent local turns, without generating new text |
 | `trace report [--rev COMMIT\|A..B] [--since 30d\|DATE\|all] [--path P] [--depth N] [--format text\|json\|markdown]` | Report the AI share of committed lines by agent, model and path, how long AI lines last, and acceptance; see [AI-share report](#ai-share-report) |
-| `trace policy check --rev BASE..HEAD [--approved] [--policy FILE\|--policy-rev REV] [--format text\|json\|sarif]` | Check the lines a range added against the committed `.trace-policy`; exits 2 when a rule is broken; see [Policy check](#policy-check) |
+| `trace policy check --rev BASE..HEAD [--approved] [--policy FILE\|--policy-rev REV] [--graph-impact FILE] [--format text\|json\|sarif]` | Check the lines a range added against the committed `.trace-policy`; exits 2 when a rule is broken; see [Policy check](#policy-check) |
 | `trace stats [--ai-attribution]` | Summarize local history, optionally with per-agent code attribution |
 | `trace tokens` | Analyze token usage across sessions and keyframes |
 | `trace timeline` | Show the fine-grained edit timeline |
@@ -110,6 +111,7 @@ adapter; `trace uninstall` removes all integrations of the repository.
 | `trace export --format pr-markdown --rev RANGE [--out FILE]` | Export pull request line attribution and keyframe steps as Markdown |
 | `trace export --format pr-markdown --github-pr FILE [--out FILE]` | Export attribution with the GitHub PR identity and exact revisions |
 | `trace export --format pr-markdown --github-pr-url URL [--out FILE]` | Read current PR metadata with GitHub CLI and export attribution for its exact local revisions |
+| `trace export --format otlp [--out FILE] [--endpoint URL] [--session ID] [--include-content]` | Export OpenTelemetry OTLP/HTTP JSON traces to a file, stdout (`--out -`), or an OTLP collector endpoint (`--endpoint`, `config set otlp-endpoint`, or `OTEL_EXPORTER_OTLP_*`) |
 | `trace export --format bundle --out FILE [--include-excluded-history]` / `trace handoff [--out FILE] [--include-excluded-history]` | Write a portable history bundle. Earlier snapshots of since-excluded credential files are left out and listed unless the flag keeps them |
 | `trace notes write [--rev COMMIT\|A..B] [--dry-run] [--force]` | Attach each commit's attribution as a Git note under `refs/notes/trace`; see [commit notes](#commit-notes) |
 | `trace notes show [COMMIT]` | Print a commit's Trace note |
@@ -129,7 +131,8 @@ adapter; `trace uninstall` removes all integrations of the repository.
 
 | Command | Purpose |
 | --- | --- |
-| `trace mcp` | Serve read-only [MCP tools](mcp.md) over standard input and output |
+| `trace mcp [--http ADDR] [--stateless] [--json-response] [--auth-token TOKEN] [--allowed-origin ORIGIN] [--allow-remote]` | Serve read-only [MCP tools](mcp.md) over stdio (default) or Streamable HTTP at `/mcp` |
+| `trace agent-help [--write FILE]` | Print (or write to a file) a concise command and MCP tool guide for coding agents |
 | `trace companions status\|refresh\|enable-auto\|disable-auto` | Manage the optional [Brain and Graph](companions.md) integration |
 | `trace brain ...`, `trace graph ...` | Run the companion programs `trace-brain` and `trace-graph` when they are on `PATH` |
 | `trace plugin install\|list\|run\|remove\|prune\|trust\|untrust` | Verify and manage signed offline [plugin bundles](plugins.md) |
@@ -264,6 +267,9 @@ max-ai-share 20% src/payments/**  # ... under a path
 forbid-agent some-agent           # no lines from this agent (case-insensitive)
 forbid-model openai/* vendor/**   # no lines from matching models; a pattern without / matches the model name
 require-review crypto/**          # AI lines need --approved from a verified review gate (or a Reviewed-by trailer with --trust-review-trailers)
+max-unreviewed-ai-callers 10      # unreviewed AI edits cannot touch symbols with >10 transitive callers (via --graph-impact or trace-graph; fails closed if unavailable)
+require-tests-on-ai-impact src/** # unreviewed AI edits to production code require matching test changes in the range
+protect-agent-configs             # unreviewed AI edits cannot modify agent rules/config or policy files (.cursor/**, .claude/**, .windsurf/**, .gemini/**, .codex/**, .factory/**, .opencode/**, .kiro/**, .clinerules, .mcp.json, .trace-policy, .trace-keys)
 ```
 
 Globs match repository-relative paths segment by segment; `**` matches any number of segments (`crypto/**`, `**/*.go`), and `*.md` matches only root files. The command prints each violation with its path, lines and commit, exits 2 when any rule is broken (1 on an error such as a missing or invalid policy, 0 when it passes), and writes `--json` or SARIF 2.1.0 (`--format sarif`) for code scanning. In CI, pass `--approved` when the pull request has an approving review. The [`actions/pull-request`](../actions/pull-request/README.md) GitHub Action runs `trace report` and `trace policy check` on pull requests, comments the report and uploads SARIF.
@@ -306,7 +312,7 @@ Interactive commands may also print one line on standard error, at most once a d
 | Nix | a path under `/nix/store/` | Explains that the Nix profile, flake or configuration providing Trace must be updated |
 | Anything else | | Prints the hosted installer command |
 
-`--dry-run` shows the plan without downloading or changing anything. `--yes` skips the confirmation; without a terminal, or with `--json`, the installer runs only with `--yes`. `--version VERSION` selects a release (such as `0.0.2`) instead of the one in the manifest; with `TRACE_NO_UPDATE_CHECK=1` it is required, and the manifest is not read. A yanked target is refused. The installer supports macOS and Linux; elsewhere the command is printed. After an upgrade, restart running daemons: run `trace daemon stop` and then `trace daemon start` in each traced repository. With `--json`, `trace upgrade` prints the plan (`current`, `target`, `update_available`, `install_method`, `command`, `note`, `action`, `yanked`, `advisories`); `action` is `none`, `print`, `dry-run` or `upgraded`.
+`--dry-run` shows the plan without downloading or changing anything. `--yes` skips the confirmation; without a terminal, or with `--json`, the installer runs only with `--yes`. `--version VERSION` selects a release (such as `0.0.2`) instead of the one in the manifest; with `TRACE_NO_UPDATE_CHECK=1` it is required, and the manifest is not read. A yanked target is refused. `trace upgrade` runs the shell installer on macOS and Linux; on Windows it prints the PowerShell command instead of running it. After an upgrade, restart running daemons: run `trace daemon stop` and then `trace daemon start` in each traced repository. With `--json`, `trace upgrade` prints the plan (`current`, `target`, `update_available`, `install_method`, `command`, `note`, `action`, `yanked`, `advisories`); `action` is `none`, `print`, `dry-run` or `upgraded`.
 
 ### Release epochs
 
@@ -566,6 +572,9 @@ Trace. See [plugins](plugins.md).
 | `TRACE_SYNC_URL`, `TRACE_GITHUB_CLIENT_ID` | Default endpoint and client ID for custom `trace login` setups; see [sync](sync.md) |
 | `TRACE_CELL_ENDPOINT` | Endpoint used by `trace api --to cell` |
 | `TRACE_HERMES_REPO` | Repository path for the [Hermes observer](agents.md#hermes) |
+| `TRACE_MCP_AUTH_TOKEN` | Bearer token required by `trace mcp --http` (alternative to `--auth-token`; mandatory with `--allow-remote`) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Default collector URL for `trace export --format otlp` when `--endpoint` and `otlp-endpoint` are not set |
+| `OTEL_EXPORTER_OTLP_HEADERS` | Comma-separated `key=value` headers sent with `trace export --format otlp` HTTP requests |
 | `ACCESSIBLE=1` | Bare `trace` prints help instead of opening the terminal UI |
 | `NO_COLOR` | Terminal UI starts in the mono theme |
 

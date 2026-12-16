@@ -54,12 +54,15 @@ func (opencodeAdapter) EnableMarker() Marker {
 }
 
 // StartSessionReader reads OpenCode's session database.
-func (opencodeAdapter) StartSessionReader(ctx context.Context, root string, logger *slog.Logger, process func(event.Event) error) {
+func (opencodeAdapter) StartSessionReader(ctx context.Context, root string, logger *slog.Logger, process func(event.Event) error) <-chan struct{} {
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		if err := opencode.Run(ctx, root, "", process); err != nil {
 			logger.Error("OpenCode adapter stopped", "error", err)
 		}
 	}()
+	return done
 }
 
 func (opencodeAdapter) HooksSupersedeSessions() bool { return false }

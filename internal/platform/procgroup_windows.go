@@ -7,11 +7,18 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"sync"
 	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+)
+
+var (
+	kernel32DLL                 = windows.NewLazySystemDLL("kernel32.dll")
+	procSetInformationJobObject = kernel32DLL.NewProc("SetInformationJobObject")
+	procQueryInformationJobObj  = kernel32DLL.NewProc("QueryInformationJobObject")
 )
 
 // Job is a Windows job object. A process started in a job, and every
@@ -31,11 +38,26 @@ func NewJob(killOnClose bool) (*Job, error) {
 		return nil, fmt.Errorf("creating job object: %w", err)
 	}
 	if killOnClose {
-		var limits windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-		limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-		if _, err := windows.SetInformationJobObject(handle, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); err != nil {
+		if err := procSetInformationJobObject.Find(); err != nil {
 			windows.CloseHandle(handle)
 			return nil, fmt.Errorf("configuring job object: %w", err)
+		}
+		var limits windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+		limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+		r1, _, callErr := syscall.SyscallN(
+			procSetInformationJobObject.Addr(),
+			uintptr(handle),
+			uintptr(windows.JobObjectExtendedLimitInformation),
+			uintptr(unsafe.Pointer(&limits)),
+			unsafe.Sizeof(limits),
+		)
+		runtime.KeepAlive(&limits)
+		if r1 == 0 {
+			windows.CloseHandle(handle)
+			if callErr != 0 {
+				return nil, fmt.Errorf("configuring job object: %w", callErr)
+			}
+			return nil, errors.New("configuring job object: SetInformationJobObject failed")
 		}
 	}
 	return &Job{handle: handle}, nil
@@ -134,9 +156,20 @@ func (j *Job) Terminate() error {
 	if j.handle == 0 {
 		return os.ErrProcessDone
 	}
-	var accounting jobAccounting
-	if err := windows.QueryInformationJobObject(j.handle, windows.JobObjectBasicAccountingInformation, uintptr(unsafe.Pointer(&accounting)), uint32(unsafe.Sizeof(accounting)), nil); err == nil && accounting.ActiveProcesses == 0 {
-		return os.ErrProcessDone
+	if err := procQueryInformationJobObj.Find(); err == nil {
+		var accounting jobAccounting
+		r1, _, _ := syscall.SyscallN(
+			procQueryInformationJobObj.Addr(),
+			uintptr(j.handle),
+			uintptr(windows.JobObjectBasicAccountingInformation),
+			uintptr(unsafe.Pointer(&accounting)),
+			unsafe.Sizeof(accounting),
+			0,
+		)
+		runtime.KeepAlive(&accounting)
+		if r1 != 0 && accounting.ActiveProcesses == 0 {
+			return os.ErrProcessDone
+		}
 	}
 	return windows.TerminateJobObject(j.handle, 1)
 }

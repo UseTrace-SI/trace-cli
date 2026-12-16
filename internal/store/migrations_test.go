@@ -1,10 +1,12 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func countColumn(t *testing.T, db *sql.DB, table, column string) int {
@@ -232,5 +234,65 @@ func TestTurnModelMigrationUpgradesExistingDatabase(t *testing.T) {
 	var model sql.NullString
 	if err := db.QueryRow("SELECT model FROM turns WHERE id='t'").Scan(&model); err != nil || model.Valid {
 		t.Fatalf("existing turn model = %v, %v", model, err)
+	}
+}
+
+func TestOpenPreservesImportedRefsAndAvoidsWritesWhenMigrated(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "trace.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO imported_refs(source, tip, imported_at) VALUES('trace-notes', 'abc123', 42)`); err != nil {
+		t.Fatal(err)
+	}
+
+	// Hold an active write lock on the already-migrated database. Reopening
+	// via Open() must short-circuit migrate() without acquiring a write lock
+	// or wiping imported_refs.
+	conn, err := db.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(context.Background(), "BEGIN IMMEDIATE"); err != nil {
+		conn.Close()
+		t.Fatal(err)
+	}
+	defer func() {
+		_, _ = conn.ExecContext(context.Background(), "ROLLBACK")
+		_ = conn.Close()
+		_ = db.Close()
+	}()
+
+	done := make(chan struct {
+		db  *DB
+		err error
+	}, 1)
+	go func() {
+		reopened, err := Open(path)
+		done <- struct {
+			db  *DB
+			err error
+		}{reopened, err}
+	}()
+
+	var reopened *DB
+	select {
+	case res := <-done:
+		if res.err != nil {
+			t.Fatalf("Open while write lock held failed: %v", res.err)
+		}
+		reopened = res.db
+	case <-time.After(3 * time.Second):
+		t.Fatal("Open blocked waiting for write lock on already-migrated DB")
+	}
+	defer reopened.Close()
+
+	var tip string
+	if err := reopened.QueryRow(`SELECT tip FROM imported_refs WHERE source='trace-notes'`).Scan(&tip); err != nil {
+		t.Fatalf("imported_refs row was wiped on reopen: %v", err)
+	}
+	if tip != "abc123" {
+		t.Fatalf("imported_refs tip = %q, want abc123", tip)
 	}
 }

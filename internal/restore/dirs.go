@@ -103,7 +103,7 @@ func saveCreatedDirs(root string, dirs map[string]bool) error {
 	if err := f.Close(); err != nil {
 		return fmt.Errorf("closing directories record: %w", err)
 	}
-	if err := os.Rename(f.Name(), createdDirsPath(root)); err != nil {
+	if err := platform.ReplaceFile(f.Name(), createdDirsPath(root)); err != nil {
 		return fmt.Errorf("saving created directories: %w", err)
 	}
 	return nil

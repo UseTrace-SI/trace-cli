@@ -922,3 +922,33 @@ const (
 	limitedWriteSucceeded = 3
 	limitedWriteSkipped   = 4
 )
+
+func TestOverflowInvalidQuarantineRedactsSecretsAndRemovesPending(t *testing.T) {
+	dir := t.TempDir()
+	pending := filepath.Join(dir, "spool-pending")
+	if err := os.MkdirAll(pending, 0700); err != nil {
+		t.Fatal(err)
+	}
+	secret := "ghp_1234567890abcdefghijklmnopqrstuvwxyz"
+	rawFrame := filepath.Join(pending, "00000000000000000001-99-bad.ready")
+	if err := os.WriteFile(rawFrame, []byte(`{corrupt payload with secret `+secret), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ingestOverflow(dir, func(event.Event) error { return nil }, nil); err != nil {
+		t.Fatalf("ingestOverflow: %v", err)
+	}
+	if _, err := os.Stat(rawFrame); !os.IsNotExist(err) {
+		t.Fatalf("raw pending file still exists after quarantine: %v", err)
+	}
+	invalidPath := rawFrame + ".invalid"
+	data, err := os.ReadFile(invalidPath)
+	if err != nil {
+		t.Fatalf("reading .invalid quarantine: %v", err)
+	}
+	if strings.Contains(string(data), secret) {
+		t.Fatalf("secret leaked into .invalid quarantine file: %s", data)
+	}
+	if !strings.Contains(string(data), "redacted") {
+		t.Fatalf("expected redaction marker in .invalid quarantine file: %s", data)
+	}
+}

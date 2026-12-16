@@ -1,9 +1,9 @@
 # Verification status
 
 This page states what has been verified, and how, for the source tree that the
-0.0.1 release is prepared from. Rows marked *(after 0.0.1)* describe work on
-`main` that is newer than the 0.0.1 source and is not part of that release; see
-the Unreleased section of the [changelog](../CHANGELOG.md). It separates checks run against real agents
+0.0.2 release is prepared from. Rows marked *(after 0.0.1)* describe work that
+is newer than the 0.0.1 source and is part of 0.0.2; see the 0.0.2 section of
+the [changelog](../CHANGELOG.md). It separates checks run against real agents
 from automated offline checks, so you can judge how much to rely on each part.
 
 ## Labels
@@ -20,8 +20,8 @@ from automated offline checks, so you can judge how much to rely on each part.
 | Platform | Status |
 | --- | --- |
 | macOS, Intel and Apple silicon | Supported. CI runs on `macos-latest`; live agent verification was done on macOS |
-| Linux, x86-64 and ARM64 | Supported. CI runs on `ubuntu-latest`; live agent runs on Linux are not yet verified |
-| Windows, x64 and ARM64 | Preview. The CLI and daemon compile for both architectures; nothing has been run on a Windows machine yet, and no release contains Windows archives. The `windows` CI job has not run yet. See [Windows](windows.md) |
+| Linux, x86-64 and ARM64 | Supported. CI runs on `ubuntu-latest`; live agent verification was done on Linux (see the runs below) |
+| Windows, x64 and ARM64 | Preview. Windows archives are published for 0.0.2. The `windows` CI job passed on the 0.0.2 source (`234cb99`): it builds and vets for Windows, runs the Windows-compatible package tests and a CLI smoke test on `windows-latest`. The full `go test ./...` suite has not run on Windows (`windows-full` was skipped; it is manual and now also nightly), and live agent capture on Windows has not been verified. See [Windows](windows.md) |
 
 ## Agent integrations
 
@@ -31,7 +31,7 @@ from automated offline checks, so you can judge how much to rely on each part.
 | Factory Droid | Real Linux capture with `droid exec` (Droid 1.29.0, two self-hosted models), file edit, completed turn and keyframe | Any live run on macOS; interruption, resume and subagents; project and user-wide hooks together |
 | OpenCode | Real Linux capture of OpenCode 2.4.5 through the per-repository database reader, file edit, completed turn and keyframe | Any live run on macOS; interruption and resume; the user-wide observer plugin |
 | Antigravity CLI | Real Linux capture of 1.5.26 in an interactive session, file edit, completed turn and keyframe | Any live run on macOS; interruption and resume; print mode (`agy -p`) |
-| Codex (Preview in 0.0.1) | Earlier builds: real macOS rollout capture, active-turn interruption, daemon crash and restart, same-thread resume and exact file restoration. *After 0.0.1:* real Linux rollout capture of codex-cli 0.174.0 (file edit, completed turn and keyframe) | Interruption and resume on Linux; a separate acceptance run in trusted-hook mode |
+| Codex (Preview in 0.0.2) | Earlier builds: real macOS rollout capture, active-turn interruption, daemon crash and restart, same-thread resume and exact file restoration. *After 0.0.1:* real Linux rollout capture of codex-cli 0.174.0 (file edit, completed turn and keyframe) | Interruption and resume on Linux; a separate acceptance run in trusted-hook mode |
 | All other adapters, SDK bridges, headless launchers and the ACP proxy | Preview | The same live lifecycle and delivery checks, required before an integration is labeled Verified |
 
 [Agent integrations](agents.md) lists every adapter with its setup and known
@@ -83,7 +83,7 @@ model, and Antigravity CLI 1.5.26. Two adapter changes came out of them:
   `PostInvocation` and `Stop` hooks, so the runner drives an interactive
   session, trusting only its fixture through session-only `--settings`.
 
-### Live runs on 14 December 2026 (Linux, after 0.0.1)
+### Live runs on 14 December 2026 (Linux)
 
 With one unreleased build, `scripts/live_acceptance.py` passed for Claude Code
 2.1.346 and codex-cli 0.174.0. `scripts/live_features.py` then ran three
@@ -145,7 +145,7 @@ Payload contracts were compared with the vendors' public documentation on
 
 ## Automated checks
 
-CI runs on Linux and macOS for every push and pull request
+CI runs on Linux and macOS for pushes to `main`, tags and every pull request
 (`.github/workflows/ci.yml`):
 
 - `govulncheck`, `go vet`, Staticcheck and the race-enabled test suite
@@ -162,10 +162,14 @@ CI runs on Linux and macOS for every push and pull request
 
 The same workflow cross-compiles (`go build ./...` and `go vet ./...`) for
 `windows/amd64`, `windows/arm64`, `darwin/amd64`, `darwin/arm64` and
-`linux/arm64`, and has a `windows` job on `windows-latest` that runs the
-platform, database and daemon stop tests and a command-line smoke test. That
-job has not run yet, which is why Windows is a Preview. The full test suite on
-Windows runs only when started by hand.
+`linux/arm64`, and has a `windows` job on `windows-latest`. That job passed on
+the 0.0.2 source (`234cb99`): it runs the Windows-compatible package tests
+(72 packages) and a command-line smoke test (`trace version`, `--help`,
+`init`, `status` and `daemon stop` in a fresh repository). The full
+`go test ./...` suite on Windows has not run: `windows-full` was skipped in
+that run, is started by hand with `windows_full_tests`, and now also runs
+nightly. Windows remains a Preview because live agent capture and the full
+suite are unverified.
 
 A second workflow (`.github/workflows/packaging.yml`) checks the PowerShell
 installer with PSScriptAnalyzer and a fixture release on Linux and Windows,

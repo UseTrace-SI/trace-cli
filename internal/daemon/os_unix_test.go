@@ -17,6 +17,8 @@ func TestDaemonCommandLineUnix(t *testing.T) {
 		{"/usr/local/bin/trace --repo /home/u/repo daemon", "/home/u/repo", true},
 		{"/usr/local/bin/trace --repo /home/u/my repo daemon", "/home/u/my repo", true},
 		{"/usr/local/bin/trace --repo /home/u/other daemon", "/home/u/repo", false},
+		{"/usr/local/bin/trace --repo /home/u/repo2 daemon", "/home/u/repo", false},
+		{"/usr/local/bin/trace --repo /home/u/repo-other daemon", "/home/u/repo", false},
 		{"/usr/local/bin/trace --repo /home/u/repo status", "/home/u/repo", false},
 		{"/usr/local/bin/trace --repo /home/u/repo daemon stop", "/home/u/repo", false},
 		{"", "/home/u/repo", false},

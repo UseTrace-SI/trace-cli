@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/UseTrace-SI/trace-cli/internal/release"
 	"github.com/UseTrace-SI/trace-cli/internal/userstate"
 	"github.com/spf13/cobra"
@@ -109,7 +110,7 @@ func saveUpdateState(path string, state updateState) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	return platform.ReplaceFile(tmp.Name(), path)
 }
 
 // cachedManifest returns the cached manifest, if any.

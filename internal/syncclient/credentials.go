@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/UseTrace-SI/trace-cli/internal/userstate"
 )
 
@@ -174,7 +175,7 @@ func writeFallbackCredentialsMap(entries map[string]Credentials) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	return platform.ReplaceFile(tmp.Name(), path)
 }
 
 const osCredentialTimeout = 10 * time.Second

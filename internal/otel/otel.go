@@ -39,10 +39,10 @@ type ExportStats struct {
 
 // OTLP/HTTP JSON wire structures following the OpenTelemetry OTLP/JSON
 // specification:
-// - traceId is 32-char lowercase hex; spanId/parentSpanId are 16-char hex.
-// - 64-bit integers (startTimeUnixNano, endTimeUnixNano, intValue) are JSON
-//   strings, never bare numbers.
-// - SpanKind and Status.Code are numeric integers, never enum names.
+//   - traceId is 32-char lowercase hex; spanId/parentSpanId are 16-char hex.
+//   - 64-bit integers (startTimeUnixNano, endTimeUnixNano, intValue) are JSON
+//     strings, never bare numbers.
+//   - SpanKind and Status.Code are numeric integers, never enum names.
 type exportRequest struct {
 	ResourceSpans []resourceSpans `json:"resourceSpans"`
 }
@@ -627,6 +627,12 @@ func SendTraces(ctx context.Context, client *http.Client, tracesURL string, head
 	if client == nil {
 		client = &http.Client{Timeout: 15 * time.Second}
 	}
+	c := *client
+	if c.CheckRedirect == nil {
+		c.CheckRedirect = func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tracesURL, bytes.NewReader(payload))
 	if err != nil {
 		return fmt.Errorf("building OTLP request: %w", err)
@@ -638,7 +644,7 @@ func SendTraces(ctx context.Context, client *http.Client, tracesURL string, head
 		}
 		req.Header.Set(k, v)
 	}
-	resp, err := client.Do(req)
+	resp, err := c.Do(req)
 	if err != nil {
 		return fmt.Errorf("sending OTLP traces: %w", err)
 	}

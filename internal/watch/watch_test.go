@@ -249,11 +249,35 @@ func TestRunWithOptionsWatchesCreatedSubdir(t *testing.T) {
 
 	select {
 	case <-done:
+	case err := <-errCh:
+		t.Fatalf("RunWithOptions exited early before reporting %s: %v", target, err)
 	case <-time.After(5 * time.Second):
 		t.Fatalf("watcher did not report created file %s", target)
 	}
 	cancel()
 	if err := <-errCh; err != nil {
 		t.Fatalf("RunWithOptions returned error: %v", err)
+	}
+}
+
+func TestInsideRoot(t *testing.T) {
+	parent := t.TempDir()
+	root := filepath.Join(parent, "repo")
+	sibling := filepath.Join(parent, "other")
+	siblingPrefix := filepath.Join(parent, "repo-extra")
+	for _, tc := range []struct {
+		path string
+		want bool
+	}{
+		{root, true},
+		{filepath.Join(root, "pkg", "file.go"), true},
+		{parent, false},
+		{sibling, false},
+		{siblingPrefix, false},
+		{filepath.Join(sibling, "file.go"), false},
+	} {
+		if got := insideRoot(root, tc.path); got != tc.want {
+			t.Errorf("insideRoot(%q, %q) = %v, want %v", root, tc.path, got, tc.want)
+		}
 	}
 }

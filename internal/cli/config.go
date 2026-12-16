@@ -55,7 +55,7 @@ func configCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		_, err := fmt.Fprintf(c.OutOrStdout(), "%s %s\n", key, onOff(on))
 		return err
 	}
-	cmd.AddCommand(&cobra.Command{Use: "get " + switchNames("|"), Short: "Show a setting", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
+	cmd.AddCommand(&cobra.Command{Use: "get " + configNames("|"), Short: "Show a setting", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
 			return err
@@ -77,16 +77,40 @@ func configCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}
 		return report(c, args[0], s.get(root))
 	}})
-	cmd.AddCommand(&cobra.Command{Use: "set " + switchNames("|") + " on|off", Short: "Change a setting", Args: cobra.ExactArgs(2), RunE: func(c *cobra.Command, args []string) error {
+	cmd.AddCommand(&cobra.Command{Use: "set " + configNames("|") + " VALUE", Short: "Change a setting (on|off, or URL|off for otlp-endpoint)", Args: cobra.ExactArgs(2), RunE: func(c *cobra.Command, args []string) error {
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
 			return err
 		}
 		if args[0] == "otlp-endpoint" {
+			previous := traceotel.Endpoint(root)
 			if err := traceotel.SetEndpoint(root, args[1]); err != nil {
 				return err
 			}
 			ep := traceotel.Endpoint(root)
+			if previous != ep {
+				e, err := engine.Open(root)
+				if err != nil {
+					return err
+				}
+				defer e.Close()
+				prevVal, nextVal := previous, ep
+				if prevVal == "" {
+					prevVal = "off"
+				}
+				if nextVal == "" {
+					nextVal = "off"
+				}
+				if _, err := oplog.Record(c.Context(), e.DB.DB, oplog.Input{
+					Command:    "config set otlp-endpoint",
+					Kind:       "config",
+					Summary:    "otlp-endpoint " + prevVal + " -> " + nextVal,
+					Reversible: true,
+					Recipe:     oplog.Recipe{Type: oplog.RecipeConfig, Key: "otlp-endpoint", Before: prevVal},
+				}); err != nil {
+					return err
+				}
+			}
 			if *jsonOutput {
 				return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"key": "otlp-endpoint", "value": ep})
 			}
@@ -161,11 +185,12 @@ var switches = []onOffSwitch{
 	{"session-brief", brief.Enabled, setSessionBrief},
 }
 
-func switchNames(sep string) string {
-	names := make([]string, len(switches))
-	for i, s := range switches {
-		names[i] = s.key
+func configNames(sep string) string {
+	names := make([]string, 0, len(switches)+1)
+	for _, s := range switches {
+		names = append(names, s.key)
 	}
+	names = append(names, "otlp-endpoint")
 	return strings.Join(names, sep)
 }
 
@@ -175,7 +200,7 @@ func findSwitch(key string) (onOffSwitch, error) {
 			return s, nil
 		}
 	}
-	return onOffSwitch{}, fmt.Errorf("unknown setting %q (known: %s)", key, switchNames(", "))
+	return onOffSwitch{}, fmt.Errorf("unknown setting %q (known: %s)", key, configNames(", "))
 }
 
 // setSessionBrief turns the brief on and writes it at once, so the next

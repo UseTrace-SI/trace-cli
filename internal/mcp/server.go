@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"fmt"
 	"math"
-	"sort"
 
 	"github.com/UseTrace-SI/trace-cli/internal/attribution"
 	"github.com/UseTrace-SI/trace-cli/internal/companions"
@@ -126,6 +125,34 @@ func capLimit(n int) int {
 		return 50
 	}
 	return n
+}
+
+// ToolNames returns the names of all read-only MCP tools registered by New in
+// registration order.
+func ToolNames() []string {
+	ctx := context.Background()
+	st, ct := mcp.NewInMemoryTransports()
+	srv := New(&engine.Engine{})
+	ss, err := srv.Connect(ctx, st, nil)
+	if err != nil {
+		return nil
+	}
+	defer ss.Close()
+	cli := mcp.NewClient(&mcp.Implementation{Name: "introspect", Version: "0"}, nil)
+	cs, err := cli.Connect(ctx, ct, nil)
+	if err != nil {
+		return nil
+	}
+	defer cs.Close()
+	res, err := cs.ListTools(ctx, nil)
+	if err != nil {
+		return nil
+	}
+	names := make([]string, 0, len(res.Tools))
+	for _, t := range res.Tools {
+		names = append(names, t.Name)
+	}
+	return names
 }
 
 func New(e *engine.Engine) *mcp.Server {
@@ -260,6 +287,10 @@ func NewWithVersion(e *engine.Engine, version string) *mcp.Server {
 		return nil, out, rows.Err()
 	})
 	mcp.AddTool(s, &mcp.Tool{Name: "get_timeline", Description: "Get fine-grained edit timeline with turn and agent attribution." + untrustedNotice}, func(_ context.Context, _ *mcp.CallToolRequest, in ListInput) (*mcp.CallToolResult, ListOutput, error) {
+		out := ListOutput{Steps: []Step{}, ContentTrust: ContentTrust}
+		if in.Path != "" && manifest.Excluded(in.Path) {
+			return nil, out, nil
+		}
 		limit := capLimit(in.Limit)
 		rows, err := e.DB.Query(`SELECT o.at, COALESCE(o.path,''), o.kind, o.source
 			FROM ops o LEFT JOIN turns t ON t.id=o.turn_id
@@ -270,12 +301,14 @@ func NewWithVersion(e *engine.Engine, version string) *mcp.Server {
 			return nil, ListOutput{}, err
 		}
 		defer rows.Close()
-		out := ListOutput{Steps: []Step{}, ContentTrust: ContentTrust}
 		for rows.Next() {
 			var at int64
 			var path, kind, source string
 			if err := rows.Scan(&at, &path, &kind, &source); err != nil {
 				return nil, out, err
+			}
+			if path != "" && manifest.Excluded(path) {
+				continue
 			}
 			out.Steps = append(out.Steps, Step{Step: at, Agent: source, Prompt: e.Redactor.Text(path + " (" + kind + ")")})
 			out.Cursor = at
@@ -296,6 +329,10 @@ func NewWithVersion(e *engine.Engine, version string) *mcp.Server {
 	mcp.AddTool(s, &mcp.Tool{Name: "list_comments", Description: "List anchored review comments." + untrustedNotice}, func(_ context.Context, _ *mcp.CallToolRequest, in struct {
 		File string `json:"file,omitempty"`
 	}) (*mcp.CallToolResult, CommentsOutput, error) {
+		out := CommentsOutput{Comments: []Comment{}, ContentTrust: ContentTrust}
+		if in.File != "" && manifest.Excluded(in.File) {
+			return nil, out, nil
+		}
 		q := "SELECT id,file,line,body,at FROM comments"
 		var args []any
 		if in.File != "" {
@@ -308,129 +345,25 @@ func NewWithVersion(e *engine.Engine, version string) *mcp.Server {
 			return nil, CommentsOutput{}, err
 		}
 		defer rows.Close()
-		out := CommentsOutput{Comments: []Comment{}, ContentTrust: ContentTrust}
 		for rows.Next() {
 			var c Comment
 			if err := rows.Scan(&c.ID, &c.File, &c.Line, &c.Body, &c.At); err != nil {
 				return nil, out, err
+			}
+			if c.File != "" && manifest.Excluded(c.File) {
+				continue
 			}
 			c.Body = e.Redactor.Text(c.Body)
 			out.Comments = append(out.Comments, c)
 		}
 		return nil, out, rows.Err()
 	})
-	type AgentAttribution struct {
-		Agent        string `json:"agent"`
-		Sessions     int64  `json:"sessions"`
-		Turns        int64  `json:"turns"`
-		Ops          int64  `json:"ops"`
-		FilesTouched int64  `json:"files_touched"`
-		TokensIn     int64  `json:"tokens_in"`
-		TokensOut    int64  `json:"tokens_out"`
-	}
-	type AttributionOutput struct {
-		AttributedOps   int64              `json:"attributed_ops"`
-		UnattributedOps int64              `json:"unattributed_ops"`
-		AgentFiles      int64              `json:"agent_files"`
-		TotalFiles      int64              `json:"total_files"`
-		AIPercent       float64            `json:"ai_percent"`
-		ByAgent         []AgentAttribution `json:"by_agent"`
-	}
-	mcp.AddTool(s, &mcp.Tool{Name: "get_ai_attribution", Description: "Summarize local per-agent code attribution (ops, files touched, turns, tokens)"}, func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, AttributionOutput, error) {
-		out := AttributionOutput{ByAgent: []AgentAttribution{}}
-		byAgent := map[string]*AgentAttribution{}
-		ensure := func(agent string) *AgentAttribution {
-			a, ok := byAgent[agent]
-			if !ok {
-				a = &AgentAttribution{Agent: agent}
-				byAgent[agent] = a
-			}
-			return a
-		}
-		sRows, err := e.DB.Query("SELECT agent, COUNT(*) FROM sessions WHERE COALESCE(agent,'')!='' GROUP BY agent")
+	mcp.AddTool(s, &mcp.Tool{Name: "get_ai_attribution", Description: "Summarize local per-agent code attribution (ops, files touched, turns, tokens, cache/reasoning tokens and cost)"}, func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, attribution.LocalSummary, error) {
+		summary, err := attribution.SummarizeLocal(e.DB.DB)
 		if err != nil {
-			return nil, out, err
+			return nil, attribution.LocalSummary{ByAgent: []attribution.AgentSummary{}}, err
 		}
-		for sRows.Next() {
-			var agent string
-			var n int64
-			if err := sRows.Scan(&agent, &n); err != nil {
-				sRows.Close()
-				return nil, out, err
-			}
-			ensure(agent).Sessions = n
-		}
-		if err := sRows.Err(); err != nil {
-			sRows.Close()
-			return nil, out, err
-		}
-		sRows.Close()
-		tRows, err := e.DB.Query(`SELECT s.agent, COUNT(t.id), COALESCE(SUM(t.tokens_in),0), COALESCE(SUM(t.tokens_out),0)
-			FROM turns t JOIN sessions s ON s.id=t.session_id WHERE COALESCE(s.agent,'')!='' GROUP BY s.agent`)
-		if err != nil {
-			return nil, out, err
-		}
-		for tRows.Next() {
-			var agent string
-			var turns, tin, tout int64
-			if err := tRows.Scan(&agent, &turns, &tin, &tout); err != nil {
-				tRows.Close()
-				return nil, out, err
-			}
-			a := ensure(agent)
-			a.Turns, a.TokensIn, a.TokensOut = turns, tin, tout
-		}
-		if err := tRows.Err(); err != nil {
-			tRows.Close()
-			return nil, out, err
-		}
-		tRows.Close()
-		oRows, err := e.DB.Query(`SELECT COALESCE(s.agent,''), COUNT(o.id), COUNT(DISTINCT CASE WHEN o.path!='' THEN o.path END)
-			FROM ops o LEFT JOIN turns t ON t.id=o.turn_id LEFT JOIN sessions s ON s.id=COALESCE(t.session_id, o.session_id)
-			GROUP BY COALESCE(s.agent,'')`)
-		if err != nil {
-			return nil, out, err
-		}
-		for oRows.Next() {
-			var agent string
-			var opsCount, filesCount int64
-			if err := oRows.Scan(&agent, &opsCount, &filesCount); err != nil {
-				oRows.Close()
-				return nil, out, err
-			}
-			if agent == "" {
-				out.UnattributedOps += opsCount
-			} else {
-				out.AttributedOps += opsCount
-				a := ensure(agent)
-				a.Ops, a.FilesTouched = opsCount, filesCount
-			}
-		}
-		if err := oRows.Err(); err != nil {
-			oRows.Close()
-			return nil, out, err
-		}
-		oRows.Close()
-		if err := e.DB.QueryRow("SELECT COUNT(DISTINCT path) FROM ops WHERE path!=''").Scan(&out.TotalFiles); err != nil {
-			return nil, out, err
-		}
-		if err := e.DB.QueryRow(`SELECT COUNT(DISTINCT o.path) FROM ops o LEFT JOIN turns t ON t.id=o.turn_id
-			LEFT JOIN sessions s ON s.id=COALESCE(t.session_id, o.session_id)
-			WHERE o.path!='' AND COALESCE(s.agent,'')!=''`).Scan(&out.AgentFiles); err != nil {
-			return nil, out, err
-		}
-		if totalOps := out.AttributedOps + out.UnattributedOps; totalOps > 0 {
-			out.AIPercent = math.Round(float64(out.AttributedOps)*1000/float64(totalOps)) / 10
-		}
-		names := make([]string, 0, len(byAgent))
-		for name := range byAgent {
-			names = append(names, name)
-		}
-		sort.Strings(names)
-		for _, name := range names {
-			out.ByAgent = append(out.ByAgent, *byAgent[name])
-		}
-		return nil, out, nil
+		return nil, *summary, nil
 	})
 	type PRMarkdownInput struct {
 		Session string `json:"session,omitempty"`
@@ -484,8 +417,8 @@ func NewWithVersion(e *engine.Engine, version string) *mcp.Server {
 		Nodes        []SessionTreeItem `json:"nodes"`
 		ContentTrust string            `json:"content_trust,omitempty"`
 	}
-	mcp.AddTool(s, &mcp.Tool{Name: "get_session_tree", Description: "Get parent-child subagent session hierarchy, execution spans, rolled-up tokens/cost and stuck-loop warnings." + untrustedNotice}, func(_ context.Context, _ *mcp.CallToolRequest, in SessionTreeInput) (*mcp.CallToolResult, SessionTreeOutput, error) {
-		trees, err := traceotel.BuildSessionTrees(e.DB.DB, in.Session, capLimit(in.Limit))
+	mcp.AddTool(s, &mcp.Tool{Name: "get_session_tree", Description: "Get parent-child subagent session hierarchy, execution spans, rolled-up tokens/cost and stuck-loop warnings." + untrustedNotice}, func(ctx context.Context, _ *mcp.CallToolRequest, in SessionTreeInput) (*mcp.CallToolResult, SessionTreeOutput, error) {
+		trees, err := traceotel.BuildSessionTrees(ctx, e.DB.DB, in.Session, capLimit(in.Limit))
 		if err != nil {
 			return nil, SessionTreeOutput{}, err
 		}

@@ -28,8 +28,11 @@ go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
 ```
 
 The default build is pure Go (`CGO_ENABLED=0`). macOS and Linux are supported.
-Windows is a preview that is compiled in CI but not yet verified on Windows;
-see [Windows](docs/windows.md). With Nix, `nix develop` opens a shell with Go,
+Windows is a preview: CI builds it and runs the Windows-compatible package
+tests and a CLI smoke test on `windows-latest`, and release builds publish
+x64/ARM64 archives; live agent behavior and the full test suite are not
+verified. See
+[Windows](docs/windows.md). With Nix, `nix develop` opens a shell with Go,
 Staticcheck, govulncheck, make, Git, Python 3 and ShellCheck.
 
 ## Build and test

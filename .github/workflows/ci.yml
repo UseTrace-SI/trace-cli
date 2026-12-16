@@ -15,22 +15,28 @@ on:
         description: Run the full Go test suite on Windows
         type: boolean
         default: false
+  schedule:
+    # Nightly full Windows test suite. The other jobs skip scheduled runs.
+    - cron: '0 3 * * *'
 permissions:
   contents: read
 concurrency:
-  # A manual run has its own group: it must neither cancel nor be cancelled
-  # by the push and pull request runs of the same branch.
-  group: cli-${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && 'manual-' || '' }}${{ github.head_ref || github.ref_name }}
+  # Manual and scheduled runs have their own groups: they must neither cancel
+  # nor be cancelled by the push and pull request runs of the same branch.
+  group: cli-${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && 'manual-' || github.event_name == 'schedule' && 'nightly-' || '' }}${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 jobs:
   test:
+    if: github.event_name != 'schedule'
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: '1.27.5'
       - run: GOTOOLCHAIN=local go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
@@ -45,6 +51,7 @@ jobs:
       - run: make test-sync
       - run: make build e2e
   cross-compile:
+    if: github.event_name != 'schedule'
     strategy:
       fail-fast: false
       matrix:
@@ -64,14 +71,17 @@ jobs:
       GOOS: ${{ matrix.goos }}
       GOARCH: ${{ matrix.goarch }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: '1.27.5'
       - run: go build ./...
       # Also type-checks the tests of every package for the target.
       - run: go vet ./...
   windows:
+    if: github.event_name != 'schedule'
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
@@ -84,8 +94,10 @@ jobs:
       # the embedded files and test data as they are on Linux and macOS if
       # that file is ever narrowed.
       - run: git config --global core.autocrlf false
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: '1.27.5'
       - run: go build ./...
@@ -133,8 +145,9 @@ jobs:
           done
           test "$stopped" = 1
   windows-full:
-    # Started by hand: Actions > CI > Run workflow > windows_full_tests.
-    if: github.event_name == 'workflow_dispatch' && inputs.windows_full_tests
+    # Started by hand (Actions > CI > Run workflow > windows_full_tests) or
+    # nightly by the schedule above.
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.windows_full_tests)
     runs-on: windows-latest
     timeout-minutes: 90
     defaults:
@@ -144,12 +157,15 @@ jobs:
       CGO_ENABLED: '0'
     steps:
       - run: git config --global core.autocrlf false
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: '1.27.5'
-      - run: go test ./...
+      - run: go test -count=1 -timeout 20m ./...
   release-snapshot:
+    if: github.event_name != 'schedule'
     env:
       GORELEASER_VERSION: v2.20.0
     strategy:
@@ -157,15 +173,16 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v7
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: '1.27.5'
       - name: Install pinned GoReleaser binary
         id: goreleaser
-        uses: goreleaser/goreleaser-action@v7
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7
         continue-on-error: true
         with:
           distribution: goreleaser
@@ -195,6 +212,7 @@ jobs:
           brew install usetrace-si/trace/trace
           brew test usetrace-si/trace/trace
   performance:
+    if: github.event_name != 'schedule'
     strategy:
       matrix:
         include:
@@ -206,8 +224,10 @@ jobs:
             hook_advisory: "1"
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: '1.27.5'
       - run: make perf

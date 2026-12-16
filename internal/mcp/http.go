@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -14,6 +15,10 @@ import (
 
 // DefaultMaxHTTPBodyBytes caps incoming Streamable HTTP JSON-RPC bodies at 1 MiB.
 const DefaultMaxHTTPBodyBytes int64 = 1 << 20
+
+// DefaultSessionTimeout bounds idle stateful Streamable HTTP sessions so
+// abandoned clients cannot leak server memory indefinitely.
+const DefaultSessionTimeout = 30 * time.Minute
 
 // HTTPOptions configures the MCP Streamable HTTP transport (compatible with
 // MCP 2025-11-25 stateful sessions and 2026-07-28 stateless requests).
@@ -24,6 +29,7 @@ type HTTPOptions struct {
 	AuthToken           string
 	AllowedOrigins      []string
 	MaxRequestBodyBytes int64
+	SessionTimeout      time.Duration
 }
 
 // ValidateBindAddr enforces the MCP local security requirement that Streamable
@@ -50,6 +56,9 @@ func isLoopbackHost(host string) bool {
 	h := strings.ToLower(strings.TrimSpace(host))
 	if h == "localhost" {
 		return true
+	}
+	if strings.HasPrefix(h, "[") && strings.HasSuffix(h, "]") {
+		h = h[1 : len(h)-1]
 	}
 	ip := net.ParseIP(h)
 	return ip != nil && ip.IsLoopback()
@@ -78,11 +87,16 @@ func NewHTTPHandler(e *engine.Engine, version string, opts HTTPOptions) http.Han
 	if maxBody <= 0 {
 		maxBody = DefaultMaxHTTPBodyBytes
 	}
+	sessionTimeout := opts.SessionTimeout
+	if sessionTimeout <= 0 {
+		sessionTimeout = DefaultSessionTimeout
+	}
 	streamable := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
 		return NewWithVersion(e, version)
 	}, &mcp.StreamableHTTPOptions{
 		Stateless:                    opts.Stateless,
 		JSONResponse:                 opts.JSONResponse,
+		SessionTimeout:               sessionTimeout,
 		MaxRequestBodyBytes:          maxBody,
 		PropagateRequestCancellation: true,
 		DisableLocalhostProtection:   false,

@@ -2,13 +2,13 @@
 
 Trace records every turn of your coding agents in the repository they work in, so you can see why any line exists, rewind to any turn, and hand a session from one agent to another.
 
-It is a single local program for macOS and Linux, with a [Windows preview](docs/windows.md). History stays in a `.trace/` directory that Git ignores; no account is needed.
+It is a single local program for macOS and Linux, with a [Windows preview](docs/windows.md) available as a release archive. History stays in a `.trace/` directory that Git ignores; no account is needed.
 
 ![trace blame names the agent turn behind each line after an amend, and trace why gives its prompt](docs/images/trace-demo.svg)
 
 The product is six pillars: **Capture** (`trace` records every agent turn), **Memory** (Trace Brain), **Code map** (Trace Graph), **Review** (`trace review` and the Trace VS Code extension), **Skills** (Trace Skills for agents) and **Distribution** (install script, Homebrew, Scoop, dev container feature, `setup-trace`).
 
-> **Project status:** 0.0.1 is the first public version line and is early software. Claude Code (macOS and Linux), Factory Droid, OpenCode and Antigravity CLI (Linux) are verified against the real agents; every other integration, Codex included, is a Preview. [Status](docs/status.md) lists what has and has not been verified.
+> **Project status:** 0.0.2 is the current public version and is early software. Claude Code (macOS and Linux), Factory Droid, OpenCode and Antigravity CLI (Linux) are verified against the real agents; every other integration, Codex included, is a Preview. Windows is a Preview with published archives: its CLI smoke test passes in CI, but live agent capture and the full test suite on Windows are not verified. [Status](docs/status.md) lists what has and has not been verified.
 
 ## Contents
 
@@ -34,7 +34,7 @@ export PATH="$HOME/.local/bin:$PATH"
 trace version
 ```
 
-The installer verifies SHA-256 checksums and installs `trace`, its alias `trc`, and the companions `trace-brain` and `trace-graph` into `$HOME/.local/bin`, without `sudo` and without editing shell profiles. Pin a version with `sh -s -- --version v0.0.1`, or choose a directory with `--install-dir PATH`.
+The installer verifies SHA-256 checksums and installs `trace`, its alias `trc`, and the companions `trace-brain` and `trace-graph` into `$HOME/.local/bin`, without `sudo` and without editing shell profiles. Pin a version with `sh -s -- --version v0.0.2`, or choose a directory with `--install-dir PATH`.
 
 With Homebrew:
 
@@ -56,7 +56,7 @@ Do not use `go install ...@latest`: it resolves to an old standalone tag, not th
 
 With Nix, from the clone (flakes enabled; builds the CLI only): `nix build`, then `./result/bin/trace version`.
 
-**Windows (preview):** the CLI and daemon compile for Windows on x64 and ARM64, but have not yet been verified on a Windows machine. No release contains Windows archives yet, so the only way to install today is `go build -o trace.exe ./cmd/trace` in a clone. The PowerShell installer in `scripts/install.ps1` and a Scoop manifest generator are in the repository for when Windows archives are published; the installer is not hosted at usetrace.si yet. [Windows](docs/windows.md) has the requirements and known limitations.
+**Windows (preview):** 0.0.2 publishes Windows archives for x64 and ARM64, and the PowerShell installer is hosted at `https://usetrace.si/install.ps1`. Install with `irm https://usetrace.si/install.ps1 | iex`; set `TRACE_VERSION` to pin a release. The CLI passes a smoke test on `windows-latest` in CI, but live agent capture and the full test suite on Windows have not been verified. [Windows](docs/windows.md) has the requirements and known limitations.
 
 **Upgrade** by running the installer again, or `brew upgrade UseTrace-SI/tap/trace`. **Uninstall** with `trace uninstall` in each repository (add `--purge` to delete its history), `trace setup --remove` for user-level hooks, then delete the installed programs. [Install](docs/install.md) covers every option, signature verification with cosign, upgrade and uninstall in detail.
 
@@ -182,7 +182,7 @@ A terminal view of the timeline, diffs, line lookups, Brain, Graph, sync and sta
 | OpenCode | Real Linux capture of OpenCode 2.x with `opencode run` through the per-repository database reader (`trace init --agent opencode`), file edit, completed turn and keyframe | Any live run on macOS; interruption and resume; the user-wide observer plugin (`trace setup --agent opencode`), which records the prompt but does not close the turn |
 | Antigravity CLI | Real Linux capture in an interactive session, file edit, completed turn and keyframe | Any live run on macOS; interruption and resume; print mode (`agy -p`), which exits before the hooks that end a turn |
 
-**Preview** integrations are implemented and covered by offline tests, but not verified against the live agent in this release; expect gaps. Codex (`codex`) passed live macOS capture, interruption and resume with earlier builds and is a Preview in 0.0.1 until that run is repeated.
+**Preview** integrations are implemented and covered by offline tests, but not verified against the live agent in this release; expect gaps. Codex (`codex`) passed live macOS capture, interruption and resume with earlier builds and is a Preview in 0.0.2 until that run is repeated.
 
 | Kind | Agents (name) |
 | --- | --- |

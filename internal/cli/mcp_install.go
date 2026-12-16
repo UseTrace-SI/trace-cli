@@ -5,26 +5,53 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 )
 
 type mcpConfig struct {
 	Servers map[string]json.RawMessage `json:"mcpServers"`
 }
 
-// atomicWriteMCP replaces path via a synced temporary file and rename, so an
-// interrupted write cannot truncate a user's .mcp.json. If path is a symlink,
-// the resolved target is replaced instead so the symlink itself is preserved.
-// An existing file's permissions are kept; new files are private (0600).
-func atomicWriteMCP(path string, data []byte) error {
+// resolveMCPTarget resolves path when it is a symlink and rejects any target
+// outside canonical root, preventing repository-controlled symlinks from
+// reading or overwriting arbitrary files on the host.
+func resolveMCPTarget(root, path string) (string, error) {
+	canonicalRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", fmt.Errorf("resolving repository root %s: %w", root, err)
+	}
 	target := path
 	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
 		resolved, err := filepath.EvalSymlinks(path)
 		if err != nil {
-			return fmt.Errorf("resolving symlink %s: %w", path, err)
+			return "", fmt.Errorf("resolving symlink %s: %w", path, err)
+		}
+		rel, err := filepath.Rel(canonicalRoot, resolved)
+		if err != nil {
+			return "", fmt.Errorf("checking symlink target %s: %w", path, err)
+		}
+		rel = filepath.ToSlash(rel)
+		if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") {
+			return "", fmt.Errorf("refusing to follow symlink %s outside repository root", path)
 		}
 		target = resolved
 	} else if err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("checking %s: %w", path, err)
+		return "", fmt.Errorf("checking %s: %w", path, err)
+	}
+	return target, nil
+}
+
+// atomicWriteMCP replaces path via a synced temporary file and rename, so an
+// interrupted write cannot truncate a user's .mcp.json. If path is a symlink
+// staying inside root, the resolved target is replaced instead so the symlink
+// itself is preserved; symlinks escaping root are rejected. An existing file's
+// permissions are kept; new files are private (0600).
+func atomicWriteMCP(root, path string, data []byte) error {
+	target, err := resolveMCPTarget(root, path)
+	if err != nil {
+		return err
 	}
 	mode := os.FileMode(0600)
 	if info, err := os.Stat(target); err == nil {
@@ -53,7 +80,7 @@ func atomicWriteMCP(path string, data []byte) error {
 	if err := file.Close(); err != nil {
 		return fmt.Errorf("closing temporary %s: %w", target, err)
 	}
-	if err := os.Rename(temporary, target); err != nil {
+	if err := platform.ReplaceFile(temporary, target); err != nil {
 		return fmt.Errorf("replacing %s: %w", target, err)
 	}
 	return nil
@@ -61,7 +88,11 @@ func atomicWriteMCP(path string, data []byte) error {
 
 func installMCP(root string) error {
 	p := filepath.Join(root, ".mcp.json")
-	b, err := os.ReadFile(p)
+	target, err := resolveMCPTarget(root, p)
+	if err != nil {
+		return fmt.Errorf("checking MCP config: %w", err)
+	}
+	b, err := os.ReadFile(target)
 	if err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("reading MCP config: %w", err)
 	}
@@ -109,7 +140,7 @@ func installMCP(root string) error {
 	if err != nil {
 		return err
 	}
-	if err := atomicWriteMCP(p, append(b, '\n')); err != nil {
+	if err := atomicWriteMCP(root, p, append(b, '\n')); err != nil {
 		return fmt.Errorf("writing MCP config: %w", err)
 	}
 	return os.WriteFile(filepath.Join(root, ".trace", "mcp-server-name"), []byte(name), 0600)
@@ -124,7 +155,11 @@ func uninstallMCP(root string) error {
 		return err
 	}
 	p := filepath.Join(root, ".mcp.json")
-	b, err := os.ReadFile(p)
+	target, err := resolveMCPTarget(root, p)
+	if err != nil {
+		return err
+	}
+	b, err := os.ReadFile(target)
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -156,5 +191,5 @@ func uninstallMCP(root string) error {
 	if err != nil {
 		return err
 	}
-	return atomicWriteMCP(p, append(b, '\n'))
+	return atomicWriteMCP(root, p, append(b, '\n'))
 }

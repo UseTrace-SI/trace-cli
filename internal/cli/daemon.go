@@ -47,7 +47,7 @@ func openDaemonLog(path string) (*rotatingLog, error) {
 
 func openRotatingLog(path string, limit int64) (*rotatingLog, error) {
 	if info, err := os.Stat(path); err == nil && info.Size() > limit {
-		_ = os.Rename(path, path+".1")
+		_ = platform.ReplaceFile(path, path+".1")
 	}
 	f, err := platform.OpenFileNoFollow(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 	if err != nil {
@@ -70,7 +70,7 @@ func (l *rotatingLog) Write(p []byte) (int, error) {
 	if l.size+int64(len(p)) > l.limit {
 		_ = l.file.Close()
 		l.file = nil
-		_ = os.Rename(l.path, l.path+".1")
+		_ = platform.ReplaceFile(l.path, l.path+".1")
 		f, err := platform.OpenFileNoFollow(l.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 		if err != nil {
 			return 0, err
@@ -95,7 +95,7 @@ func (l *rotatingLog) Close() error {
 }
 
 func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
-	cmd := &cobra.Command{Use: "daemon", Hidden: true, RunE: func(_ *cobra.Command, _ []string) error {
+	cmd := &cobra.Command{Use: "daemon", Hidden: true, Args: cobra.NoArgs, RunE: func(_ *cobra.Command, _ []string) error {
 		root, err := rootFromFlag(*repoPath)
 		if err != nil {
 			return err
@@ -122,6 +122,18 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return fmt.Errorf("opening daemon log: %w", err)
 		}
 		defer logfile.Close()
+		personalReady := filepath.Join(dir, "personal-sync.ready")
+		var wroteIdentity, wrotePersonalReady bool
+		// Remove daemon identity and readiness markers strictly after all
+		// workers and e.Close() have finished.
+		defer func() {
+			if wrotePersonalReady {
+				_ = os.Remove(personalReady)
+			}
+			if wroteIdentity {
+				daemon.RemoveDaemonIdentity(dir)
+			}
+		}()
 		logger := slog.New(slog.NewTextHandler(logfile, nil))
 		// Honor TRACE_LOG_LEVEL (debug/info/warn/error) and ACCESSIBLE (screen-reader-friendly) env vars.
 		if lvl := strings.ToLower(strings.TrimSpace(os.Getenv("TRACE_LOG_LEVEL"))); lvl != "" {
@@ -225,12 +237,16 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if err := daemon.WriteDaemonIdentity(dir); err != nil {
 			return err
 		}
-		defer daemon.RemoveDaemonIdentity(dir)
-		personalReady := filepath.Join(dir, "personal-sync.ready")
+		wroteIdentity = true
 		if err := daemon.WriteStateFile(personalReady, []byte(strconv.Itoa(os.Getpid()))); err != nil {
 			return fmt.Errorf("marking personal sync support: %w", err)
 		}
-		defer os.Remove(personalReady)
+		wrotePersonalReady = true
+		onOverflow := func(_ error) {
+			if err := os.WriteFile(filepath.Join(dir, "force-scan"), []byte("1\n"), 0600); err != nil {
+				logger.Error("marking full scan after watcher overflow", "error", err)
+			}
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -242,14 +258,11 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 					logger.Error("recording file changes", "error", err)
 				}
 			}, watch.Options{
-				Logger: logger,
-				OnOverflow: func(_ error) {
-					if err := os.WriteFile(filepath.Join(dir, "force-scan"), []byte("1\n"), 0600); err != nil {
-						logger.Error("marking full scan after watcher overflow", "error", err)
-					}
-				},
+				Logger:     logger,
+				OnOverflow: onOverflow,
 			}); err != nil {
 				logger.Error("watcher stopped", "error", err)
+				onOverflow(err)
 			}
 		}()
 		syncWake := make(chan struct{}, 1)
@@ -294,7 +307,13 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				}
 				return err
 			}
-			reader.StartSessionReader(ctx, root, logger, send)
+			if done := reader.StartSessionReader(ctx, root, logger, send); done != nil {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					<-done
+				}()
+			}
 		}
 		err = daemon.ServeCheckedWithLogger(ctx, dir, logger, func(ev event.Event) error {
 			err := sources.hook(ev)

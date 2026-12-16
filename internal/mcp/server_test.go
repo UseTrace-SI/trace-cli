@@ -370,3 +370,96 @@ func TestWhyLineAlignsWorkingFileWithRecordedHistory(t *testing.T) {
 		})
 	}
 }
+
+func TestTimelineAndCommentsFilterExcludedPaths(t *testing.T) {
+	root := t.TempDir()
+	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %s: %v", out, err)
+	}
+	e, err := engine.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	if err := e.Baseline(); err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		`INSERT INTO sessions(id,agent,worktree,started_at) VALUES('s1','claude-code','` + root + `',1)`,
+		`INSERT INTO turns(id,session_id,seq,prompt,started_at,tokens_in,tokens_out,cache_read_tokens,reasoning_tokens,cost_usd) VALUES('t1','s1',1,'edit',1,100,50,25,10,0.0125)`,
+		`INSERT INTO ops(id,turn_id,session_id,path,kind,source,at) VALUES('o1','t1','s1','.env','modify','tool',10),('o2','t1','s1','main.go','modify','tool',20)`,
+		`INSERT INTO comments(id,file,line,body,turn_id,session_id,at) VALUES('c1','.env',1,'secret note','t1','s1',10),('c2','main.go',2,'normal note','t1','s1',20)`,
+	} {
+		if _, err := e.DB.Exec(stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	st, ct := mcp.NewInMemoryTransports()
+	ss, err := New(e).Connect(ctx, st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ss.Close()
+	cli := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil)
+	cs, err := cli.Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+
+	// get_timeline must exclude .env while retaining main.go.
+	tlRes, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "get_timeline", Arguments: map[string]any{}})
+	if err != nil || tlRes.IsError {
+		t.Fatalf("get_timeline failed: %v %v", err, tlRes)
+	}
+	tlJSON, _ := json.Marshal(tlRes.StructuredContent)
+	if strings.Contains(string(tlJSON), ".env") || !strings.Contains(string(tlJSON), "main.go") {
+		t.Fatalf("get_timeline leaked excluded path or missed main.go: %s", tlJSON)
+	}
+	tlEnv, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "get_timeline", Arguments: map[string]any{"path": ".env"}})
+	if err != nil || tlEnv.IsError {
+		t.Fatalf("get_timeline(.env) failed: %v %v", err, tlEnv)
+	}
+	tlEnvJSON, _ := json.Marshal(tlEnv.StructuredContent)
+	if strings.Contains(string(tlEnvJSON), ".env") {
+		t.Fatalf("get_timeline(path=.env) leaked excluded path: %s", tlEnvJSON)
+	}
+
+	// list_comments must exclude .env while retaining main.go.
+	cmRes, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "list_comments", Arguments: map[string]any{}})
+	if err != nil || cmRes.IsError {
+		t.Fatalf("list_comments failed: %v %v", err, cmRes)
+	}
+	cmJSON, _ := json.Marshal(cmRes.StructuredContent)
+	if strings.Contains(string(cmJSON), ".env") || strings.Contains(string(cmJSON), "secret note") || !strings.Contains(string(cmJSON), "normal note") {
+		t.Fatalf("list_comments leaked excluded file or missed main.go: %s", cmJSON)
+	}
+	cmEnv, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "list_comments", Arguments: map[string]any{"file": ".env"}})
+	if err != nil || cmEnv.IsError {
+		t.Fatalf("list_comments(.env) failed: %v %v", err, cmEnv)
+	}
+	cmEnvJSON, _ := json.Marshal(cmEnv.StructuredContent)
+	if strings.Contains(string(cmEnvJSON), "secret note") {
+		t.Fatalf("list_comments(file=.env) leaked excluded comment: %s", cmEnvJSON)
+	}
+
+	// get_ai_attribution uses shared summary including cache/reasoning/cost.
+	attrRes, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "get_ai_attribution", Arguments: map[string]any{}})
+	if err != nil || attrRes.IsError {
+		t.Fatalf("get_ai_attribution failed: %v %v", err, attrRes)
+	}
+	attrJSON, _ := json.Marshal(attrRes.StructuredContent)
+	for _, want := range []string{`"cache_read_tokens":25`, `"reasoning_tokens":10`, `"cost_usd":0.0125`} {
+		if !strings.Contains(string(attrJSON), want) {
+			t.Fatalf("get_ai_attribution missing %s: %s", want, attrJSON)
+		}
+	}
+
+	// ToolNames returns all 19 registered read-only tools.
+	if names := ToolNames(); len(names) != 19 {
+		t.Fatalf("ToolNames() returned %d tools (%v), want 19", len(names), names)
+	}
+}

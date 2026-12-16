@@ -22,17 +22,23 @@ func TestCommandUsesAbsolutePath(t *testing.T) {
 func TestShellPath(t *testing.T) {
 	for _, tc := range []struct {
 		name string
+		goos string
 		in   string
 		want string
 	}{
-		{"plain", "/usr/local/bin/trace", "/usr/local/bin/trace"},
-		{"space", "/Users/a b/trace", `'/Users/a b/trace'`},
-		{"single quote", "/tmp/it's/trace", `'/tmp/it'\''s/trace'`},
-		{"dollar", "/tmp/$x/trace", `'/tmp/$x/trace'`},
+		{"posix plain", "linux", "/usr/local/bin/trace", "/usr/local/bin/trace"},
+		{"posix space", "linux", "/Users/a b/trace", `'/Users/a b/trace'`},
+		{"posix single quote", "linux", "/tmp/it's/trace", `'/tmp/it'\''s/trace'`},
+		{"posix dollar", "linux", "/tmp/$x/trace", `'/tmp/$x/trace'`},
+		{"windows bare", "windows", "trace.exe", "trace.exe"},
+		{"windows backslash", "windows", `C:\Users\alice\bin\trace.exe`, `"C:\Users\alice\bin\trace.exe"`},
+		{"windows space", "windows", `C:\Program Files\Trace\trace.exe`, `"C:\Program Files\Trace\trace.exe"`},
+		{"windows apostrophe", "windows", `C:\Users\O'Brien\trace.exe`, `"C:\Users\O'Brien\trace.exe"`},
+		{"windows embedded quote", "windows", `C:\Users\a"b\trace.exe`, `"C:\Users\a\"b\trace.exe"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := shellPath(tc.in); got != tc.want {
-				t.Fatalf("shellPath(%q) = %q, want %q", tc.in, got, tc.want)
+			if got := shellPathForOS(tc.goos, tc.in); got != tc.want {
+				t.Fatalf("shellPathForOS(%q, %q) = %q, want %q", tc.goos, tc.in, got, tc.want)
 			}
 		})
 	}
@@ -74,14 +80,18 @@ func TestIsTraceHook(t *testing.T) {
 		{"absolute", "/usr/local/bin/trace hook agy Stop", "agy", true, "unix"},
 		{"quoted absolute", "'/Users/a b/trace' hook agy Stop", "agy", true, "unix"},
 		{"quoted apostrophe", `'/tmp/it'\''s/trace' hook agy Stop`, "agy", true, "unix"},
-		// Command quotes a Windows path, whose backslashes the shell would
-		// otherwise interpret.
-		{"windows quoted absolute", `'C:\Program Files\Trace\trace.exe' hook agy Stop`, "agy", true, "windows"},
-		{"windows other executable", `'C:\Tools\other.exe' hook agy Stop`, "agy", false, "windows"},
+		// Command double-quotes a Windows path; legacy single-quoted Windows
+		// hooks also stay recognized for upgrades and removal.
+		{"windows double-quoted absolute", `"C:\Program Files\Trace\trace.exe" hook agy Stop`, "agy", true, "windows"},
+		{"windows legacy single-quoted absolute", `'C:\Program Files\Trace\trace.exe' hook agy Stop`, "agy", true, "windows"},
+		{"windows other executable", `"C:\Tools\other.exe" hook agy Stop`, "agy", false, "windows"},
+		{"windows injection attempt", `"C:\Tools\a" & calc.exe & "C:\trace.exe" hook agy Stop`, "agy", false, "windows"},
 		// Project configs are repository content; a lone quote before the
 		// hook arguments must be rejected, not sliced as a quoted path.
 		{"lone quote prefix", "' hook agy Stop", "agy", false, ""},
+		{"lone double quote prefix", `" hook agy Stop`, "agy", false, ""},
 		{"empty quoted prefix", "'' hook agy Stop", "agy", false, ""},
+		{"empty double quoted prefix", `"" hook agy Stop`, "agy", false, ""},
 		{"other executable", "/usr/bin/other hook agy Stop", "agy", false, ""},
 		{"quoted other executable", "'/usr/bin/other' hook agy Stop", "agy", false, ""},
 		{"shell compound", "/bin/echo hi; trace hook agy Stop", "agy", false, ""},
@@ -90,8 +100,17 @@ func TestIsTraceHook(t *testing.T) {
 		{"not a hook", "trace daemon", "agy", false, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if (tc.goos == "windows") != (runtime.GOOS == "windows") && tc.goos != "" {
-				t.Skipf("%s path", tc.goos)
+			if tc.goos != "" {
+				goos := tc.goos
+				if goos == "unix" {
+					goos = "linux"
+				}
+				if got := isTraceHookForOS(goos, tc.command, tc.agent); got != tc.want {
+					t.Fatalf("isTraceHookForOS(%q, %q, %q) = %t, want %t", goos, tc.command, tc.agent, got, tc.want)
+				}
+				if (tc.goos == "windows") != (runtime.GOOS == "windows") {
+					return
+				}
 			}
 			if got := IsTraceHook(tc.command, tc.agent); got != tc.want {
 				t.Fatalf("IsTraceHook(%q, %q) = %t, want %t", tc.command, tc.agent, got, tc.want)

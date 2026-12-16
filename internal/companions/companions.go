@@ -340,7 +340,7 @@ func SaveStatus(root string, report Report) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	return os.Rename(f.Name(), filepath.Join(dir, "status.json"))
+	return platform.ReplaceFile(f.Name(), filepath.Join(dir, "status.json"))
 }
 
 // Worker coalesces completed-turn notifications. Notify never waits for a

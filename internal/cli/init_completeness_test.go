@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -74,5 +75,48 @@ func TestInitializationComplete(t *testing.T) {
 				t.Fatalf("initializationComplete = %t, want %t", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestInitChecksTraceDirBeforeMutatingRepo(t *testing.T) {
+	root := t.TempDir()
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"config", "user.name", "Trace"},
+		{"config", "user.email", "trace@example.invalid"},
+	} {
+		if out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(root, ".trace")); err != nil {
+		t.Fatal(err)
+	}
+	rp := root
+	jo := false
+	cmd := initCommand(&rp, &jo)
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	if err := cmd.Execute(); err == nil {
+		t.Fatal("trace init succeeded when .trace is a symlink")
+	}
+	// Verify init did NOT mutate .mcp.json, .claude, git hooks, or the symlink target.
+	for _, untouched := range []string{
+		filepath.Join(root, ".mcp.json"),
+		filepath.Join(root, ".claude", "settings.local.json"),
+		filepath.Join(outside, "trace.db"),
+	} {
+		if _, err := os.Lstat(untouched); !os.IsNotExist(err) {
+			t.Fatalf("trace init mutated %s despite invalid .trace symlink", untouched)
+		}
+	}
+	excludePath, err := gitExcludePath(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(excludePath); err == nil && bytes.Contains(b, []byte(".trace/")) {
+		t.Fatal("trace init modified git exclude despite invalid .trace symlink")
 	}
 }

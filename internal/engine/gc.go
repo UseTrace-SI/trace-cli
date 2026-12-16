@@ -131,6 +131,9 @@ func (e *Engine) GCWith(opts GCOptions) (GCResult, error) {
 				if _, err := tx.Exec("DELETE FROM messages WHERE turn_id=?", v.turnID); err != nil {
 					return result, fmt.Errorf("removing obsolete messages: %w", err)
 				}
+				if _, err := tx.Exec("DELETE FROM spans WHERE turn_id=?", v.turnID); err != nil {
+					return result, fmt.Errorf("removing obsolete spans: %w", err)
+				}
 				if _, err := tx.Exec("DELETE FROM ops WHERE turn_id=?", v.turnID); err != nil {
 					return result, err
 				}
@@ -160,6 +163,9 @@ func (e *Engine) GCWith(opts GCOptions) (GCResult, error) {
 			if _, err := tx.Exec("DELETE FROM messages WHERE session_id=?", sessionID); err != nil {
 				return result, fmt.Errorf("removing obsolete session messages: %w", err)
 			}
+			if _, err := tx.Exec("DELETE FROM spans WHERE session_id=?", sessionID); err != nil {
+				return result, fmt.Errorf("removing obsolete session spans: %w", err)
+			}
 			if _, err := tx.Exec("DELETE FROM sync_updates WHERE table_name='sessions' AND row_id=?", sessionID); err != nil {
 				return result, fmt.Errorf("removing obsolete session updates: %w", err)
 			}
@@ -178,6 +184,13 @@ func (e *Engine) GCWith(opts GCOptions) (GCResult, error) {
 		if err := tx.Commit(); err != nil {
 			return result, err
 		}
+	}
+	// Remove any orphaned or expired spans left behind by prior collections.
+	if _, err := e.DB.Exec(`DELETE FROM spans
+		WHERE (turn_id != '' AND turn_id NOT IN (SELECT id FROM turns))
+		   OR (session_id != '' AND session_id NOT IN (SELECT id FROM sessions))
+		   OR (session_id = '' AND turn_id = '' AND start_ms < ?)`, cutoff); err != nil {
+		return result, fmt.Errorf("removing orphaned spans: %w", err)
 	}
 	marked := map[blob.Hash]bool{}
 	rows, err = e.DB.Query("SELECT manifest_hash FROM keyframes UNION SELECT target_hash FROM rewind_plans")

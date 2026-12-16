@@ -72,5 +72,42 @@ else:sys.stdout.buffer.write(file.read_bytes())
         self.env['TRACE_REQUIRE_COMPANIONS'] = '0'
         result = self.run_installer();self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_manifest_extracts_first_version_non_greedily(self):
+        (self.root / 'stack.json').write_text(json.dumps({
+            'version': '1.1.0-solo.4',
+            'advisories': [{'id': 'ADV-1', 'version': '9.9.9'}],
+        }))
+        self.archive()
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.destination / 'trace').exists())
+
+    def test_fetch_archive_clears_partial_and_drops_resume_on_curl_22(self):
+        self.archive()
+        state_file = self.root / 'attempts.txt'
+        curl = self.transport / 'curl'
+        curl.write_text('''#!/usr/bin/env python3
+import os,pathlib,shutil,sys,urllib.parse
+args=sys.argv[1:];url=urllib.parse.urlsplit(args[-1]);root=pathlib.Path(os.environ['TRACE_FIXTURE'])
+file=root/pathlib.PurePosixPath(url.path).name
+if file.name.endswith('.tar.gz'):
+    state = root / 'attempts.txt'
+    n = int(state.read_text()) if state.exists() else 0
+    state.write_text(str(n + 1))
+    out = pathlib.Path(args[args.index('-o') + 1])
+    if n == 0:
+        assert '-C' in args
+        out.write_bytes(b'partial-corrupt')
+        sys.exit(22)
+    assert '-C' not in args, f'expected retry without -C - after exit 22, got {args}'
+    assert not out.exists(), 'partial file was not cleared before retry'
+if '-o' in args:shutil.copyfile(file,args[args.index('-o')+1])
+else:sys.stdout.buffer.write(file.read_bytes())
+''')
+        curl.chmod(0o700)
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(state_file.read_text(), '2')
+
 
 if __name__ == '__main__':unittest.main()

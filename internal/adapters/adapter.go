@@ -195,8 +195,9 @@ type SessionReader interface {
 	MarkerEnabled
 	// StartSessionReader is called once when the daemon starts. It
 	// resolves what it needs, logs failures to logger and reads sessions in
-	// its own goroutine until ctx ends, passing events to process.
-	StartSessionReader(ctx context.Context, root string, logger *slog.Logger, process func(event.Event) error)
+	// its own goroutine until ctx ends, passing events to process. The
+	// returned channel is closed once the reader goroutine has exited.
+	StartSessionReader(ctx context.Context, root string, logger *slog.Logger, process func(event.Event) error) <-chan struct{}
 	// HooksSupersedeSessions reports whether an event kind this agent's
 	// hooks already delivered for a session is dropped when the session
 	// reader reports it too.

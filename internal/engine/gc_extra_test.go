@@ -188,3 +188,61 @@ func TestGCMinBlobAgeKeepsFreshUnreferencedObjects(t *testing.T) {
 		t.Fatal("trace gc kept an unreferenced object")
 	}
 }
+
+func TestGCDeletesExpiredAndOrphanedSpans(t *testing.T) {
+	root := t.TempDir()
+	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %s: %v", out, err)
+	}
+	e, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	if err := e.Baseline(); err != nil {
+		t.Fatal(err)
+	}
+	oldAt := time.Now().Add(-48 * time.Hour).UnixMilli()
+	if err := e.Process(event.Event{Agent: "claude-code", AgentSessionID: "old-s", Worktree: root, At: oldAt, Kind: event.SessionStart}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Process(event.Event{Agent: "claude-code", AgentSessionID: "old-s", Worktree: root, At: oldAt + 10, Kind: event.TurnStart, Prompt: "old"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Process(event.Event{Agent: "claude-code", AgentSessionID: "old-s", Worktree: root, At: oldAt + 20, Kind: event.ToolEdit, ToolName: "Bash"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Process(event.Event{Agent: "claude-code", AgentSessionID: "old-s", Worktree: root, At: oldAt + 30, Kind: event.TurnEnd}); err != nil {
+		t.Fatal(err)
+	}
+	newAt := time.Now().UnixMilli()
+	if err := e.Process(event.Event{Agent: "claude-code", AgentSessionID: "new-s", Worktree: root, At: newAt, Kind: event.SessionStart}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Process(event.Event{Agent: "claude-code", AgentSessionID: "new-s", Worktree: root, At: newAt + 10, Kind: event.TurnStart, Prompt: "new"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Process(event.Event{Agent: "claude-code", AgentSessionID: "new-s", Worktree: root, At: newAt + 20, Kind: event.TurnEnd}); err != nil {
+		t.Fatal(err)
+	}
+	// Mark the old turn's keyframe as expired and insert an orphaned span.
+	if _, err := e.DB.Exec(`UPDATE keyframes SET created_at=1 WHERE turn_id IN (SELECT id FROM turns WHERE prompt='old')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.DB.Exec(`INSERT INTO spans(span_id,trace_id,session_id,turn_id,name,start_ms,end_ms) VALUES('orphan-1','tr1','missing-session','missing-turn','orphan',1,2)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.GC(1, false); err != nil {
+		t.Fatal(err)
+	}
+	var oldSpans, orphanSpans, newSpans int
+	if err := e.DB.QueryRow(`SELECT COUNT(*) FROM spans WHERE span_id='orphan-1'`).Scan(&orphanSpans); err != nil || orphanSpans != 0 {
+		t.Fatalf("orphan spans = %d, err=%v (want 0)", orphanSpans, err)
+	}
+	if err := e.DB.QueryRow(`SELECT COUNT(*) FROM spans WHERE session_id NOT IN (SELECT id FROM sessions) AND session_id != ''`).Scan(&oldSpans); err != nil || oldSpans != 0 {
+		t.Fatalf("expired session spans = %d, err=%v (want 0)", oldSpans, err)
+	}
+	if err := e.DB.QueryRow(`SELECT COUNT(*) FROM spans WHERE session_id IN (SELECT id FROM sessions)`).Scan(&newSpans); err != nil || newSpans == 0 {
+		t.Fatalf("live session spans = %d, err=%v (want >0)", newSpans, err)
+	}
+}

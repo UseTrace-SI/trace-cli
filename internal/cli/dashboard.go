@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -12,8 +13,11 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
@@ -56,8 +60,21 @@ func dashboardCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		// The token authorizes this launch only. Opening the URL sets it as a
 		// cookie and redirects, so it does not linger in the address bar.
 		fmt.Fprintf(c.OutOrStdout(), "dashboard listening on http://127.0.0.1:%d/?token=%s (Ctrl-C to stop)\n", actual, url.QueryEscape(token))
-		if err := server.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			return fmt.Errorf("serving the dashboard: %w", err)
+		sigCtx, stop := signal.NotifyContext(c.Context(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		shutdownDone := make(chan struct{})
+		go func() {
+			defer close(shutdownDone)
+			<-sigCtx.Done()
+			shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = server.Shutdown(shutCtx)
+		}()
+		serveErr := server.Serve(ln)
+		stop()
+		<-shutdownDone
+		if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+			return fmt.Errorf("serving the dashboard: %w", serveErr)
 		}
 		return nil
 	}}
@@ -185,7 +202,7 @@ func newDashboardHandler(db *sql.DB, port int, token string) http.Handler {
 		if limit <= 0 || limit > 100 {
 			limit = 20
 		}
-		trees, err := traceotel.BuildSessionTrees(db, sessionID, limit)
+		trees, err := traceotel.BuildSessionTrees(r.Context(), db, sessionID, limit)
 		if err != nil {
 			dashboardError(w, fmt.Errorf("building session waterfall: %w", err))
 			return

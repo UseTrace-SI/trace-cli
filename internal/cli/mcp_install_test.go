@@ -109,3 +109,36 @@ func TestMCPWritePreservesMode(t *testing.T) {
 		})
 	}
 }
+
+func TestMCPInstallRejectsSymlinkEscapingRoot(t *testing.T) {
+	root := t.TempDir()
+	outsideDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".trace"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	victim := filepath.Join(outsideDir, "victim.json")
+	orig := `{"mcpServers":{"victim":{"command":"keep"}}}`
+	if err := os.WriteFile(victim, []byte(orig), 0600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, ".mcp.json")
+	if err := os.Symlink(victim, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := installMCP(root); err == nil {
+		t.Fatal("installMCP succeeded for .mcp.json symlink escaping repository root")
+	}
+	got, err := os.ReadFile(victim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != orig {
+		t.Fatalf("outside victim file was modified: %q", string(got))
+	}
+	if err := os.WriteFile(filepath.Join(root, ".trace", "mcp-server-name"), []byte("victim"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := uninstallMCP(root); err == nil {
+		t.Fatal("uninstallMCP succeeded for .mcp.json symlink escaping repository root")
+	}
+}

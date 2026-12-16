@@ -1,8 +1,10 @@
 # Windows (preview)
 
-Windows support in Trace 0.0.1 is a **preview**. The `trace` CLI and daemon
-compile for `windows/amd64` and `windows/arm64`. That is all that has been
-verified so far: the code has not yet run on a real Windows machine.
+Windows support in Trace 0.0.2 is a **preview**. The `trace` CLI and daemon
+compile for `windows/amd64` and `windows/arm64`, and 0.0.2 publishes archives
+for both. The `windows` CI job has run on `windows-latest` and passed, but it
+covers a build, the Windows-compatible package tests and a CLI smoke test, not
+live agents or the full test suite.
 
 - [What is and is not verified](#what-is-and-is-not-verified)
 - [Requirements](#requirements)
@@ -15,15 +17,14 @@ verified so far: the code has not yet run on a real Windows machine.
 
 | Area | State |
 | --- | --- |
-| Compilation for `windows/amd64` and `windows/arm64` | Verified: `go build ./...` and `go vet ./...` pass for both targets, and the `cross-compile` CI job repeats this on every push |
-| Runtime behavior on Windows | Not yet verified. The `windows` job in `.github/workflows/ci.yml` is written to check it on `windows-latest`, but has not run yet |
-| What that job covers once it runs | `trace version`, `trace --help`, `trace init`, `trace status` and `trace daemon stop` in a fresh Git repository, plus the unit tests of the platform, database and daemon stop code |
-| The rest of the test suite on Windows | Not run. Many tests assume Unix (shell scripts, file modes, symbolic links). A manually started CI job (`windows_full_tests`) exists to work through them |
-| The PowerShell installer | Tested on PowerShell 7 in Linux containers against a fixture release only. It has not run on Windows or on Windows PowerShell 5.1 |
+| Compilation for `windows/amd64` and `windows/arm64` | Verified: `go build ./...` and `go vet ./...` pass for both targets, and the `cross-compile` CI job repeats this on every pull request and push to `main` |
+| Runtime behavior on Windows | Smoke-tested. The `windows` job passed on the 0.0.2 source (`234cb99`) on `windows-latest`: `trace version`, `trace --help`, `trace init`, `trace status` and `trace daemon stop` in a fresh Git repository, plus the Windows-compatible package tests. Live agent capture, agent hooks under `cmd.exe` or PowerShell, and the full suite are not verified |
+| What that job covers | `go build ./...`, `go vet ./...`, the Windows-compatible package tests (72 packages, excluding `internal/cli`, `internal/companions`, `internal/mcp`, `internal/plugins` and `internal/search`), a subset of `internal/mcp` tests, and the CLI smoke test |
+| The rest of the test suite on Windows | Not run. Many tests assume Unix (shell scripts, file modes, symbolic links). `windows-full` runs `go test ./...` on `windows-latest`; it was skipped in the 0.0.2 run, is available by hand with `windows_full_tests`, and now also runs nightly |
+| The PowerShell installer | Tested on `windows-latest` with PowerShell 7 and Windows PowerShell 5.1 against a fixture release. The live `install.ps1 against usetrace.si` job is started by hand and was skipped for 0.0.2 |
 | The companions `trace-brain` and `trace-graph` on Windows | Not covered here; they are built in their own repositories |
 
-Until the Windows CI jobs have run and passed, treat everything on this page as
-unverified.
+Treat live agent behavior and the full test suite on Windows as unverified.
 
 ## Requirements
 
@@ -36,11 +37,36 @@ unverified.
 
 ## Install
 
-### Build from a clone (works today)
+### Installer (recommended)
 
-This is the only way to get a Windows build today. It needs Go 1.26.0 or
-newer; the module selects the Go 1.27.5 toolchain, which Go downloads when
-necessary.
+0.0.2 publishes Windows archives, and the PowerShell installer is hosted at
+`https://usetrace.si/install.ps1`:
+
+```powershell
+irm https://usetrace.si/install.ps1 | iex
+```
+
+It installs `trace.exe`, `trc.exe`, `trace-brain.exe` and `trace-graph.exe`
+into `%LOCALAPPDATA%\Programs\Trace\bin` by default, needs no administrator
+rights, verifies the archive's SHA-256 checksum, and leaves an existing
+installation untouched if a step fails. Set `TRACE_VERSION` to pin a release,
+or download the script and pass `-Version`:
+
+```powershell
+$env:TRACE_VERSION = 'v0.0.2'; irm https://usetrace.si/install.ps1 | iex
+Invoke-WebRequest https://usetrace.si/install.ps1 -OutFile install.ps1
+.\install.ps1 -Version v0.0.2
+```
+
+`-AddToPath` adds the directory to the current user's `PATH`; without it the
+installer prints the line to run for the current session. The installer's
+source is [`scripts/install.ps1`](../scripts/install.ps1), and its parameters
+and guarantees are listed below.
+
+### Build from a clone (alternative)
+
+A source build needs Go 1.26.0 or newer; the module selects the Go 1.27.5
+toolchain, which Go downloads when necessary.
 
 ```powershell
 git clone https://github.com/UseTrace-SI/trace-cli
@@ -54,33 +80,20 @@ companions, and reports its version as `dev`.
 Do not use `go install github.com/UseTrace-SI/trace-cli/cmd/trace@latest`; it
 resolves to an old standalone tag (see [install](install.md#build-from-source)).
 
-### PowerShell installer (not yet available)
+### PowerShell installer
 
-The repository contains a PowerShell installer,
-[`scripts/install.ps1`](../scripts/install.ps1), the Windows counterpart of
-`install.sh`. **It cannot install anything today**, for two reasons:
-
-- No release contains Windows archives yet. The installer downloads
-  `trace_<version>_windows_amd64.zip` or `trace_<version>_windows_arm64.zip`
-  and its line in `checksums.txt` from
-  `https://usetrace.si/downloads/v<version>/`. When they are missing it stops
-  with `Trace installer: Windows builds are not published for this version yet`
-  and changes nothing.
-- The script is not hosted. `https://usetrace.si/install.ps1` does not exist,
-  so there is no `irm ... | iex` one-liner.
-
-Once a release publishes Windows archives, the installer can be run from a
-clone:
+The installer is written for Windows PowerShell 5.1 and PowerShell 7 or newer
+on x64 and ARM64. It can also be run from a clone or a downloaded copy:
 
 ```powershell
-.\scripts\install.ps1 -Version v0.0.1
-.\scripts\install.ps1 -Version v0.0.1 -InstallDir D:\Tools\Trace -AddToPath
+.\scripts\install.ps1 -Version v0.0.2
+.\scripts\install.ps1 -Version v0.0.2 -InstallDir D:\Tools\Trace -AddToPath
 .\scripts\install.ps1 -Help
 ```
 
 | Parameter | Environment variable | Effect |
 | --- | --- | --- |
-| `-Version VERSION` | `TRACE_VERSION` | Release to install, for example `v0.0.1`. Default: the latest release |
+| `-Version VERSION` | `TRACE_VERSION` | Release to install, for example `v0.0.2`. Default: the latest release |
 | `-InstallDir PATH` | `TRACE_INSTALL_DIR` | Directory for the executables. Default: `%LOCALAPPDATA%\Programs\Trace\bin` |
 | `-AddToPath` | | Add the directory to the `PATH` of the current user. Without it `PATH` is not modified, and the installer prints the line to run for the current session |
 | `-Help` | | Show usage |
@@ -95,16 +108,17 @@ How the installer is designed to behave:
   anything is installed.
 - A failed install leaves the existing installation untouched.
 - Run as a file (`powershell -NoProfile -ExecutionPolicy Bypass -File
-  scripts\install.ps1 -Version v0.0.1`), it exits non-zero for every failure,
+  scripts\install.ps1 -Version v0.0.2`), it exits non-zero for every failure,
   including a misspelled parameter.
 
-It is written for Windows PowerShell 5.1 and PowerShell 7 or newer on x64 and
-ARM64, but see [what is verified](#what-is-and-is-not-verified).
+See [what is verified](#what-is-and-is-not-verified) for the fixture tests on
+`windows-latest` and the unrun live job.
 
 ### Scoop (not yet available)
 
-There is no Scoop bucket and no Windows archive, so there is no
-`scoop install` command yet.
+0.0.2 has the Windows archives a Scoop manifest needs, but there is no Scoop
+bucket yet, so there is no `scoop install` command. The manifest generator is
+in the repository.
 
 ## Not supported on Windows
 
@@ -137,22 +151,25 @@ There is no Scoop bucket and no Windows archive, so there is no
 ## For maintainers
 
 - **CI.** `.github/workflows/ci.yml` cross-compiles every target, and its
-  `windows` job runs the smoke test described above. To run the whole test
-  suite on Windows, start the workflow by hand with `windows_full_tests`
-  enabled (Actions, CI, Run workflow). `.github/workflows/packaging.yml` tests
-  the installer on `ubuntu-latest` and `windows-latest`, the latter also with
-  Windows PowerShell 5.1.
+  `windows` job runs the smoke test described above and passed on the 0.0.2
+  source (`234cb99`). The full suite runs in `windows-full` on
+  `windows-latest`: start it by hand with `windows_full_tests` enabled
+  (Actions, CI, Run workflow), or wait for the nightly schedule at 03:00 UTC.
+  It was skipped in the 0.0.2 run and has not completed yet.
+  `.github/workflows/packaging.yml` tests the installer on `ubuntu-latest` and
+  `windows-latest`, the latter also with Windows PowerShell 5.1.
 - **Installer tests.** `make test-install-ps1` runs the fixture release tests
   and `make lint-install-ps1` runs PSScriptAnalyzer. Both use `pwsh` when it is
   installed and the PowerShell container image otherwise.
-- **After a release with Windows archives.** Start the Packaging workflow by
-  hand: its `install-ps1-live` job runs the installer against
-  `https://usetrace.si` and is not part of push or pull request runs.
+- **After a release with Windows archives.** 0.0.2 is the first such release.
+  Start the Packaging workflow by hand: its `install-ps1-live` job runs the
+  installer against `https://usetrace.si` and is not part of push or pull
+  request runs. It was skipped for the 0.0.2 run.
 - **Scoop manifest.** The manifest is generated from a release's published
   `checksums.txt`, never written by hand:
 
   ```sh
-  go run ./scripts/scoop --version 0.0.1 --checksums checksums.txt --out bucket/trace.json
+  go run ./scripts/scoop --version 0.0.2 --checksums checksums.txt --out bucket/trace.json
   ```
 
   The command fails with `missing checksum for

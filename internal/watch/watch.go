@@ -133,7 +133,11 @@ func ignoredPaths(ctx context.Context, root string, rels []string) map[string]bo
 
 func insideRoot(root, p string) bool {
 	rel, err := filepath.Rel(root, p)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
+	if err != nil {
+		return false
+	}
+	rel = filepath.ToSlash(rel)
+	return rel != ".." && !strings.HasPrefix(rel, "../")
 }
 
 func walkDirs(root string) ([]string, error) {

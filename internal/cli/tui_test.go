@@ -1,143 +1,21 @@
 package cli
 
 import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/UseTrace-SI/trace-cli/internal/engine"
+	"github.com/UseTrace-SI/trace-cli/internal/manifest"
+	"github.com/UseTrace-SI/trace-cli/internal/oplog"
+	"github.com/UseTrace-SI/trace-cli/internal/tui"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/spf13/cobra"
 )
-
-func TestTUINavigationSlashCommandsAndTabs(t *testing.T) {
-	m := tuiModel{
-		root:   "/tmp/demo-repo",
-		width:  120,
-		height: 34,
-		steps: []tuiStep{
-			{seq: 3, agent: "claude-code", prompt: "Add SCIP importer"},
-			{seq: 2, agent: "codex", prompt: "Fix golden tests"},
-			{seq: 1, agent: "cursor", prompt: "Init auth module"},
-		},
-		sessionCount: 2,
-		detailSeq:    3,
-		detailText:   "Step #3 · claude-code\nPrompt\nAdd SCIP importer\n",
-		diffText:     "--- a/scip.go\n+++ b/scip.go\n@@ -1 +1 @@\n-old\n+new\n",
-		statsInfo: tuiStatsInfo{
-			turns: 3,
-			ops:   4,
-			attribution: &attributionSummary{
-				AttributedOps:   3,
-				UnattributedOps: 1,
-				AgentFiles:      2,
-				TotalFiles:      3,
-				AIPercent:       75.0,
-				ByAgent: []agentAttribution{
-					{Agent: "claude-code", Sessions: 1, Turns: 2, Ops: 2, FilesTouched: 2},
-					{Agent: "codex", Sessions: 1, Turns: 1, Ops: 1, FilesTouched: 1},
-				},
-			},
-		},
-	}
-
-	view := m.View()
-	for _, want := range []string{"TRACE", "1 Timeline", "4 Sync", "5 Stats", "Add SCIP importer", "Type "} {
-		if !strings.Contains(view, want) {
-			t.Fatalf("initial TUI view missing %q:\n%s", want, view)
-		}
-	}
-
-	// Quick filter with 'f' -> "codex" -> Enter.
-	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("f")})
-	m = next.(tuiModel)
-	if m.view != tuiModeFilter {
-		t.Fatalf("expected filter mode, got %d", m.view)
-	}
-	for _, r := range "codex" {
-		next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
-		m = next.(tuiModel)
-	}
-	filtered := m.filteredSteps()
-	if len(filtered) != 1 || filtered[0].seq != 2 {
-		t.Fatalf("expected only codex step #2, got %+v", filtered)
-	}
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	m = next.(tuiModel)
-	if m.view != tuiModeNormal {
-		t.Fatalf("expected normal mode after enter, got %d", m.view)
-	}
-
-	// Switch to Sync tab ('4') and verify clean local-only / action guidance.
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("4")})
-	m = next.(tuiModel)
-	if m.tab != tuiTabSync {
-		t.Fatalf("expected sync tab, got %d", m.tab)
-	}
-	if !strings.Contains(m.View(), "Sync & Auth") || !strings.Contains(m.View(), "/push") || !strings.Contains(m.View(), "/logout") {
-		t.Fatalf("sync tab missing expected controls:\n%s", m.View())
-	}
-
-	// Switch to Stats tab ('5') and verify counts + AI attribution bar.
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("5")})
-	m = next.(tuiModel)
-	if m.tab != tuiTabStats {
-		t.Fatalf("expected stats tab, got %d", m.tab)
-	}
-	statsView := m.View()
-	for _, want := range []string{"Keyframes    3", "Sessions  2", "AI Code Attribution", "75.0%", "claude-code"} {
-		if !strings.Contains(statsView, want) {
-			t.Fatalf("stats tab missing %q:\n%s", want, statsView)
-		}
-	}
-
-	// Open '/' slash-command bar, type "push", verify live autocomplete.
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
-	m = next.(tuiModel)
-	if m.view != tuiModeSlash {
-		t.Fatalf("expected slash mode, got %d", m.view)
-	}
-	for _, r := range "push" {
-		next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
-		m = next.(tuiModel)
-	}
-	got := m.filteredSlashCommands()
-	if len(got) == 0 || got[0].name != "/push" {
-		t.Fatalf("expected /push first in slash autocomplete, got %+v", got)
-	}
-	if !strings.Contains(m.View(), "› /push") {
-		t.Fatalf("slash bar missing active input:\n%s", m.View())
-	}
-
-	// Execute '/help' via slash bar.
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
-	m = next.(tuiModel)
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
-	m = next.(tuiModel)
-	for _, r := range "help" {
-		next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
-		m = next.(tuiModel)
-	}
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	m = next.(tuiModel)
-	if m.view != tuiModeHelp || !strings.Contains(m.View(), "Shortcuts & /commands") {
-		t.Fatalf("expected help overlay after /help, view=%d", m.view)
-	}
-
-	// Switch back to Timeline ('1') and verify full diff + rewind modal options.
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
-	m = next.(tuiModel)
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("1")})
-	m = next.(tuiModel)
-	next, _ = m.Update(tuiDiffMsg{text: "--- a/scip.go\n+++ b/scip.go\n@@ -1 +1 @@\n-old\n+new\n"})
-	m = next.(tuiModel)
-	if m.view != tuiModeFullDiff || !strings.Contains(m.View(), "+new") {
-		t.Fatalf("full diff view failed: mode=%d", m.view)
-	}
-	m.view = tuiModeRewind
-	next, _ = m.Update(tuiRewindPreviewMsg{seq: 2, codeOnly: true, plan: strings.Repeat("a", 64), text: "Rewind Dry-Run Preview -> Step #2"})
-	m = next.(tuiModel)
-	if m.view != tuiModeRewind || !strings.Contains(m.View(), "code-only rewind (--code-only)") {
-		t.Fatalf("rewind modal missing code-only action:\n%s", m.View())
-	}
-}
 
 func TestAccessibleDisablesInteractiveTUI(t *testing.T) {
 	t.Setenv("ACCESSIBLE", "1")
@@ -146,211 +24,472 @@ func TestAccessibleDisablesInteractiveTUI(t *testing.T) {
 	}
 }
 
-func TestTUIUninitializedAndSlashCustomCommand(t *testing.T) {
-	m := tuiModel{root: "/tmp/uninit", width: 104, height: 30, uninitialized: true, tab: tuiTabSync}
-	if !strings.Contains(m.View(), "uninitialized") {
-		t.Fatalf("uninitialized view should guide user:\n%s", m.View())
+func TestTUIDiscoverCobraCommandsSkipsHiddenAndInternals(t *testing.T) {
+	root := &cobra.Command{Use: "trace"}
+	root.AddCommand(&cobra.Command{Use: "policy", Short: "Check policy rules", RunE: func(*cobra.Command, []string) error { return nil }})
+	root.AddCommand(&cobra.Command{Use: "hook", Hidden: false, Short: "internal hook", RunE: func(*cobra.Command, []string) error { return nil }})
+	root.AddCommand(&cobra.Command{Use: "secret-internal", Hidden: true, Short: "hidden", RunE: func(*cobra.Command, []string) error { return nil }})
+	trail := &cobra.Command{Use: "trail", Short: "Manage trails"}
+	trail.AddCommand(&cobra.Command{Use: "gate <trail>", Short: "Check trail gate", RunE: func(*cobra.Command, []string) error { return nil }})
+	root.AddCommand(trail)
+
+	discovered := discoverCobraCommands(root)
+	paths := map[string]string{}
+	for _, d := range discovered {
+		paths[d.Path] = d.Short
 	}
-	// Open slash bar with Ctrl+P, type unmatched query, verify custom command fallback.
-	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
-	m = next.(tuiModel)
-	if m.view != tuiModeSlash {
-		t.Fatalf("Ctrl+P did not open slash bar: view=%d", m.view)
+	if paths["policy"] != "Check policy rules" {
+		t.Fatalf("expected discovered 'policy', got %+v", paths)
 	}
-	for _, r := range "zzznomatch" {
-		next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
-		m = next.(tuiModel)
+	if paths["trail gate"] != "Check trail gate" {
+		t.Fatalf("expected discovered 'trail gate', got %+v", paths)
 	}
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
-	m = next.(tuiModel)
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
-	m = next.(tuiModel)
-	if !strings.Contains(m.View(), "Run custom command: trace zzznomatch") {
-		t.Fatalf("slash bar custom-command hint missing:\n%s", m.View())
+	if _, ok := paths["hook"]; ok {
+		t.Fatalf("expected 'hook' to be skipped, got %+v", paths)
+	}
+	if _, ok := paths["secret-internal"]; ok {
+		t.Fatalf("expected hidden command to be skipped, got %+v", paths)
 	}
 }
 
-func TestTUIMouseClickTabsAndNarrowRender(t *testing.T) {
-	m := tuiModel{
-		root:   "/tmp/demo",
-		width:  68,
-		height: 22,
-		steps:  []tuiStep{{seq: 2, agent: "codex", prompt: "Second"}, {seq: 1, agent: "claude-code", prompt: "First"}},
+func TestTUINavigationSlashCommandsAndTabs(t *testing.T) {
+	svc := newCLITUIService("/tmp/demo-repo", false, nil)
+	app := tui.New(svc, tui.Options{
+		ThemeName:        "dark",
+		StartWorkspace:   tui.WsTimeline,
+		Width:            120,
+		Height:           34,
+		DisableFocusInit: true,
+	})
+	app.Steps = []tui.Step{
+		{Seq: 3, Agent: "claude-code", Prompt: "Add SCIP importer"},
+		{Seq: 2, Agent: "codex", Prompt: "Fix golden tests"},
+		{Seq: 1, Agent: "cursor", Prompt: "Init auth module"},
 	}
-	// Narrow terminal render must not panic or corrupt ANSI escapes.
-	out := m.View()
-	if !strings.Contains(out, "TRACE") || !strings.Contains(out, "Second") {
-		t.Fatalf("narrow render unexpected:\n%s", out)
-	}
-
-	// Click on tab 4 (Sync) on line 0 using exact tabSpans.
-	spans := m.tabSpans()
-	next, _ := m.Update(tea.MouseMsg{X: spans[tuiTabSync][0] + 1, Y: 0, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
-	m = next.(tuiModel)
-	if m.tab != tuiTabSync {
-		t.Fatalf("expected mouse click to switch to Sync tab (%d), got %d", tuiTabSync, m.tab)
-	}
-
-	// Click on bottom command bar opens slash mode.
-	next, _ = m.Update(tea.MouseMsg{X: 10, Y: m.height - 3, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
-	m = next.(tuiModel)
-	if m.view != tuiModeSlash {
-		t.Fatalf("expected click on command bar to open slash mode, got %d", m.view)
-	}
-
-	// Execute /clear clears filter & toast cleanly.
-	m.filterQuery = "codex"
-	m.toast = "old toast"
-	next, _ = m.executeSlashCommand("/clear")
-	m = next.(tuiModel)
-	if m.filterQuery != "" || m.toast != "" {
-		t.Fatalf("expected /clear to clear filter and toast, got filter=%q toast=%q", m.filterQuery, m.toast)
+	app.SessionCount = 2
+	app.DetailSeq = 3
+	app.DetailText = "Step #3 · claude-code\nPrompt\nAdd SCIP importer\n"
+	app.DiffText = "--- a/scip.go\n+++ b/scip.go\n@@ -1 +1 @@\n-old\n+new\n"
+	app.StatsInfo = tui.StatsInfo{
+		Turns: 3,
+		Ops:   4,
+		Attribution: &tui.Attribution{
+			AttributedOps:   3,
+			UnattributedOps: 1,
+			AgentFiles:      2,
+			TotalFiles:      3,
+			AIPercent:       75.0,
+			ByAgent: []tui.AgentAttr{
+				{Agent: "claude-code", Sessions: 1, Turns: 2, Ops: 2, FilesTouched: 2},
+				{Agent: "codex", Sessions: 1, Turns: 1, Ops: 1, FilesTouched: 1},
+			},
+		},
 	}
 
-	// Recall previous slash command via Ctrl+R history.
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
-	m = next.(tuiModel)
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlR})
-	m = next.(tuiModel)
-	if m.slashInput != "clear" {
-		t.Fatalf("expected Ctrl+R to recall 'clear', got %q", m.slashInput)
-	}
-
-	// Copy active step content via /copy and Y shortcut.
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
-	m = next.(tuiModel)
-	m.tab = tuiTabTimeline
-	m.detailSeq = 2
-	m.detailText = "Step #2 · codex"
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("Y")})
-	m = next.(tuiModel)
-	if m.toast != "copied step #2" || m.toastIsErr {
-		t.Fatalf("expected copy toast, got toast=%q err=%v", m.toast, m.toastIsErr)
-	}
-
-	// Active multi-agent mission control strip renders in header and Stats tab.
-	m.activeAgents = []tuiActiveAgent{
-		{id: "s1", agent: "claude-code", worktree: "/tmp/demo", startedAt: 1},
-		{id: "s2", agent: "codex", worktree: "/tmp/demo-fork", startedAt: 2},
-	}
-	m.tab = tuiTabStats
-	liveOut := m.View()
-	for _, want := range []string{"2 live (claude-code, codex)", "Live Agents (2 active)", "demo-fork"} {
-		if !strings.Contains(liveOut, want) {
-			t.Fatalf("live multi-agent strip missing %q:\n%s", want, liveOut)
+	view := app.View()
+	for _, want := range []string{"TRACE", "1 Hub", "2 Timeline", "3 Trails", "4 Brain", "5 Graph", "6 Sync", "7 System", "Add SCIP importer"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("initial TUI view missing %q:\n%s", want, view)
 		}
 	}
 
-	// Empty Timeline renders the Welcome onboarding checklist card.
-	emptyM := tuiModel{root: "/tmp/new-repo", width: 104, height: 32, uninitialized: true, tab: tuiTabTimeline}
-	if !strings.Contains(emptyM.View(), "Welcome to Trace Command Center") || !strings.Contains(emptyM.View(), "Quick Start Checklist") {
-		t.Fatalf("welcome onboarding card missing:\n%s", emptyM.View())
+	// Quick filter with 'f' -> "codex" -> Enter.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("f")})
+	if !app.FilterActive {
+		t.Fatal("expected filter mode active")
+	}
+	for _, r := range "codex" {
+		app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+	}
+	if got := app.FilteredSteps(); len(got) != 1 || got[0].Seq != 2 {
+		t.Fatalf("expected only codex step #2, got %+v", got)
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if app.FilterActive {
+		t.Fatal("expected filter mode closed after Enter")
 	}
 
-	// Ctrl+K opens slash bar (Web/Raycast parity), /theme switches themes, g/G jump bounds.
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlK})
-	m = next.(tuiModel)
-	if m.view != tuiModeSlash {
-		t.Fatalf("expected Ctrl+K to open slash mode, got %d", m.view)
+	// Switch to Sync workspace ('6') and verify controls.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("6")})
+	if app.Workspace != tui.WsSync {
+		t.Fatalf("expected Sync workspace, got %d", app.Workspace)
 	}
-	next, _ = m.executeSlashCommand("/theme light")
-	m = next.(tuiModel)
-	if m.theme != "light" {
-		t.Fatalf("expected light theme, got %q", m.theme)
+	syncView := app.View()
+	for _, want := range []string{"Sync & Auth", "/push", "/logout", "Git Notes"} {
+		if !strings.Contains(syncView, want) {
+			t.Fatalf("sync workspace missing %q:\n%s", want, syncView)
+		}
 	}
-	next, _ = m.executeSlashCommand("/theme dark")
-	m = next.(tuiModel)
-	if m.theme != "dark" {
-		t.Fatalf("expected dark theme restored, got %q", m.theme)
+
+	// Switch to System ('7') -> Attribution & Tokens subtab (']') and verify AI attribution bar.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("7")})
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("]")})
+	statsView := app.View()
+	for _, want := range []string{"Keyframes    3", "Sessions  2", "AI Code Attribution", "75.0%", "claude-code"} {
+		if !strings.Contains(statsView, want) {
+			t.Fatalf("attribution subtab missing %q:\n%s", want, statsView)
+		}
 	}
-	m.tab = tuiTabTimeline
-	m.cursor = 0
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("G")})
-	m = next.(tuiModel)
-	if m.cursor != len(m.steps)-1 {
-		t.Fatalf("expected G to jump to last step, got %d", m.cursor)
+
+	// Open '/' omnibar, type "push", verify live autocomplete & /help execution.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
+	if !app.Omnibar.Focused {
+		t.Fatal("expected omnibar focused after '/'")
 	}
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("g")})
-	m = next.(tuiModel)
-	if m.cursor != 0 {
-		t.Fatalf("expected g to jump to first step, got %d", m.cursor)
+	for _, r := range "push" {
+		app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+	}
+	items := app.DropdownItems()
+	if len(items) == 0 || items[0].Spec == nil || items[0].Spec.Name != "/push" {
+		t.Fatalf("expected /push first in omnibar autocomplete, got %+v", items)
+	}
+
+	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
+	for _, r := range "help" {
+		app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if app.Overlay != tui.OverlayHelp || !strings.Contains(app.View(), "Shortcuts & /commands") {
+		t.Fatalf("expected help overlay after /help, overlay=%d", app.Overlay)
+	}
+
+	// Verify Full Diff and safe Rewind modal with --expect-plan.
+	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("2")})
+	app.Update(tui.FullDiffMsg{Seq: 3, Text: "--- a/scip.go\n+++ b/scip.go\n@@ -1 +1 @@\n-old\n+new\n"})
+	if app.Overlay != tui.OverlayFullDiff || !strings.Contains(app.View(), "+new") {
+		t.Fatalf("full diff overlay failed: overlay=%d", app.Overlay)
+	}
+	app.Update(tui.RewindPreviewMsg{
+		Seq:      2,
+		CodeOnly: true,
+		Preview: tui.RewindPreview{
+			Seq:      2,
+			CodeOnly: true,
+			PlanID:   strings.Repeat("a", 64),
+			Text:     "Rewind Dry-Run Preview -> Step #2",
+		},
+	})
+	if app.Overlay != tui.OverlayRewind || !strings.Contains(app.View(), "code-only rewind (--code-only)") {
+		t.Fatalf("rewind modal missing code-only action:\n%s", app.View())
 	}
 }
 
 func TestAgentComposerTUIWorkflow(t *testing.T) {
-	m := tuiModel{
-		root:        "/tmp/agent-demo",
-		width:       120,
-		height:      34,
-		view:        tuiModeAgent,
-		sidebarOpen: true,
-		theme:       applyTUITheme("dark"),
-		repoFiles:   []string{"cmd/trace/main.go", "internal/cli/tui.go", "internal/syncclient/pair.go"},
-		steps:       []tuiStep{{seq: 4, agent: "claude-code", prompt: "Add sliding refresh"}},
-	}
+	svc := newCLITUIService("/tmp/agent-demo", false, nil)
+	app := tui.New(svc, tui.Options{
+		ThemeName:      "dark",
+		StartWorkspace: tui.WsHub,
+		Width:          120,
+		Height:         34,
+	})
+	app.RepoFiles = []string{"cmd/trace/main.go", "internal/cli/tui.go", "internal/syncclient/pair.go"}
+	app.Steps = []tui.Step{{Seq: 4, Agent: "claude-code", Prompt: "Add sliding refresh"}}
 
-	// 1. Landing view renders coding-agent stream + Context sidebar + always-ready composer.
-	v := m.View()
-	for _, want := range []string{"TRACE", "Context", "Recent Activity", "Ask history/Brain/Graph, @file, /command, or !shell"} {
+	// 1. Landing Hub view renders welcome strip, recent activity, context sidebar, and omnibar.
+	v := app.View()
+	for _, want := range []string{"TRACE", "Context", "Recent Activity", "Ask history/Brain/Graph"} {
 		if !strings.Contains(v, want) {
-			t.Fatalf("agent landing view missing %q:\n%s", want, v)
+			t.Fatalf("Hub landing view missing %q:\n%s", want, v)
 		}
 	}
 
-	// 2. Typing '/pu' opens live slash autocomplete above composer; Tab completes '/push '.
+	// 2. Typing '/pu' opens live slash autocomplete; Tab completes '/push '.
 	for _, r := range "/pu" {
-		next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
-		m = next.(tuiModel)
+		app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
 	}
-	if !strings.Contains(m.View(), "/push") || !strings.Contains(m.View(), "/pull") {
-		t.Fatalf("slash autocomplete dropdown missing /push and /pull:\n%s", m.View())
+	if !strings.Contains(app.View(), "/push") || !strings.Contains(app.View(), "/pull") {
+		t.Fatalf("slash autocomplete missing /push and /pull:\n%s", app.View())
 	}
-	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyTab})
-	m = next.(tuiModel)
-	if m.composerInput != "/push " {
-		t.Fatalf("expected Tab to complete '/push ', got %q", m.composerInput)
+	app.Update(tea.KeyMsg{Type: tea.KeyTab})
+	if app.Omnibar.Input.Value != "/push " {
+		t.Fatalf("expected Tab to complete '/push ', got %q", app.Omnibar.Input.Value)
 	}
 
-	// 3. Esc clears composer; typing '@tui' opens live @file picker; Tab completes '@internal/cli/tui.go '.
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
-	m = next.(tuiModel)
+	// 3. Esc clears input; typing '@tui' opens @file picker; Tab completes '@internal/cli/tui.go '.
+	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	for _, r := range "@tui" {
-		next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
-		m = next.(tuiModel)
+		app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
 	}
-	if !strings.Contains(m.View(), "@internal/cli/tui.go") {
-		t.Fatalf("@file picker missing matched file:\n%s", m.View())
+	if !strings.Contains(app.View(), "@internal/cli/tui.go") {
+		t.Fatalf("@file picker missing matched file:\n%s", app.View())
 	}
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
-	m = next.(tuiModel)
-	if m.composerInput != "@internal/cli/tui.go " {
-		t.Fatalf("expected Tab to complete @file, got %q", m.composerInput)
+	app.Update(tea.KeyMsg{Type: tea.KeyTab})
+	if app.Omnibar.Input.Value != "@internal/cli/tui.go " {
+		t.Fatalf("expected Tab to complete @file, got %q", app.Omnibar.Input.Value)
 	}
 
-	// 4. Ctrl+B toggles sidebar; Ctrl+T cycles theme; Esc + Tab enters visual 5-tab explorer.
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlB})
-	m = next.(tuiModel)
-	if m.sidebarOpen {
+	// 4. Ctrl+B toggles sidebar; Ctrl+T cycles theme; Esc + Tab switches to 2 Timeline.
+	app.Update(tea.KeyMsg{Type: tea.KeyCtrlB})
+	if app.SidebarOpen {
 		t.Fatal("expected Ctrl+B to hide sidebar")
 	}
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlT})
-	m = next.(tuiModel)
-	if m.theme != "light" {
-		t.Fatalf("expected Ctrl+T to switch to light theme, got %q", m.theme)
+	app.Update(tea.KeyMsg{Type: tea.KeyCtrlT})
+	if app.Theme.Name != "light" {
+		t.Fatalf("expected Ctrl+T to switch to light theme, got %q", app.Theme.Name)
 	}
-	applyTUITheme("dark")
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
-	m = next.(tuiModel)
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
-	m = next.(tuiModel)
-	if m.view != tuiModeNormal {
-		t.Fatalf("expected Tab on empty composer to open visual explorer, got view=%d", m.view)
+	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	app.Update(tea.KeyMsg{Type: tea.KeyTab})
+	if app.Workspace != tui.WsTimeline {
+		t.Fatalf("expected Tab on empty Hub omnibar to open 2 Timeline, got workspace=%d", app.Workspace)
 	}
 
-	// 5. Shell passthrough redacts secrets before entering stream.
-	cmd := tuiAgentShellExec(t.TempDir(), "echo key=AKIAIOSFODNN7EXAMPLE")
-	msg := cmd().(tuiAgentEntryMsg)
-	if strings.Contains(msg.entry.body, "AKIAIOSFODNN7EXAMPLE") {
-		t.Fatalf("shell output leaked secret: %s", msg.entry.body)
+	// 5. SafeRunner shell execution redacts secrets before returning output.
+	res := tui.NewSafeRunner().RunShell(t.Context(), t.TempDir(), "echo key=AKIAIOSFODNN7EXAMPLE")
+	if strings.Contains(res.Output, "AKIAIOSFODNN7EXAMPLE") {
+		t.Fatalf("shell output leaked secret: %s", res.Output)
+	}
+}
+
+func TestTUIGitLabCITemplateApprovalAndEphemeralPushToken(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "ci", "gitlab-trace.yml"))
+	if err != nil {
+		t.Fatalf("reading ci/gitlab-trace.yml: %v", err)
+	}
+	text := string(data)
+	const wantExpr = `(.approved == true) and ((.approved_by | length) > 0)`
+	if !strings.Contains(text, wantExpr) {
+		t.Fatalf("ci/gitlab-trace.yml missing required approval expression %q", wantExpr)
+	}
+	if strings.Contains(text, `(.approved == true) or`) {
+		t.Fatal("ci/gitlab-trace.yml still uses permissive OR approval check")
+	}
+	if strings.Contains(text, "git remote set-url") {
+		t.Fatal("ci/gitlab-trace.yml must not persist TRACE_PUSH_TOKEN in .git/config via git remote set-url")
+	}
+	if !strings.Contains(text, `GIT_CONFIG_KEY_0="remote.origin.pushurl"`) {
+		t.Fatal("ci/gitlab-trace.yml should pass push URL ephemerally via GIT_CONFIG_*")
+	}
+
+	if jqBin, err := exec.LookPath("jq"); err == nil {
+		cases := []struct {
+			name string
+			json string
+			want bool
+		}{
+			{"approved with zero approvers must fail", `{"approved":true,"approved_by":[]}`, false},
+			{"partial approval with approved=false must fail", `{"approved":false,"approved_by":[{"user":{"id":1}}]}`, false},
+			{"approved with human approver passes", `{"approved":true,"approved_by":[{"user":{"id":1}}]}`, true},
+		}
+		for _, tc := range cases {
+			cmd := exec.Command(jqBin, "-e", wantExpr)
+			cmd.Stdin = strings.NewReader(tc.json)
+			err := cmd.Run()
+			if tc.want && err != nil {
+				t.Fatalf("%s: expected pass, got err=%v", tc.name, err)
+			}
+			if !tc.want && err == nil {
+				t.Fatalf("%s: expected failure, got pass", tc.name)
+			}
+		}
+	}
+}
+
+func TestTUIDaemonCommandRejectsUnknownSubcommands(t *testing.T) {
+	repoPath := t.TempDir()
+	jsonOutput := false
+	for _, arg := range []string{"status", "bogus"} {
+		cmd := daemonCommand(&repoPath, &jsonOutput)
+		cmd.SilenceErrors = true
+		cmd.SilenceUsage = true
+		cmd.SetArgs([]string{arg})
+		if err := cmd.Execute(); err == nil {
+			t.Fatalf("trace daemon %s must return error instead of spawning foreground daemon", arg)
+		}
+	}
+}
+
+func TestTUIResolveRootHonorsUninitializedRepoFlag(t *testing.T) {
+	dir := t.TempDir()
+	got, uninit := resolveTUIRoot(dir)
+	want, _ := filepath.Abs(dir)
+	if !uninit || got != want {
+		t.Fatalf("resolveTUIRoot(%q) = (%q, %v), want (%q, true)", dir, got, uninit, want)
+	}
+}
+
+func TestTUIServiceFindingStatusStorageWatermarkSeverityAndRedaction(t *testing.T) {
+	root := t.TempDir()
+	e, err := engine.Open(root)
+	if err != nil {
+		t.Fatalf("engine.Open: %v", err)
+	}
+
+	now := time.Now().UnixMilli()
+	secret := "AKIAIOSFODNN7EXAMPLE"
+	origUpdated := now - 5000
+
+	manifestHash, err := (manifest.Manifest{}).Save(e.Blobs)
+	if err != nil {
+		t.Fatalf("save empty manifest: %v", err)
+	}
+	// Seed session, turn, keyframe, trail, and findings (including a raw secret to test read-time redaction).
+	if _, err := e.DB.Exec(`INSERT INTO sessions(id,agent,worktree,started_at) VALUES('s1','codex',?,?)`, root, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.DB.Exec(`INSERT INTO turns(id,session_id,seq,prompt,started_at) VALUES('turn1','s1',1,?,?)`, "Deploy with "+secret, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.DB.Exec(`INSERT INTO keyframes(id,seq,turn_id,manifest_hash,git_head,tag,created_at) VALUES('k1',1,'turn1',?,'','turn',?)`, string(manifestHash), now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.DB.Exec(`INSERT INTO trails(id,title,kind,goal,status,base_step,head_step,created_at,updated_at) VALUES('tr1',?,'feature',?,'open',0,1,?,?)`,
+		"Trail "+secret, "Goal "+secret, origUpdated, origUpdated); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []struct {
+		id, sev, summary string
+	}{
+		{"f-low", "low", "Low issue"},
+		{"f-crit", "critical", "Crit issue " + secret},
+		{"f-med", "medium", "Med issue"},
+		{"f-high", "high", "High issue"},
+	} {
+		if _, err := e.DB.Exec(`INSERT INTO trail_findings(trail_id,finding_id,severity,summary,file,line,status,rule,agent) VALUES('tr1',?,?,?,'a.go',10,'open','r1','codex')`,
+			f.id, f.sev, f.summary); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	svc := newCLITUIService(root, false, nil)
+	ctx := context.Background()
+
+	// #14: QuerySteps, LoadTrails, and SearchUnified redact secrets on read.
+	steps, _, err := svc.LoadSteps(ctx, 10, 0)
+	if err != nil || len(steps) != 1 || strings.Contains(steps[0].Prompt, secret) {
+		t.Fatalf("LoadSteps leaked secret or failed: err=%v steps=%+v", err, steps)
+	}
+	trails, findings, _, err := svc.LoadTrails(ctx)
+	if err != nil || len(trails) != 1 || len(findings) != 4 {
+		t.Fatalf("LoadTrails failed: err=%v trails=%d findings=%d", err, len(trails), len(findings))
+	}
+	if strings.Contains(trails[0].Title, secret) || strings.Contains(trails[0].Goal, secret) {
+		t.Fatalf("LoadTrails leaked secret in trail: %+v", trails[0])
+	}
+	// #24: Findings sorted critical -> high -> medium -> low.
+	wantOrder := []string{"critical", "high", "medium", "low"}
+	for i, want := range wantOrder {
+		if findings[i].Severity != want {
+			t.Fatalf("finding[%d].Severity = %q, want %q (all=%+v)", i, findings[i].Severity, want, findings)
+		}
+		if strings.Contains(findings[i].Summary, secret) {
+			t.Fatalf("LoadTrails leaked secret in finding: %+v", findings[i])
+		}
+	}
+
+	results, body, err := svc.SearchUnified(ctx, "Deploy", "", 10)
+	if err != nil || len(results) == 0 || strings.Contains(body, secret) {
+		t.Fatalf("SearchUnified leaked secret or failed: err=%v results=%+v body=%q", err, results, body)
+	}
+
+	// #10: loadCLIStatsInfo counts sharded .trace/objects + trace.db (+ wal).
+	objFile := filepath.Join(root, ".trace", "objects", "ab", "cdef1234")
+	if err := os.MkdirAll(filepath.Dir(objFile), 0700); err != nil {
+		t.Fatal(err)
+	}
+	payload := strings.Repeat("x", 4096)
+	if err := os.WriteFile(objFile, []byte(payload), 0600); err != nil {
+		t.Fatal(err)
+	}
+	e2, err := engine.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stats := loadCLIStatsInfo(root, e2)
+	e2.Close()
+	if stats.StorageBytes < int64(len(payload)) {
+		t.Fatalf("StorageBytes = %d, expected >= %d from sharded .trace/objects", stats.StorageBytes, len(payload))
+	}
+
+	// #12: LoadWatermark stays stable when idle and changes when trace.db is mutated without changing counts.
+	wm1, err := svc.LoadWatermark(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wm2, err := svc.LoadWatermark(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tui.WatermarkChanged(wm1, wm2) {
+		t.Fatalf("idle LoadWatermark changed unexpectedly:\nwm1=%+v\nwm2=%+v", wm1, wm2)
+	}
+	e3, err := engine.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e3.DB.Exec(`UPDATE turns SET prompt='updated prompt text for watermark check' WHERE id='turn1'`); err != nil {
+		t.Fatal(err)
+	}
+	e3.Close()
+	// Bump mtime slightly if filesystem timestamp granularity is coarse.
+	dbPath := filepath.Join(root, ".trace", "trace.db")
+	future := time.Now().Add(2 * time.Second)
+	_ = os.Chtimes(dbPath, future, future)
+	wm3, err := svc.LoadWatermark(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !tui.WatermarkChanged(wm2, wm3) {
+		t.Fatalf("LoadWatermark missed DB edit:\nwm2=%+v\nwm3=%+v", wm2, wm3)
+	}
+
+	// #7: UpdateFindingStatus rejects direct 'addressed', rejects missing finding, skips no-op,
+	// and records BOTH trail_findings and trails rows in oplog so undo restores trails.updated_at.
+	if err := svc.UpdateFindingStatus(ctx, "tr1", "f-high", "addressed"); err == nil || !strings.Contains(err.Error(), "trace trail finding address") {
+		t.Fatalf("expected UpdateFindingStatus(addressed) error pointing to CLI address, got %v", err)
+	}
+	if err := svc.UpdateFindingStatus(ctx, "tr1", "missing-finding", "resolved"); err == nil {
+		t.Fatal("expected UpdateFindingStatus to fail on missing finding")
+	}
+	if err := svc.UpdateFindingStatus(ctx, "tr1", "f-high", "resolved"); err != nil {
+		t.Fatalf("UpdateFindingStatus(resolved) failed: %v", err)
+	}
+	// Repeating same status is a no-op (must not create a duplicate oplog entry).
+	if err := svc.UpdateFindingStatus(ctx, "tr1", "f-high", "resolved"); err != nil {
+		t.Fatalf("no-op UpdateFindingStatus failed: %v", err)
+	}
+	entries, err := svc.LoadOplog(ctx, 10)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("expected exactly 1 oplog entry after resolve + no-op, got err=%v entries=%+v", err, entries)
+	}
+	recipe, err := oplog.DecodeRecipe(entries[0].Recipe)
+	if err != nil {
+		t.Fatalf("DecodeRecipe: %v", err)
+	}
+	tables := map[string]bool{}
+	for _, ch := range recipe.Changes {
+		tables[ch.Table] = true
+	}
+	if !tables["trail_findings"] || !tables["trails"] {
+		t.Fatalf("oplog changes must include both trail_findings and trails, got %+v", recipe.Changes)
+	}
+	// Applying real undo restores BOTH finding status and trails.updated_at.
+	e4, err := engine.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e4.Close()
+	if _, _, err := restoreAndRecordUndo(ctx, e4, "undo", entries[0]); err != nil {
+		t.Fatalf("restoreAndRecordUndo failed: %v", err)
+	}
+	var statusAfter string
+	var updatedAfter int64
+	if err := e4.DB.QueryRow(`SELECT status FROM trail_findings WHERE trail_id='tr1' AND finding_id='f-high'`).Scan(&statusAfter); err != nil {
+		t.Fatal(err)
+	}
+	if err := e4.DB.QueryRow(`SELECT updated_at FROM trails WHERE id='tr1'`).Scan(&updatedAfter); err != nil {
+		t.Fatal(err)
+	}
+	if statusAfter != "open" || updatedAfter != origUpdated {
+		t.Fatalf("undo did not restore finding & trail: status=%q updated_at=%d (want open, %d)", statusAfter, updatedAfter, origUpdated)
+	}
+
+	// #13: LookupWhy inserts "--" before position so a leading-dash filename is not parsed as a flag.
+	if _, err := svc.LookupWhy(ctx, "-weird-file.go:1"); err != nil && strings.Contains(err.Error(), "unknown shorthand flag") {
+		t.Fatalf("LookupWhy parsed leading-dash filename as flag: %v", err)
 	}
 }

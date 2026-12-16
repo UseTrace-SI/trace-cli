@@ -10,11 +10,11 @@ import (
 )
 
 type payload struct {
-	SessionID string          `json:"sessionId"`
-	AgentID   string          `json:"agentId"`
-	CWD       string          `json:"cwd"`
-	Timestamp int64           `json:"timestamp"`
-	Model     string          `json:"model"`
+	SessionID string `json:"sessionId"`
+	AgentID   string `json:"agentId"`
+	CWD       string `json:"cwd"`
+	Timestamp int64  `json:"timestamp"`
+	Model     string `json:"model"`
 	Usage     *struct {
 		InputTokens     int64   `json:"inputTokens"`
 		OutputTokens    int64   `json:"outputTokens"`

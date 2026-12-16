@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	stdpath "path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -112,19 +113,77 @@ func homebrewLinks(path string) []string {
 	}
 }
 
-// Command returns a shell command for one agent hook.
-// TracePath is the Trace executable quoted for a POSIX shell.
+// TracePath is the Trace executable quoted for the host shell.
 func TracePath() string { return shellPath(Path()) }
 
+// Command returns a shell command for one agent hook.
 func Command(agent, event string) string {
 	return shellPath(Path()) + " hook " + agent + " " + event
 }
 
 func shellPath(path string) string {
+	return shellPathForOS(runtime.GOOS, path)
+}
+
+func shellPathForOS(goos, path string) string {
+	if goos == "windows" {
+		if !strings.ContainsAny(path, " \t\n\"'\\&|<>^()%!$;`") {
+			return path
+		}
+		return `"` + strings.ReplaceAll(path, `"`, `\"`) + `"`
+	}
 	if !strings.ContainsAny(path, " \t\n'\"\\$`&;|<>()*?[]{}!#~") {
 		return path
 	}
 	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
+}
+
+func unquoteDoubleQuoted(prefix string) (string, bool) {
+	if len(prefix) < 2 || prefix[0] != '"' || prefix[len(prefix)-1] != '"' {
+		return "", false
+	}
+	inner := prefix[1 : len(prefix)-1]
+	var out strings.Builder
+	out.Grow(len(inner))
+	for i := 0; i < len(inner); i++ {
+		if inner[i] == '\\' && i+1 < len(inner) && inner[i+1] == '"' {
+			out.WriteByte('"')
+			i++
+			continue
+		}
+		if inner[i] == '"' {
+			return "", false
+		}
+		out.WriteByte(inner[i])
+	}
+	return out.String(), true
+}
+
+func isAbsForOS(goos, p string) bool {
+	if goos == runtime.GOOS {
+		return filepath.IsAbs(p)
+	}
+	if goos == "windows" {
+		if len(p) >= 3 && ((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) && p[1] == ':' && (p[2] == '\\' || p[2] == '/') {
+			return true
+		}
+		return strings.HasPrefix(p, `\\`)
+	}
+	return strings.HasPrefix(p, "/")
+}
+
+func baseForOS(goos, p string) string {
+	if goos == runtime.GOOS {
+		return filepath.Base(p)
+	}
+	if goos == "windows" {
+		p = strings.TrimRight(p, `\/`)
+		if i := strings.LastIndexAny(p, `\/`); i >= 0 {
+			return p[i+1:]
+		}
+		return p
+	}
+	return stdpath.Base(p)
 }
 
 // IsTraceHookFor reports whether command invokes the given agent event. It
@@ -135,6 +194,10 @@ func IsTraceHookFor(command, agent, event string) bool {
 
 // IsTraceHook reports whether command is any Trace hook for agent.
 func IsTraceHook(command, agent string) bool {
+	return isTraceHookForOS(runtime.GOOS, command, agent)
+}
+
+func isTraceHookForOS(goos, command, agent string) bool {
 	trimmed := strings.TrimSpace(command)
 	idx := strings.LastIndex(trimmed, " hook "+agent+" ")
 	if idx < 0 {
@@ -145,6 +208,7 @@ func IsTraceHook(command, agent string) bool {
 		return true
 	}
 	path := prefix
+	validQuote := false
 	// A lone quote both starts and ends the prefix; it is not a quoted path.
 	if len(prefix) >= 2 && strings.HasPrefix(prefix, "'") && strings.HasSuffix(prefix, "'") {
 		parts := strings.Split(prefix[1:len(prefix)-1], `'\''`)
@@ -154,19 +218,32 @@ func IsTraceHook(command, agent string) bool {
 			}
 		}
 		path = strings.Join(parts, "'")
+		// Accept POSIX-quoted paths on Unix, and legacy single-quoted paths on Windows.
+		validQuote = shellPathForOS("linux", path) == prefix
+	} else if goos == "windows" && len(prefix) >= 2 && strings.HasPrefix(prefix, `"`) && strings.HasSuffix(prefix, `"`) {
+		unquoted, ok := unquoteDoubleQuoted(prefix)
+		if !ok {
+			return false
+		}
+		path = unquoted
+		validQuote = shellPathForOS("windows", path) == prefix
+	} else {
+		validQuote = shellPathForOS(goos, path) == prefix
 	}
-	if !filepath.IsAbs(path) || shellPath(path) != prefix {
+	if !isAbsForOS(goos, path) || !validQuote {
 		return false
 	}
-	base := filepath.Base(path)
-	return base == "trace" || base == "trace.exe" || path == Path()
+	base := baseForOS(goos, path)
+	return base == "trace" || base == "trace.exe" || (goos == runtime.GOOS && path == Path())
 }
 
 var (
-	// '<path>' followed by a Trace hook argument, as shellPath quotes it.
+	// '<path>' followed by a Trace hook argument, as POSIX shellPath quotes it.
 	quotedReference = regexp.MustCompile(`'((?:[^'\n]|'\\'')+)'[ \t]+(?:hook|trailer-hook|--repo)[ \t]`)
+	// "<path>" followed by a Trace hook argument, as Windows shellPath quotes it.
+	doubleQuotedReference = regexp.MustCompile(`"((?:[^"\n\\]|\\.)+)"[ \t]+(?:hook|trailer-hook|--repo)[ \t]`)
 	// An unquoted absolute path followed by a Trace hook argument.
-	bareReference = regexp.MustCompile(`(?:^|[\s"|;&(])(/[^\s'"|;&()]+)[ \t]+(?:hook|trailer-hook|--repo)[ \t]`)
+	bareReference = regexp.MustCompile(`(?:^|[\s"|;&(])(/[^\s'"|;&()]+|[A-Za-z]:\\[^\s'"|;&()]+)[ \t]+(?:hook|trailer-hook|--repo)[ \t]`)
 	// A double-quoted string literal (strconv.Quote, JSON) holding the
 	// executable, as plugin and bridge templates embed it.
 	literalReference = regexp.MustCompile(`"((?:[^"\\\n]|\\.)+)"`)
@@ -192,16 +269,23 @@ func References(content []byte) []string {
 		seen[path] = true
 		out = append(out, path)
 	}
+	scanText := func(text string) {
+		for _, m := range quotedReference.FindAllStringSubmatch(text, -1) {
+			add(strings.ReplaceAll(m[1], `'\''`, "'"))
+		}
+		for _, m := range doubleQuotedReference.FindAllStringSubmatch(text, -1) {
+			add(strings.ReplaceAll(m[1], `\"`, `"`))
+		}
+		for _, m := range bareReference.FindAllStringSubmatch(text, -1) {
+			add(m[1])
+		}
+	}
 	text := string(content)
-	for _, m := range quotedReference.FindAllStringSubmatch(text, -1) {
-		add(strings.ReplaceAll(m[1], `'\''`, "'"))
-	}
-	for _, m := range bareReference.FindAllStringSubmatch(text, -1) {
-		add(m[1])
-	}
+	scanText(text)
 	for _, m := range literalReference.FindAllStringSubmatch(text, -1) {
 		if value, err := strconv.Unquote(`"` + m[1] + `"`); err == nil {
 			add(value)
+			scanText(value)
 		}
 	}
 	return out

@@ -94,3 +94,30 @@ protect-agent-configs
 		t.Fatalf("expected --approved to satisfy v2 review gates, got %+v", res.Violations)
 	}
 }
+
+func TestProtectAgentConfigsExpandedGlobs(t *testing.T) {
+	rules, err := Parse([]byte("protect-agent-configs\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{
+		".windsurf/rules/security.md",
+		".gemini/settings.json",
+		".codex/hooks.json",
+		".factory/droids/review.md",
+		".opencode/plugins/trace.js",
+		".kiro/hooks/trace.json",
+		".clinerules",
+		".clinerules/01-security.md",
+	} {
+		res, err := Check(rules, Input{Lines: []report.Line{
+			{Path: p, Commit: "aaa", Line: 1, Class: report.AI, Agent: "claude-code"},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Passed || len(res.Violations) != 1 {
+			t.Errorf("path %q was not protected by protect-agent-configs: passed=%v violations=%+v", p, res.Passed, res.Violations)
+		}
+	}
+}

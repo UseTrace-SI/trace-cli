@@ -9,7 +9,7 @@ Install the Trace CLI for macOS or Linux (Intel and ARM).
 
 Usage: sh install.sh [--version VERSION] [--install-dir DIRECTORY]
 
-  --version VERSION      Install a specific release, e.g. v0.0.1 (default: latest)
+  --version VERSION      Install a specific release, e.g. v0.0.2 (default: latest)
   --install-dir PATH     Binary directory (default: ~/.local/bin)
   -h, --help             Show this help
 
@@ -64,18 +64,28 @@ main() {
   # it has no overall time limit: a transfer that keeps progressing may take
   # as long as it takes, while --speed-limit aborts one that has stalled.
   # Attempts resume from the bytes already on disk (-C -) where the server
-  # supports ranges; where it does not, curl exits 33 and the partial file
-  # is dropped so the next attempt starts clean. The SHA-256 checksum below
-  # still guards the result either way.
+  # supports ranges; where it does not or returns a range/HTTP error (curl
+  # exit 22 or 33), the partial file is dropped and retries run without -C -.
+  # The SHA-256 checksum below still guards the result either way.
   fetch_archive() {
     attempt=1
+    resume=1
     while [ "$attempt" -le 5 ]; do
       status=0
-      curl --proto '=https' --proto-redir '=https' --tlsv1.2 \
-        --connect-timeout 15 --speed-limit 1024 --speed-time 60 \
-        --fail --location --progress-bar -C - -o "$2" "$1" || status=$?
+      if [ "$resume" -eq 1 ]; then
+        curl --proto '=https' --proto-redir '=https' --tlsv1.2 \
+          --connect-timeout 15 --speed-limit 1024 --speed-time 60 \
+          --fail --location --progress-bar -C - -o "$2" "$1" || status=$?
+      else
+        curl --proto '=https' --proto-redir '=https' --tlsv1.2 \
+          --connect-timeout 15 --speed-limit 1024 --speed-time 60 \
+          --fail --location --progress-bar -o "$2" "$1" || status=$?
+      fi
       [ "$status" -eq 0 ] && return 0
-      [ "$status" -ne 33 ] || rm -f "$2"
+      if [ "$status" -eq 22 ] || [ "$status" -eq 33 ]; then
+        rm -f "$2"
+        resume=0
+      fi
       attempt=$((attempt + 1))
       [ "$attempt" -gt 5 ] || printf 'Download interrupted; retrying (attempt %s of 5)…\n' "$attempt" >&2
     done
@@ -83,11 +93,11 @@ main() {
   }
   if [ -z "$tag" ]; then
     manifest=$(fetch --max-filesize 65536 https://usetrace.si/stack.json) || fail 'could not read the coordinated release manifest'
-    tag=$(printf '%s' "$manifest" | tr -d '\r\n' | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+    tag=$(printf '%s' "$manifest" | tr -d '\r\n' | awk 'match($0, /"version"[[:space:]]*:[[:space:]]*"[^"]*"/) { s = substr($0, RSTART, RLENGTH); sub(/^"version"[[:space:]]*:[[:space:]]*"/, "", s); sub(/"$/, "", s); print s; exit }')
     [ -n "$tag" ] || fail 'coordinated release manifest has no version'
   fi
   case "$tag" in v*) ;; *) tag="v$tag" ;; esac
-  printf '%s\n' "$tag" | awk '/^v[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$/ { valid=1 } END { exit !valid }' || fail 'invalid release version (expected v0.0.1 or a semantic prerelease)'
+  printf '%s\n' "$tag" | awk '/^v[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$/ { valid=1 } END { exit !valid }' || fail 'invalid release version (expected v0.0.2 or a semantic prerelease)'
   version=${tag#v}
   archive="trace_${version}_${os}_${arch}.tar.gz"
   base=${TRACE_RELEASE_BASE_URL:-"https://usetrace.si/downloads/$tag"}

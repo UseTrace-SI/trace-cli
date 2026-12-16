@@ -5,6 +5,8 @@ package syncclient
 import (
 	"errors"
 	"fmt"
+	"runtime"
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -65,29 +67,53 @@ func saveOSCredentials(remote, value string) error {
 		Persist:            credPersistLocal,
 		UserName:           user,
 	}
-	r1, _, callErr := credWriteW.Call(uintptr(unsafe.Pointer(&cred)), 0)
+	if err := credWriteW.Find(); err != nil {
+		return fmt.Errorf("CredWriteW: %w", err)
+	}
+	r1, _, callErr := syscall.SyscallN(credWriteW.Addr(), uintptr(unsafe.Pointer(&cred)), 0)
+	runtime.KeepAlive(&cred)
+	runtime.KeepAlive(target)
+	runtime.KeepAlive(user)
+	runtime.KeepAlive(blob)
 	if r1 == 0 {
-		return fmt.Errorf("CredWriteW: %w", callErr)
+		if callErr != 0 {
+			return fmt.Errorf("CredWriteW: %w", callErr)
+		}
+		return errors.New("CredWriteW failed")
 	}
 	return nil
 }
 
 func loadOSCredentials(remote string) (Credentials, error) {
+	if err := credReadW.Find(); err != nil {
+		return Credentials{}, fmt.Errorf("CredReadW: %w", err)
+	}
+	if err := credFree.Find(); err != nil {
+		return Credentials{}, fmt.Errorf("CredFree: %w", err)
+	}
 	target, err := windows.UTF16PtrFromString(winTargetName(remote))
 	if err != nil {
 		return Credentials{}, err
 	}
 	var cred *winCredential
-	r1, _, callErr := credReadW.Call(
+	r1, _, callErr := syscall.SyscallN(
+		credReadW.Addr(),
 		uintptr(unsafe.Pointer(target)),
 		uintptr(credTypeGeneric),
 		0,
 		uintptr(unsafe.Pointer(&cred)),
 	)
+	runtime.KeepAlive(target)
+	runtime.KeepAlive(&cred)
 	if r1 == 0 || cred == nil {
-		return Credentials{}, fmt.Errorf("CredReadW: %w", callErr)
+		if callErr != 0 {
+			return Credentials{}, fmt.Errorf("CredReadW: %w", callErr)
+		}
+		return Credentials{}, errors.New("CredReadW failed")
 	}
-	defer credFree.Call(uintptr(unsafe.Pointer(cred)))
+	defer func() {
+		_, _, _ = syscall.SyscallN(credFree.Addr(), uintptr(unsafe.Pointer(cred)))
+	}()
 	if cred.CredentialBlob == nil || cred.CredentialBlobSize == 0 || cred.CredentialBlobSize > maxWindowsCredBlobSize {
 		return Credentials{}, errors.New("empty Windows credential blob")
 	}
@@ -96,9 +122,18 @@ func loadOSCredentials(remote string) (Credentials, error) {
 }
 
 func deleteOSCredentials(remote string) {
+	if err := credDeleteW.Find(); err != nil {
+		return
+	}
 	target, err := windows.UTF16PtrFromString(winTargetName(remote))
 	if err != nil {
 		return
 	}
-	_, _, _ = credDeleteW.Call(uintptr(unsafe.Pointer(target)), uintptr(credTypeGeneric), 0)
+	_, _, _ = syscall.SyscallN(
+		credDeleteW.Addr(),
+		uintptr(unsafe.Pointer(target)),
+		uintptr(credTypeGeneric),
+		0,
+	)
+	runtime.KeepAlive(target)
 }

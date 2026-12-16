@@ -11,9 +11,37 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/klauspost/compress/zstd"
 )
+
+var zstdEncoderPool = sync.Pool{
+	New: func() any {
+		enc, err := zstd.NewWriter(nil, zstd.WithEncoderConcurrency(1))
+		if err != nil {
+			return nil
+		}
+		return enc
+	},
+}
+
+func borrowZstdEncoder() (*zstd.Encoder, error) {
+	if enc, ok := zstdEncoderPool.Get().(*zstd.Encoder); ok && enc != nil {
+		return enc, nil
+	}
+	return zstd.NewWriter(nil, zstd.WithEncoderConcurrency(1))
+}
+
+func encodeZstd(data []byte) ([]byte, error) {
+	enc, err := borrowZstdEncoder()
+	if err != nil {
+		return nil, err
+	}
+	defer zstdEncoderPool.Put(enc)
+	return enc.EncodeAll(data, nil), nil
+}
 
 type Hash string
 type Store struct{ dir string }
@@ -140,12 +168,12 @@ func (s *Store) Chunks(h Hash) ([]Hash, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading chunk manifest: %w", err)
 	}
+	if len(b) > 8*1024*1024 {
+		return nil, errors.New("blob metadata exceeds 8 MiB")
+	}
 	var m chunkManifest
 	if err := json.Unmarshal(b, &m); err != nil {
 		return nil, fmt.Errorf("parsing chunk manifest: %w", err)
-	}
-	if len(b) > 8*1024*1024 {
-		return nil, errors.New("blob metadata exceeds 8 MiB")
 	}
 	if len(m.Chunks) == 0 || len(m.Chunks) > 100000 {
 		return nil, fmt.Errorf("empty chunk manifest for %s", h)
@@ -176,11 +204,11 @@ func (s *Store) Put(r io.Reader) (Hash, error) {
 // The manifest is published only after EOF, with the whole-file content hash.
 func (s *Store) storeStream(r io.Reader) (Hash, error) {
 	sum := sha256.New()
-	encoder, err := zstd.NewWriter(nil, zstd.WithEncoderConcurrency(1))
+	encoder, err := borrowZstdEncoder()
 	if err != nil {
 		return "", err
 	}
-	defer encoder.Close()
+	defer zstdEncoderPool.Put(encoder)
 	manifest := chunkManifest{}
 	data := make([]byte, 0, 64*1024)
 	buffer := make([]byte, 64*1024)
@@ -276,12 +304,10 @@ func (s *Store) storeBytes(h Hash, data []byte) (Hash, error) {
 	}
 	if len(data) < chunkThreshold {
 		// small: legacy whole-file compressed storage
-		enc, err := zstd.NewWriter(nil)
+		compressed, err := encodeZstd(data)
 		if err != nil {
 			return "", fmt.Errorf("creating compressor: %w", err)
 		}
-		compressed := enc.EncodeAll(data, nil)
-		enc.Close()
 		if err := writeObject(p, compressed); err != nil {
 			return "", err
 		}
@@ -299,33 +325,51 @@ func (s *Store) Get(h Hash) (io.ReadCloser, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := io.ReadAll(io.LimitReader(file, 8*1024*1024+1))
-	closeErr := file.Close()
-	if err == nil {
-		err = closeErr
-	}
-	if len(data) > 8*1024*1024 {
+	if info, statErr := file.Stat(); statErr == nil && info.Size() > 8*1024*1024 {
+		file.Close()
 		return nil, errors.New("stored object exceeds 8 MiB")
 	}
-	if err != nil {
-		return nil, fmt.Errorf("reading blob: %w", err)
+	var first [1]byte
+	n, readErr := file.Read(first[:])
+	if readErr != nil && readErr != io.EOF {
+		file.Close()
+		return nil, fmt.Errorf("reading blob: %w", readErr)
 	}
-	// Try chunk manifest.
-	var m chunkManifest
-	if err := json.Unmarshal(data, &m); err == nil && len(m.Chunks) > 0 {
-		return s.getChunked(h, m)
+	if n > 0 {
+		if _, err := file.Seek(0, io.SeekStart); err != nil {
+			file.Close()
+			return nil, fmt.Errorf("reading blob: %w", err)
+		}
 	}
-	// Legacy whole-file compressed.
-	f, err := os.Open(p)
-	if err != nil {
-		return nil, fmt.Errorf("reading blob: %w", err)
+	if n > 0 && first[0] == '{' {
+		data, err := io.ReadAll(io.LimitReader(file, 8*1024*1024+1))
+		closeErr := file.Close()
+		if err == nil {
+			err = closeErr
+		}
+		if len(data) > 8*1024*1024 {
+			return nil, errors.New("stored object exceeds 8 MiB")
+		}
+		if err != nil {
+			return nil, fmt.Errorf("reading blob: %w", err)
+		}
+		var m chunkManifest
+		if err := json.Unmarshal(data, &m); err == nil && len(m.Chunks) > 0 {
+			return s.getChunked(h, m)
+		}
+		dec, err := zstd.NewReader(bytes.NewReader(data), zstd.WithDecoderConcurrency(1), zstd.WithDecoderLowmem(true), zstd.WithDecoderMaxMemory(64<<20))
+		if err != nil {
+			return nil, fmt.Errorf("creating decompressor: %w", err)
+		}
+		return &verifyReader{decoder: dec, expected: string(h), hash: sha256.New(), limit: 8 << 20}, nil
 	}
-	dec, err := zstd.NewReader(f, zstd.WithDecoderConcurrency(1), zstd.WithDecoderLowmem(true), zstd.WithDecoderMaxMemory(64<<20))
+	// Legacy whole-file compressed: reuse the already-open file handle.
+	dec, err := zstd.NewReader(file, zstd.WithDecoderConcurrency(1), zstd.WithDecoderLowmem(true), zstd.WithDecoderMaxMemory(64<<20))
 	if err != nil {
-		f.Close()
+		file.Close()
 		return nil, fmt.Errorf("creating decompressor: %w", err)
 	}
-	return &verifyReader{decoder: dec, file: f, expected: string(h), hash: sha256.New(), limit: 8 << 20}, nil
+	return &verifyReader{decoder: dec, file: file, expected: string(h), hash: sha256.New(), limit: 8 << 20}, nil
 }
 
 // getChunked opens at most one chunk at a time. Closing a partial read releases
@@ -443,12 +487,10 @@ func (s *Store) PutChunk(h Hash, data []byte) error {
 	if err != nil {
 		return err
 	}
-	enc, err := zstd.NewWriter(nil)
+	compressed, err := encodeZstd(data)
 	if err != nil {
 		return err
 	}
-	compressed := enc.EncodeAll(data, nil)
-	enc.Close()
 	return writeObject(path, compressed)
 }
 
@@ -505,7 +547,7 @@ func writeObject(path string, data []byte) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(f.Name(), path); err != nil {
+	if err := platform.ReplaceFile(f.Name(), path); err != nil {
 		return err
 	}
 	return nil
@@ -543,7 +585,10 @@ func (v *verifyReader) Read(p []byte) (int, error) {
 
 func (v *verifyReader) Close() error {
 	v.decoder.Close()
-	return v.file.Close()
+	if v.file != nil {
+		return v.file.Close()
+	}
+	return nil
 }
 
 // chunkBoundaries returns content-defined cut points (start offsets) for data,

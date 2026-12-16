@@ -21,6 +21,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
 	"github.com/UseTrace-SI/trace-cli/internal/event"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 	"github.com/UseTrace-SI/trace-cli/internal/store"
 )
@@ -479,11 +480,11 @@ func (c *Client) Pull(ctx context.Context, traceDir, passphrase string) (int, in
 		if entry.Name() == "trace.db" {
 			continue
 		}
-		if err := os.Rename(filepath.Join(stage, entry.Name()), filepath.Join(traceDir, entry.Name())); err != nil {
+		if err := platform.ReplaceFile(filepath.Join(stage, entry.Name()), filepath.Join(traceDir, entry.Name())); err != nil {
 			return 0, 0, err
 		}
 	}
-	if err := os.Rename(filepath.Join(stage, "trace.db"), filepath.Join(traceDir, "trace.db")); err != nil {
+	if err := platform.ReplaceFile(filepath.Join(stage, "trace.db"), filepath.Join(traceDir, "trace.db")); err != nil {
 		return 0, 0, err
 	}
 	if err := os.Remove(stage); err != nil {

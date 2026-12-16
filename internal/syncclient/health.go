@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 )
 
@@ -69,5 +70,5 @@ func RecordAttempt(dir string, cfg Config, attemptErr error) error {
 	if err = errors.Join(writeErr, closeErr); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), filepath.Join(dir, "sync-health.json"))
+	return platform.ReplaceFile(f.Name(), filepath.Join(dir, "sync-health.json"))
 }

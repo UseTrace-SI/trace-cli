@@ -232,7 +232,7 @@ func TestOTLPExportSpecComplianceAndSubagentTree(t *testing.T) {
 	}
 
 	// 3. Verify hierarchical subagent tree + rolled-up cost + stuck-loop detection.
-	trees, err := otel.BuildSessionTrees(e.DB.DB, "", 10)
+	trees, err := otel.BuildSessionTrees(context.Background(), e.DB.DB, "", 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,6 +251,46 @@ func TestOTLPExportSpecComplianceAndSubagentTree(t *testing.T) {
 	}
 	if len(rootNode.StuckLoops) != 1 || rootNode.StuckLoops[0].ToolName != "Bash" || rootNode.StuckLoops[0].Count != 3 {
 		t.Fatalf("expected Bash stuck-loop warning (count 3), got %+v", rootNode.StuckLoops)
+	}
+
+	// Verify rootSessionID filtering and context cancellation.
+	byRoot, err := otel.BuildSessionTrees(context.Background(), e.DB.DB, "parent-1", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(byRoot) != 1 || len(byRoot[0].Children) != 1 {
+		t.Fatalf("BuildSessionTrees(parent-1) = %+v, want 1 root with 1 child", byRoot)
+	}
+	cancelledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := otel.BuildSessionTrees(cancelledCtx, e.DB.DB, "", 10); err == nil {
+		t.Fatal("expected cancelled context error from BuildSessionTrees")
+	}
+}
+
+func TestSendTracesRefusesRedirects(t *testing.T) {
+	var targetHit bool
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		targetHit = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer target.Close()
+
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+"/v1/traces", http.StatusTemporaryRedirect)
+	}))
+	defer redirector.Close()
+
+	err := otel.SendTraces(context.Background(), redirector.Client(), redirector.URL+"/v1/traces",
+		map[string]string{"Authorization": "Bearer secret"}, []byte(`{}`))
+	if err == nil {
+		t.Fatal("expected SendTraces to fail on redirect")
+	}
+	if !strings.Contains(err.Error(), "HTTP 307") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if targetHit {
+		t.Fatal("SendTraces followed redirect and leaked request to target")
 	}
 }
 

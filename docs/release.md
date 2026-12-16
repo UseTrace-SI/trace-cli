@@ -4,7 +4,7 @@ This page is for maintainers. Users install Trace as one bundle of three
 programs (the CLI, Trace Brain and Trace Graph) with
 [the hosted installer or Homebrew](install.md). A release is "coordinated": the
 three programs are built together from pinned source commits and published
-under one version, for example `0.0.1` (tag `v0.0.1`).
+under one version, for example `0.0.2` (tag `v0.0.2`).
 
 The version users receive is the one the hosted `stack.json` names. This page
 describes the process and does not state which version is currently
@@ -34,15 +34,15 @@ overwrite Homebrew-managed binaries with it.
 
 ## Publish tested artifacts
 
-The private platform builds all four target bundles (macOS and Linux, each for
-x86-64 and ARM64, named `trace_<version>_<os>_<arch>.tar.gz`) from committed
-source pins and hosts them with `checksums.txt` under
-`https://usetrace.si/downloads/v<version>/`.
+The private platform builds the target bundles (macOS, Linux and Windows, each
+for x86-64 and ARM64, named `trace_<version>_<os>_<arch>.tar.gz` for macOS and
+Linux and `.zip` for Windows) from committed source pins and hosts them with
+`checksums.txt` under `https://usetrace.si/downloads/v<version>/`.
 Test and deploy that coordinated version first. Review the resulting public
 `stack.json` and checksum inventory, then generate the matching formula:
 
 ```sh
-go run ./scripts/homebrew --version 0.0.1 --checksums /private/path/checksums.txt --out Formula/trace.rb
+go run ./scripts/homebrew --version 0.0.2 --checksums /private/path/checksums.txt --out Formula/trace.rb
 ```
 
 Commit the formula and release tooling before creating a `vX.Y.Z` publication tag.
@@ -97,24 +97,25 @@ source of truth for the exact binary revisions.
 
 ## Windows, Scoop and Nix
 
-The coordinated build produces macOS and Linux archives only. The repository
-already holds the Windows packaging for a later release, none of which is
-published:
+The coordinated 0.0.2 build publishes macOS, Linux and Windows archives.
+Windows remains a preview:
 
 - `scripts/install.ps1` expects `trace_<version>_windows_amd64.zip` and
   `trace_<version>_windows_arm64.zip`, each with `trace.exe`,
   `trace-brain.exe` and `trace-graph.exe` at its root, and their lines in
-  `checksums.txt`. It is not hosted at `https://usetrace.si/install.ps1`.
-- After a release that has those archives, start the Packaging workflow by
-  hand (`gh workflow run packaging.yml`); its `install-ps1-live` job runs the
-  installer against the production site.
+  `checksums.txt`. It is hosted at `https://usetrace.si/install.ps1`.
+- After a release with Windows archives (0.0.2 is the first), start the
+  Packaging workflow by hand (`gh workflow run packaging.yml`); its
+  `install-ps1-live` job runs the installer against the production site. It
+  was skipped for the 0.0.2 run.
 - The Scoop manifest is generated from the same checksum file with
   `go run ./scripts/scoop --version <version> --checksums <checksums.txt>
   --out <bucket>/trace.json`. No bucket repository exists yet.
 
-Do not announce Windows support beyond "preview" before the `windows` job in
-`ci.yml` and the `windows-latest` jobs in `packaging.yml` have passed; see
-[Windows](windows.md).
+Windows remains a preview: the `windows` job in `ci.yml` and the
+`windows-latest` fixture jobs in `packaging.yml` passed for 0.0.2, but
+`install-ps1-live` was skipped, and live agent behavior and the full test suite
+on Windows are not verified; see [Windows](windows.md).
 
 `flake.nix` carries its own `version` and `vendorHash`. Update the version
 with the product version, and the hash whenever `go.mod` or `go.sum` change

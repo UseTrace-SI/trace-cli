@@ -19,7 +19,7 @@ When the Windows archive of a release is missing, the installer stops with
 
 Parameters:
 
-  -Version VERSION     Release to install, for example v0.0.1. Default:
+  -Version VERSION     Release to install, for example v0.0.2. Default:
                        TRACE_VERSION, or the latest release.
   -InstallDir PATH     Directory for the executables. Default:
                        TRACE_INSTALL_DIR, or %LOCALAPPDATA%\Programs\Trace\bin.
@@ -52,13 +52,13 @@ ends with a non-zero exit code for every failure, including a misspelled
 parameter, a parameter without its value and a stray positional value.
 
 .EXAMPLE
-.\install.ps1 -Version v0.0.1
+.\install.ps1 -Version v0.0.2
 
 .EXAMPLE
 .\install.ps1 -InstallDir D:\Tools\Trace -AddToPath
 
 .EXAMPLE
-$env:TRACE_VERSION = 'v0.0.1'; Get-Content -Raw .\install.ps1 | Invoke-Expression
+$env:TRACE_VERSION = 'v0.0.2'; Get-Content -Raw .\install.ps1 | Invoke-Expression
 #>
 
 
@@ -87,7 +87,7 @@ Install the Trace CLI for Windows (x64 and ARM64).
 
 Usage: install.ps1 [-Version VERSION] [-InstallDir DIRECTORY] [-AddToPath]
 
-  -Version VERSION       Install a specific release, e.g. v0.0.1 (default: latest)
+  -Version VERSION       Install a specific release, e.g. v0.0.2 (default: latest)
   -InstallDir PATH       Binary directory (default: %LOCALAPPDATA%\Programs\Trace\bin)
   -AddToPath             Add the binary directory to the PATH of the current user
   -Help                  Show this help
@@ -149,7 +149,7 @@ No administrator rights are needed. PATH is not modified without -AddToPath.
 
     # Same grammar as install.sh. \z instead of $ so a trailing newline is rejected.
     $versionPattern = '\Av[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?\z'
-    $invalidVersion = 'Trace installer: invalid release version (expected v0.0.1 or a semantic prerelease)'
+    $invalidVersion = 'Trace installer: invalid release version (expected v0.0.2 or a semantic prerelease)'
     if (-not [string]::IsNullOrWhiteSpace($tag)) {
         if (-not $tag.StartsWith('v', [System.StringComparison]::Ordinal)) { $tag = "v$tag" }
         if ($tag -cnotmatch $versionPattern) { throw $invalidVersion }

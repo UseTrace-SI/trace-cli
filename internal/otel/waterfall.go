@@ -1,10 +1,12 @@
 package otel
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 )
 
 // StuckLoopThreshold is the consecutive identical tool-call count within a
@@ -65,22 +67,90 @@ type SessionNode struct {
 // BuildSessionTrees constructs parent->child subagent trees with span
 // waterfalls and stuck-loop detection. If rootSessionID is non-empty, only
 // that session's subtree is returned.
-func BuildSessionTrees(db *sql.DB, rootSessionID string, limit int) ([]*SessionNode, error) {
+func BuildSessionTrees(ctx context.Context, db *sql.DB, rootSessionID string, limit int) ([]*SessionNode, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if limit <= 0 {
 		limit = 50
 	}
-	rows, err := db.Query(`SELECT s.id, COALESCE(s.agent,''), COALESCE(s.agent_sid,''), COALESCE(s.parent_session_id,''),
-		s.started_at, s.ended_at,
-		COUNT(t.id),
-		COALESCE(SUM(t.tokens_in),0),
-		COALESCE(SUM(t.tokens_out),0),
-		COALESCE(SUM(t.cache_read_tokens),0),
-		COALESCE(SUM(t.cache_write_tokens),0),
-		COALESCE(SUM(t.reasoning_tokens),0),
-		COALESCE(SUM(t.cost_usd),0)
-		FROM sessions s LEFT JOIN turns t ON t.session_id=s.id
+	var (
+		query string
+		args  []any
+	)
+	if rootSessionID != "" {
+		query = `WITH RECURSIVE seed AS (
+			SELECT id, COALESCE(agent_sid, '') AS agent_sid, 0 AS depth, ',' || id || ',' AS path
+			FROM sessions
+			WHERE id = ? OR (COALESCE(agent_sid, '') != '' AND agent_sid = ?)
+			ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END, started_at DESC, id DESC
+			LIMIT 1
+		),
+		tree(id, agent_sid, depth, path) AS (
+			SELECT id, agent_sid, depth, path FROM seed
+			UNION ALL
+			SELECT c.id, COALESCE(c.agent_sid, ''), t.depth + 1, t.path || c.id || ','
+			FROM sessions c
+			JOIN tree t ON COALESCE(c.parent_session_id, '') != ''
+				AND (c.parent_session_id = t.id OR (t.agent_sid != '' AND c.parent_session_id = t.agent_sid))
+			WHERE t.depth < 32 AND instr(t.path, ',' || c.id || ',') = 0
+		),
+		selected(id) AS (SELECT DISTINCT id FROM tree)
+		SELECT s.id, COALESCE(s.agent,''), COALESCE(s.agent_sid,''), COALESCE(s.parent_session_id,''),
+			s.started_at, s.ended_at,
+			COUNT(t.id),
+			COALESCE(SUM(t.tokens_in),0),
+			COALESCE(SUM(t.tokens_out),0),
+			COALESCE(SUM(t.cache_read_tokens),0),
+			COALESCE(SUM(t.cache_write_tokens),0),
+			COALESCE(SUM(t.reasoning_tokens),0),
+			COALESCE(SUM(t.cost_usd),0)
+		FROM selected sel
+		JOIN sessions s ON s.id = sel.id
+		LEFT JOIN turns t ON t.session_id = s.id
 		GROUP BY s.id, s.agent, s.agent_sid, s.parent_session_id, s.started_at, s.ended_at
-		ORDER BY s.started_at DESC, s.id DESC`)
+		ORDER BY s.started_at DESC, s.id DESC`
+		args = []any{rootSessionID, rootSessionID, rootSessionID}
+	} else {
+		query = `WITH RECURSIVE roots AS (
+			SELECT r.id, COALESCE(r.agent_sid, '') AS agent_sid, 0 AS depth, ',' || r.id || ',' AS path
+			FROM sessions r
+			WHERE COALESCE(r.parent_session_id, '') = ''
+			   OR NOT EXISTS (
+				   SELECT 1 FROM sessions p
+				   WHERE p.id != r.id
+				     AND (p.id = r.parent_session_id OR (COALESCE(p.agent_sid, '') != '' AND p.agent_sid = r.parent_session_id))
+			   )
+			ORDER BY r.started_at DESC, r.id DESC
+			LIMIT ?
+		),
+		tree(id, agent_sid, depth, path) AS (
+			SELECT id, agent_sid, depth, path FROM roots
+			UNION ALL
+			SELECT c.id, COALESCE(c.agent_sid, ''), t.depth + 1, t.path || c.id || ','
+			FROM sessions c
+			JOIN tree t ON COALESCE(c.parent_session_id, '') != ''
+				AND (c.parent_session_id = t.id OR (t.agent_sid != '' AND c.parent_session_id = t.agent_sid))
+			WHERE t.depth < 32 AND instr(t.path, ',' || c.id || ',') = 0
+		),
+		selected(id) AS (SELECT DISTINCT id FROM tree)
+		SELECT s.id, COALESCE(s.agent,''), COALESCE(s.agent_sid,''), COALESCE(s.parent_session_id,''),
+			s.started_at, s.ended_at,
+			COUNT(t.id),
+			COALESCE(SUM(t.tokens_in),0),
+			COALESCE(SUM(t.tokens_out),0),
+			COALESCE(SUM(t.cache_read_tokens),0),
+			COALESCE(SUM(t.cache_write_tokens),0),
+			COALESCE(SUM(t.reasoning_tokens),0),
+			COALESCE(SUM(t.cost_usd),0)
+		FROM selected sel
+		JOIN sessions s ON s.id = sel.id
+		LEFT JOIN turns t ON t.session_id = s.id
+		GROUP BY s.id, s.agent, s.agent_sid, s.parent_session_id, s.started_at, s.ended_at
+		ORDER BY s.started_at DESC, s.id DESC`
+		args = []any{limit}
+	}
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("querying session trees: %w", err)
 	}
@@ -116,33 +186,54 @@ func BuildSessionTrees(db *sql.DB, rootSessionID string, limit int) ([]*SessionN
 		return nil, err
 	}
 
-	// Attach spans and detect stuck tool loops per session.
-	spanRows, err := db.Query(`SELECT span_id, trace_id, parent_span_id, session_id, turn_id, kind, name, operation, status_code, start_ms, end_ms, attrs_json
-		FROM spans ORDER BY start_ms ASC, span_id ASC`)
-	if err == nil {
-		defer spanRows.Close()
-		for spanRows.Next() {
-			var sn SpanNode
-			var sid, attrsRaw string
-			if err := spanRows.Scan(&sn.SpanID, &sn.TraceID, &sn.ParentSpanID, &sid, &sn.TurnID,
-				&sn.Kind, &sn.Name, &sn.Operation, &sn.StatusCode, &sn.StartMs, &sn.EndMs, &attrsRaw); err != nil {
-				return nil, err
+	// Attach spans only for the selected sessions and detect stuck tool loops.
+	if len(all) > 0 {
+		const chunkSize = 500
+		for start := 0; start < len(all); start += chunkSize {
+			batch := all[start:min(start+chunkSize, len(all))]
+			placeholders := strings.Repeat("?,", len(batch))
+			placeholders = placeholders[:len(placeholders)-1]
+			spanArgs := make([]any, len(batch))
+			for i, n := range batch {
+				spanArgs[i] = n.ID
 			}
-			if sn.EndMs >= sn.StartMs {
-				sn.DurationMs = sn.EndMs - sn.StartMs
+			spanRows, err := db.QueryContext(ctx,
+				`SELECT span_id, trace_id, parent_span_id, session_id, turn_id, kind, name, operation, status_code, start_ms, end_ms, attrs_json
+				FROM spans WHERE session_id IN (`+placeholders+`) ORDER BY start_ms ASC, span_id ASC`,
+				spanArgs...,
+			)
+			if err != nil {
+				if ctx.Err() != nil {
+					return nil, ctx.Err()
+				}
+				break
 			}
-			if attrsRaw != "" {
-				var attrs map[string]any
-				if json.Unmarshal([]byte(attrsRaw), &attrs) == nil {
-					sn.Attrs = attrs
+			for spanRows.Next() {
+				var sn SpanNode
+				var sid, attrsRaw string
+				if err := spanRows.Scan(&sn.SpanID, &sn.TraceID, &sn.ParentSpanID, &sid, &sn.TurnID,
+					&sn.Kind, &sn.Name, &sn.Operation, &sn.StatusCode, &sn.StartMs, &sn.EndMs, &attrsRaw); err != nil {
+					spanRows.Close()
+					return nil, err
+				}
+				if sn.EndMs >= sn.StartMs {
+					sn.DurationMs = sn.EndMs - sn.StartMs
+				}
+				if attrsRaw != "" {
+					var attrs map[string]any
+					if json.Unmarshal([]byte(attrsRaw), &attrs) == nil {
+						sn.Attrs = attrs
+					}
+				}
+				if node, ok := byID[sid]; ok {
+					node.Spans = append(node.Spans, sn)
 				}
 			}
-			if node, ok := byID[sid]; ok {
-				node.Spans = append(node.Spans, sn)
+			scanErr := spanRows.Err()
+			spanRows.Close()
+			if scanErr != nil {
+				return nil, scanErr
 			}
-		}
-		if err := spanRows.Err(); err != nil {
-			return nil, err
 		}
 	}
 

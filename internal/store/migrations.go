@@ -53,7 +53,31 @@ func migrateVersion(db *sql.DB, version int, fn func(*sql.Tx) error) error {
 	return nil
 }
 
+const (
+	latestSchemaVersion    = 31
+	recordedSchemaVersions = 30 // version 1 plus versions 3..31
+)
+
+func hasSchemaVersion(db *sql.DB, version int) (bool, error) {
+	var n int
+	if err := db.QueryRow("SELECT COUNT(*) FROM schema_version WHERE version=?", version).Scan(&n); err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
+func isSchemaCurrent(db *sql.DB) bool {
+	var count, maxVer int
+	err := db.QueryRow(`SELECT COUNT(*), COALESCE(MAX(version), 0) FROM schema_version
+		WHERE version IN (1,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31)`).
+		Scan(&count, &maxVer)
+	return err == nil && count == recordedSchemaVersions && maxVer == latestSchemaVersion
+}
+
 func migrate(db *sql.DB) error {
+	if isSchemaCurrent(db) {
+		return nil
+	}
 	const schema = `
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER PRIMARY KEY);
 INSERT OR IGNORE INTO schema_version(version) VALUES (1);
@@ -566,63 +590,87 @@ INSERT OR IGNORE INTO schema_version(version) VALUES(24);`); err != nil {
 	}
 	// The notes ref tip each imported source was last read at, so a refresh
 	// reads the notes again only after the ref moves. Local and not synced.
-	if err := migrateVersion(db, 26, func(tx *sql.Tx) error {
-		_, err := tx.Exec(`CREATE TABLE IF NOT EXISTS imported_refs (source TEXT PRIMARY KEY,
+	ok26, err := hasSchemaVersion(db, 26)
+	if err != nil {
+		return fmt.Errorf("checking imported ref tips migration: %w", err)
+	}
+	if !ok26 {
+		if err := migrateVersion(db, 26, func(tx *sql.Tx) error {
+			_, err := tx.Exec(`CREATE TABLE IF NOT EXISTS imported_refs (source TEXT PRIMARY KEY,
   tip TEXT NOT NULL, imported_at INTEGER NOT NULL)`)
-		return err
-	}); err != nil {
-		return fmt.Errorf("creating imported ref tips: %w", err)
+			return err
+		}); err != nil {
+			return fmt.Errorf("creating imported ref tips: %w", err)
+		}
 	}
 	// The signature status and signer of the Trace note a hint came from.
-	if err := migrateVersion(db, 27, func(tx *sql.Tx) error {
-		for _, column := range []string{"signature", "signer"} {
-			present, err := hasColumn(tx, "imported_attributions", column)
+	ok27, err := hasSchemaVersion(db, 27)
+	if err != nil {
+		return fmt.Errorf("checking imported note signatures migration: %w", err)
+	}
+	if !ok27 {
+		if err := migrateVersion(db, 27, func(tx *sql.Tx) error {
+			for _, column := range []string{"signature", "signer"} {
+				present, err := hasColumn(tx, "imported_attributions", column)
+				if err != nil {
+					return err
+				}
+				if !present {
+					if _, err := tx.Exec("ALTER TABLE imported_attributions ADD COLUMN " + column + " TEXT NOT NULL DEFAULT ''"); err != nil {
+						return err
+					}
+				}
+			}
+			// Hints imported before signatures were checked are read again.
+			_, err := tx.Exec(`DELETE FROM imported_refs WHERE source='trace-notes'`)
+			return err
+		}); err != nil {
+			return fmt.Errorf("adding imported note signatures: %w", err)
+		}
+	}
+	// The pull request commit a carried Trace note took a range from.
+	ok28, err := hasSchemaVersion(db, 28)
+	if err != nil {
+		return fmt.Errorf("checking carried note sources migration: %w", err)
+	}
+	if !ok28 {
+		if err := migrateVersion(db, 28, func(tx *sql.Tx) error {
+			present, err := hasColumn(tx, "imported_attributions", "carried_from")
 			if err != nil {
 				return err
 			}
 			if !present {
-				if _, err := tx.Exec("ALTER TABLE imported_attributions ADD COLUMN " + column + " TEXT NOT NULL DEFAULT ''"); err != nil {
+				if _, err := tx.Exec("ALTER TABLE imported_attributions ADD COLUMN carried_from TEXT NOT NULL DEFAULT ''"); err != nil {
 					return err
 				}
 			}
-		}
-		// Hints imported before signatures were checked are read again.
-		_, err := tx.Exec(`DELETE FROM imported_refs WHERE source='trace-notes'`)
-		return err
-	}); err != nil {
-		return fmt.Errorf("adding imported note signatures: %w", err)
-	}
-	// The pull request commit a carried Trace note took a range from.
-	if err := migrateVersion(db, 28, func(tx *sql.Tx) error {
-		present, err := hasColumn(tx, "imported_attributions", "carried_from")
-		if err != nil {
+			_, err = tx.Exec(`DELETE FROM imported_refs WHERE source='trace-notes'`)
 			return err
+		}); err != nil {
+			return fmt.Errorf("adding carried note sources: %w", err)
 		}
-		if !present {
-			if _, err := tx.Exec("ALTER TABLE imported_attributions ADD COLUMN carried_from TEXT NOT NULL DEFAULT ''"); err != nil {
-				return err
-			}
-		}
-		_, err = tx.Exec(`DELETE FROM imported_refs WHERE source='trace-notes'`)
-		return err
-	}); err != nil {
-		return fmt.Errorf("adding carried note sources: %w", err)
 	}
 	// The one-line turn intent a Trace note can carry.
-	if err := migrateVersion(db, 29, func(tx *sql.Tx) error {
-		present, err := hasColumn(tx, "imported_attributions", "intent")
-		if err != nil {
-			return err
-		}
-		if !present {
-			if _, err := tx.Exec("ALTER TABLE imported_attributions ADD COLUMN intent TEXT NOT NULL DEFAULT ''"); err != nil {
+	ok29, err := hasSchemaVersion(db, 29)
+	if err != nil {
+		return fmt.Errorf("checking imported turn intents migration: %w", err)
+	}
+	if !ok29 {
+		if err := migrateVersion(db, 29, func(tx *sql.Tx) error {
+			present, err := hasColumn(tx, "imported_attributions", "intent")
+			if err != nil {
 				return err
 			}
+			if !present {
+				if _, err := tx.Exec("ALTER TABLE imported_attributions ADD COLUMN intent TEXT NOT NULL DEFAULT ''"); err != nil {
+					return err
+				}
+			}
+			_, err = tx.Exec(`DELETE FROM imported_refs WHERE source='trace-notes'`)
+			return err
+		}); err != nil {
+			return fmt.Errorf("adding imported turn intents: %w", err)
 		}
-		_, err = tx.Exec(`DELETE FROM imported_refs WHERE source='trace-notes'`)
-		return err
-	}); err != nil {
-		return fmt.Errorf("adding imported turn intents: %w", err)
 	}
 	// Cache/reasoning token usage, pricing provenance, parent session hierarchy
 	// and transcript cursor entry ID (to prevent double-counting on shrink).

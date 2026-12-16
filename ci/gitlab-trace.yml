@@ -4,15 +4,29 @@
 # Usage in .gitlab-ci.yml:
 #   include:
 #     - local: ci/gitlab-trace.yml
+#
+# Optional CI/CD variables:
+#   TRACE_BIN               Path to trace binary (default: "trace").
+#   TRACE_FAIL_ON_POLICY    Fail the MR job when .trace-policy fails (default: "true").
+#   TRACE_APPROVED          Policy review approval mode: "auto" (default; checks GitLab
+#                           MR approvals via API when TRACE_GITLAB_TOKEN is set), "true",
+#                           or "false".
+#   TRACE_GITLAB_TOKEN      Project/Group Access Token with read_api scope used to query
+#                           MR approvals and locate the merged MR source SHA.
+#   TRACE_PUSH_TOKEN        Project/Group Access Token with write_repository scope used
+#                           by trace:notes_carry to push refs/notes/trace on default-branch
+#                           pushes (masked CI variable; never printed).
+#   TRACE_NOTES_SIGNING_KEY Optional 64-hex Ed25519 seed to sign carried Git notes.
 
 variables:
   TRACE_BIN: "trace"
   TRACE_FAIL_ON_POLICY: "true"
+  TRACE_APPROVED: "auto"
 
 trace:merge_request:
   stage: test
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
   variables:
     GIT_DEPTH: 0
   script:
@@ -24,13 +38,29 @@ trace:merge_request:
     - cat trace-report.md
     - |
       if git cat-file -e "$BASE_SHA:.trace-policy" 2>/dev/null; then
+        APPROVED_FLAG=""
+        if [ "${TRACE_APPROVED:-auto}" = "true" ]; then
+          APPROVED_FLAG="--approved"
+        elif [ "${TRACE_APPROVED:-auto}" = "auto" ] && [ -n "${TRACE_GITLAB_TOKEN:-}" ] && [ -n "${CI_MERGE_REQUEST_IID:-}" ]; then
+          if command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+            APPROVALS=$(curl -fsSL -H "PRIVATE-TOKEN: $TRACE_GITLAB_TOKEN" \
+              "$CI_API_V4_URL/projects/$CI_PROJECT_ID/merge_requests/$CI_MERGE_REQUEST_IID/approvals" || true)
+            if [ -n "$APPROVALS" ] && printf '%s' "$APPROVALS" | jq -e '(.approved == true) and ((.approved_by | length) > 0)' >/dev/null 2>&1; then
+              APPROVED_FLAG="--approved"
+            fi
+          fi
+        fi
+        set -- policy check --rev "$BASE_SHA..$HEAD_SHA"
+        if [ -n "$APPROVED_FLAG" ]; then
+          set -- "$@" "$APPROVED_FLAG"
+        fi
         CODE=0
-        "$TRACE_BIN" policy check --rev "$BASE_SHA..$HEAD_SHA" > trace-policy.txt || CODE=$?
+        "$TRACE_BIN" "$@" > trace-policy.txt || CODE=$?
         cat trace-policy.txt
         if [ "$CODE" -gt 2 ] || [ "$CODE" -eq 1 ]; then
           exit 1
         fi
-        "$TRACE_BIN" policy check --rev "$BASE_SHA..$HEAD_SHA" --format sarif > trace-policy.sarif || [ $? -eq 2 ]
+        "$TRACE_BIN" "$@" --format sarif > trace-policy.sarif || [ $? -eq 2 ]
         if [ "$CODE" -eq 2 ] && [ "$TRACE_FAIL_ON_POLICY" = "true" ]; then
           exit 1
         fi
@@ -46,11 +76,66 @@ trace:merge_request:
 trace:notes_carry:
   stage: deploy
   rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_MERGE_REQUEST_SOURCE_BRANCH_SHA
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"'
   variables:
     GIT_DEPTH: 0
   script:
     - set -eu
-    - "$TRACE_BIN" notes fetch origin || true
-    - "$TRACE_BIN" notes carry --from "$CI_MERGE_REQUEST_DIFF_BASE_SHA..$CI_MERGE_REQUEST_SOURCE_BRANCH_SHA" --to "$CI_COMMIT_SHA"
-    - "$TRACE_BIN" notes push origin
+    - |
+      git config user.name "${GITLAB_USER_NAME:-Trace CI}"
+      git config user.email "${GITLAB_USER_EMAIL:-trace-ci@${CI_SERVER_HOST:-localhost}}"
+      "$TRACE_BIN" notes fetch origin || true
+
+      # Resolve the merged MR's source base..head range (for squash/rebase merges).
+      FROM_RANGE=""
+      API_TOKEN="${TRACE_GITLAB_TOKEN:-${TRACE_PUSH_TOKEN:-}}"
+      if [ -n "$API_TOKEN" ] && command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+        MR_JSON=$(curl -fsSL -H "PRIVATE-TOKEN: $API_TOKEN" \
+          "$CI_API_V4_URL/projects/$CI_PROJECT_ID/repository/commits/$CI_COMMIT_SHA/merge_requests" || true)
+        if [ -n "$MR_JSON" ]; then
+          MR_IID=$(printf '%s' "$MR_JSON" | jq -r 'map(select(.state == "merged")) | .[0].iid // empty')
+          if [ -n "$MR_IID" ]; then
+            MR_DETAIL=$(curl -fsSL -H "PRIVATE-TOKEN: $API_TOKEN" \
+              "$CI_API_V4_URL/projects/$CI_PROJECT_ID/merge_requests/$MR_IID" || true)
+            MR_BASE=$(printf '%s' "$MR_DETAIL" | jq -r '.diff_refs.base_sha // empty')
+            MR_HEAD=$(printf '%s' "$MR_DETAIL" | jq -r '.sha // empty')
+            if [ -n "$MR_HEAD" ]; then
+              git cat-file -e "${MR_HEAD}^{commit}" 2>/dev/null || git fetch --quiet --no-tags origin "refs/merge-requests/$MR_IID/head" || true
+              if [ -n "$MR_BASE" ] && git cat-file -e "${MR_BASE}^{commit}" 2>/dev/null; then
+                FROM_RANGE="${MR_BASE}..${MR_HEAD}"
+              else
+                FROM_RANGE="$MR_HEAD"
+              fi
+            fi
+          fi
+        fi
+      fi
+      if [ -z "$FROM_RANGE" ]; then
+        # Fallback: standard merge commit carrying second parent, otherwise nothing to carry.
+        if SECOND_PARENT=$(git rev-parse --verify "${CI_COMMIT_SHA}^2" 2>/dev/null); then
+          FIRST_PARENT=$(git rev-parse --verify "${CI_COMMIT_SHA}^1")
+          FROM_RANGE="${FIRST_PARENT}..${SECOND_PARENT}"
+        else
+          echo "trace: no merged MR source range found for $CI_COMMIT_SHA; skipping notes carry"
+          exit 0
+        fi
+      fi
+
+      TO_RANGE="$CI_COMMIT_SHA"
+      if [ -n "${CI_COMMIT_BEFORE_SHA:-}" ] && [ "$CI_COMMIT_BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+        if git cat-file -e "${CI_COMMIT_BEFORE_SHA}^{commit}" 2>/dev/null; then
+          TO_RANGE="${CI_COMMIT_BEFORE_SHA}..${CI_COMMIT_SHA}"
+        fi
+      fi
+
+      "$TRACE_BIN" notes carry --from "$FROM_RANGE" --to "$TO_RANGE"
+
+      if [ -z "${TRACE_PUSH_TOKEN:-}" ]; then
+        echo "trace: TRACE_PUSH_TOKEN is not set; set a Project/Group Access Token with write_repository scope to push refs/notes/trace" >&2
+        exit 1
+      fi
+      PUSH_REMOTE="https://oauth2:${TRACE_PUSH_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+      GIT_CONFIG_COUNT=1 \
+      GIT_CONFIG_KEY_0="remote.origin.pushurl" \
+      GIT_CONFIG_VALUE_0="$PUSH_REMOTE" \
+        "$TRACE_BIN" notes push origin

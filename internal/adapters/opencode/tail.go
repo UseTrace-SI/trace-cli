@@ -20,8 +20,8 @@ import (
 // pollCursor retains fingerprints in an overlap window to tolerate updates
 // committed out of timestamp order, including within the same millisecond.
 type pollCursor struct {
-	updated   int64
-	seen      map[string]seenPart
+	updated int64
+	seen    map[string]seenPart
 	// v2 is OpenCode 2.x's layout (session_v2, session_message, session_part).
 	v2        bool
 	hasParent bool

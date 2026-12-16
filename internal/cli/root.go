@@ -9,8 +9,12 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// cliVersion holds the active binary version set by Execute.
+var cliVersion = "dev"
+
 func Execute(version, commit, date string) int {
 	version = effectiveVersion(version)
+	cliVersion = version
 	var jsonOutput bool
 	var repoPath string
 	root := &cobra.Command{
@@ -20,7 +24,7 @@ func Execute(version, commit, date string) int {
 		SilenceErrors: true,
 		RunE: func(c *cobra.Command, _ []string) error {
 			if isInteractiveTTY() {
-				return runTUI(repoPath)
+				return runTUI(repoPath, c)
 			}
 			return c.Help()
 		},
@@ -64,7 +68,7 @@ func Execute(version, commit, date string) int {
 	root.AddCommand(gcCommand(&repoPath, &jsonOutput))
 	root.AddCommand(updateCommand(&jsonOutput, version))
 	root.AddCommand(upgradeCommand(&jsonOutput, version))
-	root.AddCommand(exportCommand(&repoPath, &jsonOutput))
+	root.AddCommand(exportCommandWithVersion(&repoPath, &jsonOutput, version))
 	root.AddCommand(loginCommand(&repoPath, &jsonOutput))
 	root.AddCommand(logoutCommand(&repoPath, &jsonOutput))
 	root.AddCommand(whoamiCommand(&repoPath, &jsonOutput))
@@ -97,6 +101,7 @@ func Execute(version, commit, date string) int {
 	root.AddCommand(opCommand(&repoPath, &jsonOutput))
 	root.AddCommand(undoCommand(&repoPath, &jsonOutput))
 	root.AddCommand(reviewCommand(&repoPath, &jsonOutput))
+	root.AddCommand(agentHelpCommand(&repoPath, &jsonOutput))
 	root.AddCommand(pluginManagerCommand(&repoPath, &jsonOutput))
 	addPathPlugin(root, os.Args[1:])
 	executed, err := root.ExecuteC()

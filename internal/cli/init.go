@@ -123,6 +123,9 @@ func initCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				return err
 			}
 		}
+		if err := daemon.CheckTraceDir(root); err != nil {
+			return err
+		}
 		if err := os.MkdirAll(repo.TraceDir(root), 0700); err != nil {
 			return fmt.Errorf("creating trace directory: %w", err)
 		}

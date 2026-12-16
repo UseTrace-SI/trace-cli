@@ -19,6 +19,8 @@ test-sync-integration:
 	npm --prefix ../trace-platform run check
 lint:
 	python3 -c "import ast; from pathlib import Path; ast.parse(Path('scripts/companions_e2e.py').read_text()); ast.parse(Path('scripts/attribution_bench.py').read_text()); ast.parse(Path('scripts/search_eval.py').read_text()); ast.parse(Path('scripts/live_features.py').read_text())"
+	@files="$$(gofmt -l .)"; if [ -n "$$files" ]; then echo "gofmt required for:"; echo "$$files"; exit 1; fi
+	go mod tidy -diff
 	go vet ./...
 	staticcheck ./...
 e2e:

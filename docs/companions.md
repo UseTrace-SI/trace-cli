@@ -9,8 +9,11 @@ machine, expose their own MCP servers and work without an account.
 The [installer and the Homebrew formula](install.md) install both next to
 `trace`. When `trace-brain` and `trace-graph` are on `PATH`, the CLI offers
 them as `trace brain ...` and `trace graph ...`, refreshes them after
-completed turns and combines their results in `trace context` and the MCP
-tool `get_context`. Without them, every history command still works.
+completed turns, combines their results in `trace context`, `trace search`,
+and the MCP tools (`get_context`, `search`, `brain_check_stale`,
+`brain_export_markdown`, `graph_impact`, `graph_report`), and uses `trace-graph`
+to evaluate `max-unreviewed-ai-callers` in `trace policy check`. Without them,
+every history command still works.
 
 ```sh
 trace companions status                       # are both installed and current?
@@ -176,6 +179,13 @@ moved files with sufficient shared content; `trace graph compare --help`
 describes the current matching rules. This is a comparison of source
 structure, not type-aware behavioral analysis. `trace review --with-impact`
 uses the same command; see [independent review](review.md#impact-evidence-from-trace-graph).
+
+`trace policy check` evaluates `max-unreviewed-ai-callers` by running
+`trace-graph --db DB --repo ROOT query --where file=PATH --json` and
+`trace-graph --db DB --repo ROOT impact SYMBOL_ID --direction callers --json`
+against the repository's regular graph database (unless `--graph-impact FILE`
+is passed). It fails closed whenever `trace-graph` or its index is unavailable,
+invalid or returns an error.
 
 `trace brain documents sync --root /path/to/docs` ingests local text files and
 bounded DOCX main-body text into Brain. It uses the existing source

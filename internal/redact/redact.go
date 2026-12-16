@@ -14,9 +14,8 @@ var patterns = []struct {
 	rx   *regexp.Regexp
 }{
 	{"private", regexp.MustCompile(`(?is)<private>.*?</private>`)},
-	{"private-key", regexp.MustCompile(`(?s)(-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----.*?(?:-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|\z)|-----BEGIN PGP PRIVATE KEY BLOCK-----.*?(?:-----END PGP PRIVATE KEY BLOCK-----|\z))`)},
+	{"private-key", regexp.MustCompile(`(?s)(-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----(?:[^-]|-{1,4}[^-])*(?:-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|-{1,4}$)?|-----BEGIN PGP PRIVATE KEY BLOCK-----(?:[^-]|-{1,4}[^-])*(?:-----END PGP PRIVATE KEY BLOCK-----|-{1,4}$)?)`)},
 	{"aws-key", token(`(?:AKIA|ASIA)[A-Z0-9]{16}\b`)},
-	{"trace-token", token(`trace_[A-Za-z0-9_-]{43}\b`)},
 	{"github-token", token(`(?:ghp_|gho_|ghu_|ghs_|ghr_|github_pat_)[A-Za-z0-9_]{20,}\b`)},
 	{"slack-token", token(`xox[abeoprs]-[A-Za-z0-9-]{10,}\b|xapp-[0-9]-[A-Za-z0-9-]{10,}\b`)},
 	{"slack-webhook", token(`https://hooks\.slack\.com/(?:services|workflows|triggers)/[A-Za-z0-9/_-]{20,}`)},
@@ -36,6 +35,7 @@ var patterns = []struct {
 	{"pypi-token", token(`pypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{50,}`)},
 	{"azure-client-secret", token(`[A-Za-z0-9_~.]{3}[0-9]Q~[A-Za-z0-9_~.-]{31,34}`)},
 	{"atlassian-token", token(`ATATT3[A-Za-z0-9_=-]{180,}`)},
+	{"trace-token", token(`trace_[A-Za-z0-9_-]{43}`)},
 	{"url-password", regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s:/@]*:[^\s@/]+@`)},
 	// An HTTP Authorization header value: the scheme and an RFC 6750 token
 	// (Basic credentials are base64, a subset). The credential needs a digit
@@ -67,7 +67,6 @@ var patternHints = map[string][]string{
 	"private":             {"</"},
 	"private-key":         {"PRIVATE KEY-----", "PGP PRIVATE KEY BLOCK-----"},
 	"aws-key":             {"AKIA", "ASIA"},
-	"trace-token":         {"trace_"},
 	"github-token":        {"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"},
 	"slack-token":         {"xox", "xapp-"},
 	"slack-webhook":       {"hooks.slack.com/"},
@@ -85,6 +84,7 @@ var patternHints = map[string][]string{
 	"pypi-token":          {"pypi-AgEIcHlwaS5vcmc"},
 	"azure-client-secret": {"Q~"},
 	"atlassian-token":     {"ATATT3"},
+	"trace-token":         {"trace_"},
 	"url-password":        {"://"},
 	"auth-header":         {"uthorization", "UTHORIZATION"},
 }

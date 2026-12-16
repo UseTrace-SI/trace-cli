@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -64,6 +65,10 @@ type installMethod struct {
 // detectInstallMethod infers how this executable was installed from where it
 // lives (after resolving symlinks) and how it was built.
 func detectInstallMethod(exe string, info *debug.BuildInfo, home string, getenv func(string) string) installMethod {
+	return detectInstallMethodForOS(runtime.GOOS, exe, info, home, getenv)
+}
+
+func detectInstallMethodForOS(goos, exe string, info *debug.BuildInfo, home string, getenv func(string) string) installMethod {
 	resolved := exe
 	if r, err := filepath.EvalSymlinks(exe); err == nil {
 		resolved = r
@@ -78,7 +83,7 @@ func detectInstallMethod(exe string, info *debug.BuildInfo, home string, getenv 
 	case info != nil && info.Main.Path == traceModulePath && info.Main.Sum != "":
 		// Only `go install module@version` records a module checksum.
 		m.Kind = methodGo
-	case sameDir(m.Dir, installerDefaultDir(home)) || (getenv("TRACE_INSTALL_DIR") != "" && sameDir(m.Dir, getenv("TRACE_INSTALL_DIR"))) || hasInstallerAlias(m.Dir):
+	case sameDir(m.Dir, installerDefaultDirForOS(goos, home, getenv)) || (getenv("TRACE_INSTALL_DIR") != "" && sameDir(m.Dir, getenv("TRACE_INSTALL_DIR"))) || hasInstallerAliasForOS(goos, m.Dir):
 		m.Kind = methodInstaller
 	case sameDir(m.Dir, goBinDir(home, getenv)):
 		m.Kind = methodGo
@@ -86,19 +91,69 @@ func detectInstallMethod(exe string, info *debug.BuildInfo, home string, getenv 
 	return m
 }
 
-// installerDefaultDir matches scripts/install.sh's default --install-dir.
-func installerDefaultDir(home string) string {
+// installerDefaultDirForOS matches install.sh's (~/.local/bin) and
+// install.ps1's (%LOCALAPPDATA%\Programs\Trace\bin) default install directories.
+func installerDefaultDirForOS(goos, home string, getenv func(string) string) string {
+	if goos == "windows" {
+		if localAppData := getenv("LOCALAPPDATA"); localAppData != "" {
+			return filepath.Join(localAppData, "Programs", "Trace", "bin")
+		}
+		if home != "" {
+			return filepath.Join(home, "AppData", "Local", "Programs", "Trace", "bin")
+		}
+		return ""
+	}
 	if home == "" {
 		return ""
 	}
 	return filepath.Join(home, ".local", "bin")
 }
 
-// hasInstallerAlias reports the `trc -> trace` relative symlink the hosted
-// installer creates next to the executable.
-func hasInstallerAlias(dir string) bool {
+// hasInstallerAliasForOS reports the `trc -> trace` symlink (Unix) or
+// `trc.exe` hardlink/copy of `trace.exe` (Windows) created by the installer.
+func hasInstallerAliasForOS(goos, dir string) bool {
+	if goos == "windows" {
+		tracePath := filepath.Join(dir, "trace.exe")
+		trcPath := filepath.Join(dir, "trc.exe")
+		tInfo, err := os.Stat(tracePath)
+		if err != nil || !tInfo.Mode().IsRegular() {
+			return false
+		}
+		aInfo, err := os.Stat(trcPath)
+		if err != nil || !aInfo.Mode().IsRegular() {
+			return false
+		}
+		if os.SameFile(tInfo, aInfo) {
+			return true
+		}
+		if tInfo.Size() != aInfo.Size() || tInfo.Size() == 0 {
+			return false
+		}
+		h1, err := fileSHA256(tracePath)
+		if err != nil {
+			return false
+		}
+		h2, err := fileSHA256(trcPath)
+		return err == nil && h1 == h2
+	}
 	target, err := os.Readlink(filepath.Join(dir, "trc"))
 	return err == nil && target == "trace"
+}
+
+func fileSHA256(path string) ([sha256.Size]byte, error) {
+	var zero [sha256.Size]byte
+	f, err := os.Open(path)
+	if err != nil {
+		return zero, err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return zero, err
+	}
+	var sum [sha256.Size]byte
+	copy(sum[:], h.Sum(nil))
+	return sum, nil
 }
 
 func goBinDir(home string, getenv func(string) string) string {

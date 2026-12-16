@@ -104,7 +104,7 @@ func checkoutMatchesGitHubPR(ctx context.Context, root, repository, option strin
 		return fmt.Errorf("listing local Git remotes for %s: %w", option, err)
 	}
 	for name := range strings.Lines(remotes) {
-		rawURL, err := reviewGit(ctx, root, "remote", "get-url", "--", strings.TrimSuffix(name, "\n"))
+		rawURL, err := reviewGit(ctx, root, "remote", "get-url", "--", strings.TrimSpace(name))
 		if err != nil {
 			continue
 		}

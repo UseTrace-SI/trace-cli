@@ -89,6 +89,27 @@ func TestInstallMethodDetection(t *testing.T) {
 			}
 		})
 	}
+
+	// Windows install detection: %LOCALAPPDATA%\Programs\Trace\bin and trc.exe copy/hardlink.
+	localAppData := filepath.Join(base, "localappdata")
+	winDefault := writeExecutable(t, filepath.Join(localAppData, "Programs", "Trace", "bin", "trace.exe"))
+	if got := detectInstallMethodForOS("windows", winDefault, localBuild, home, env("LOCALAPPDATA", localAppData)); got.Kind != methodInstaller {
+		t.Fatalf("windows default dir = %+v, want %s", got, methodInstaller)
+	}
+	winCopyDir := filepath.Join(base, "win-copy")
+	winTrace := writeExecutable(t, filepath.Join(winCopyDir, "trace.exe"))
+	writeExecutable(t, filepath.Join(winCopyDir, "trc.exe"))
+	if got := detectInstallMethodForOS("windows", winTrace, localBuild, home, noEnv); got.Kind != methodInstaller {
+		t.Fatalf("windows trc.exe copy = %+v, want %s", got, methodInstaller)
+	}
+	winHardlinkDir := filepath.Join(base, "win-link")
+	winTraceLink := writeExecutable(t, filepath.Join(winHardlinkDir, "trace.exe"))
+	if err := os.Link(winTraceLink, filepath.Join(winHardlinkDir, "trc.exe")); err != nil {
+		t.Fatal(err)
+	}
+	if got := detectInstallMethodForOS("windows", winTraceLink, localBuild, home, noEnv); got.Kind != methodInstaller {
+		t.Fatalf("windows trc.exe hardlink = %+v, want %s", got, methodInstaller)
+	}
 }
 
 func TestUpgradeInstructions(t *testing.T) {

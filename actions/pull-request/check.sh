@@ -83,7 +83,7 @@ if [ "${PR_COMMENT:-true}" = true ]; then
   } > "$body"
   jq -Rs '{body: .}' < "$body" > "$body.json"
   existing=$(gh api "repos/$repo/issues/$number/comments" --paginate \
-    --jq "map(select(.body | startswith(\"$marker\"))) | .[0].id // empty" | head -n 1)
+    --jq "map(select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\")))) | .[0].id // empty" | head -n 1)
   if [ -n "$existing" ]; then
     gh api --method PATCH "repos/$repo/issues/comments/$existing" --input "$body.json" >/dev/null ||
       echo "::warning::Could not update the pull request comment (a pull request from a fork has a read-only token)."

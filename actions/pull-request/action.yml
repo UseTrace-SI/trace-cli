@@ -11,7 +11,7 @@ inputs:
     required: false
     default: ${{ github.token }}
   trace-version:
-    description: Trace release to install, such as v0.0.4, or latest.
+    description: Trace release to install, such as v0.0.2, or latest.
     required: false
     default: latest
   comment:

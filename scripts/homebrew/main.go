@@ -15,7 +15,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/release"
 )
 
-var versionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$`)
+var versionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$`)
 
 func formula(version string, checksums []byte) ([]byte, error) {
 	if !versionPattern.MatchString(version) {
@@ -38,7 +38,7 @@ func formula(version string, checksums []byte) ([]byte, error) {
 		if _, exists := known[name]; exists {
 			return nil, fmt.Errorf("duplicate checksum for %s", name)
 		}
-		known[name] = fields[0]
+		known[name] = strings.ToLower(fields[0])
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, fmt.Errorf("reading checksums: %w", err)
@@ -48,13 +48,14 @@ func formula(version string, checksums []byte) ([]byte, error) {
 	b.WriteString("  desc \"Local coding-agent history and rewind\"\n")
 	b.WriteString("  homepage \"https://usetrace.si\"\n")
 	fmt.Fprintf(&b, "  version %q\n", version)
+	b.WriteString("  license \"Apache-2.0\"\n")
 	// Homebrew compares version_scheme before the version, so the 0.0.1
 	// line (epoch 1) upgrades installs of 1.1.0-solo.N (epoch 0) even
 	// though its number is lower.
 	if release.DefaultEpoch > 0 {
 		fmt.Fprintf(&b, "  version_scheme %d\n", release.DefaultEpoch)
 	}
-	b.WriteString("  license \"Apache-2.0\"\n\n")
+	b.WriteString("\n  livecheck do\n    url \"https://usetrace.si/stack.json\"\n    strategy :json do |json|\n      json[\"version\"]\n    end\n  end\n\n")
 	for _, osName := range []string{"darwin", "linux"} {
 		platform := "macos"
 		if osName == "linux" {
@@ -74,8 +75,8 @@ func formula(version string, checksums []byte) ([]byte, error) {
 		}
 		b.WriteString("  end\n\n")
 	}
-	b.WriteString("  def install\n    bin.install \"trace\", \"trace-brain\", \"trace-graph\"\n    bin.install_symlink bin/\"trace\" => \"trc\"\n    generate_completions_from_executable(bin/\"trace\", \"completion\")\n    generate_completions_from_executable(bin/\"trace-brain\", \"completion\")\n    generate_completions_from_executable(bin/\"trace-graph\", \"completion\")\n  end\n\n")
-	b.WriteString("  test do\n    assert_match version.to_s, shell_output(\"#{bin}/trace version\")\n    assert_match version.to_s, shell_output(\"#{bin}/trace-brain version\")\n    assert_match version.to_s, shell_output(\"#{bin}/trace-graph version\")\n  end\n")
+	b.WriteString("  def install\n    bin.install \"trace\", \"trace-brain\", \"trace-graph\"\n    bin.install_symlink bin/\"trace\" => \"trc\"\n    prefix.install \"THIRD_PARTY_NOTICES\"\n    generate_completions_from_executable(bin/\"trace\", \"completion\")\n    generate_completions_from_executable(bin/\"trace-brain\", \"completion\")\n    generate_completions_from_executable(bin/\"trace-graph\", \"completion\")\n  end\n\n")
+	b.WriteString("  test do\n    assert_match version.to_s, shell_output(\"#{bin}/trace version\")\n    assert_match version.to_s, shell_output(\"#{bin}/trc version\")\n    assert_match version.to_s, shell_output(\"#{bin}/trace-brain version\")\n    assert_match version.to_s, shell_output(\"#{bin}/trace-graph version\")\n  end\n")
 	b.WriteString("end\n")
 	return []byte(b.String()), nil
 }

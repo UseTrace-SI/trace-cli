@@ -21,6 +21,7 @@ import (
 
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 	"github.com/UseTrace-SI/trace-cli/internal/store"
 )
@@ -233,7 +234,7 @@ func saveState(path string, state State) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(f.Name(), path); err != nil {
+	if err := platform.ReplaceFile(f.Name(), path); err != nil {
 		return fmt.Errorf("saving sync state: %w", err)
 	}
 	return nil

@@ -23,7 +23,7 @@ func detachDaemon(cmd *exec.Cmd, _ string) { platform.Detach(cmd) }
 // daemonCommandLine reports whether command is the command line of the
 // daemon that serves root.
 func daemonCommandLine(command, root string) bool {
-	return strings.Contains(command, "--repo "+root) && strings.HasSuffix(command, " daemon")
+	return strings.HasSuffix(command, " --repo "+root+" daemon") || command == "--repo "+root+" daemon"
 }
 
 // socketUnavailable reports whether err, returned by listening on the

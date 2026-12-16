@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -86,5 +87,38 @@ func TestPutGet(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestChunksRejectsOversizedManifestBeforeUnmarshal(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := Hash(strings.Repeat("a", 64))
+	p, err := s.objectPath(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+		t.Fatal(err)
+	}
+	// Write a >8 MiB file starting with '{' (invalid JSON at truncation point).
+	// Size check must fire BEFORE json.Unmarshal.
+	oversized := make([]byte, 8*1024*1024+128)
+	oversized[0] = '{'
+	for i := 1; i < len(oversized); i++ {
+		oversized[i] = ' '
+	}
+	if err := os.WriteFile(p, oversized, 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.Chunks(h)
+	if err == nil || !strings.Contains(err.Error(), "exceeds 8 MiB") {
+		t.Fatalf("Chunks(oversized) err = %v, want 'exceeds 8 MiB'", err)
+	}
+	_, err = s.Get(h)
+	if err == nil || !strings.Contains(err.Error(), "exceeds 8 MiB") {
+		t.Fatalf("Get(oversized) err = %v, want 'exceeds 8 MiB'", err)
 	}
 }

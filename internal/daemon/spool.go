@@ -17,6 +17,7 @@ import (
 
 	"github.com/UseTrace-SI/trace-cli/internal/event"
 	"github.com/UseTrace-SI/trace-cli/internal/platform"
+	"github.com/UseTrace-SI/trace-cli/internal/redact"
 )
 
 const (
@@ -562,7 +563,7 @@ func ingestOverflow(dir string, consume func(event.Event) error, giveUp func(fra
 			continue
 		}
 		path := filepath.Join(pending, entry.Name())
-		f, err := os.Open(path)
+		f, err := openStateFile(path, os.O_RDONLY)
 		if os.IsNotExist(err) {
 			continue
 		}
@@ -583,10 +584,18 @@ func ingestOverflow(dir string, consume func(event.Event) error, giveUp func(fra
 			events, decodeErr = decodeFrame(b)
 		}
 		if len(b) > 4<<20 || decodeErr != nil {
-			// Preserve the original file for inspection, but keep it out of the
-			// ready queue so it cannot prevent later frames from being read.
-			if err := os.Rename(path, path+".invalid"); err != nil {
+			// Redact and bound invalid payloads before writing .invalid so
+			// unredacted secrets or oversized blobs never persist on disk.
+			bounded := b
+			if len(bounded) > 4<<20 {
+				bounded = bounded[:4<<20]
+			}
+			redacted := (redact.Redactor{}).Text(string(bounded))
+			if err := WriteStateFile(path+".invalid", []byte(redacted)); err != nil {
 				return fmt.Errorf("quarantining pending spool frame: %w", err)
+			}
+			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+				return fmt.Errorf("removing quarantined pending spool frame: %w", err)
 			}
 			continue
 		}

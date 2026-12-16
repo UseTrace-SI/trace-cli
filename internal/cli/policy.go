@@ -29,7 +29,8 @@ func policyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			"gate), or from --policy-rev or --policy FILE, attributes the lines the range added as `trace report` does, and " +
 			"checks them. Trusted keys are read from " + notesig.TrustFile + " at the same commit as the policy. Rules, one per line: require-signed-notes; max-ai-share PERCENT% [GLOB]; forbid-agent AGENT [GLOB]; " +
 			"forbid-model MODEL-PATTERN [GLOB]; require-review GLOB (AI lines need --approved from a verified review gate, or " +
-			"a Reviewed-by trailer when --trust-review-trailers is explicitly set). It exits 2 when a rule is broken and 1 on any other error.",
+			"a Reviewed-by trailer when --trust-review-trailers is explicitly set); max-unreviewed-ai-callers N [GLOB] (fails closed if trace-graph impact is unavailable unless --graph-impact is provided); " +
+			"require-tests-on-ai-impact [GLOB]; protect-agent-configs. It exits 2 when a rule is broken and 1 on any other error.",
 		Args: cobra.NoArgs, SilenceUsage: true,
 		RunE: func(c *cobra.Command, _ []string) error {
 			if *jsonOutput {

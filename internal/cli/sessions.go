@@ -38,7 +38,7 @@ func sessionsCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}
 		defer e.Close()
 		if tree {
-			trees, err := traceotel.BuildSessionTrees(e.DB.DB, "", limit)
+			trees, err := traceotel.BuildSessionTrees(c.Context(), e.DB.DB, "", limit)
 			if err != nil {
 				return err
 			}
