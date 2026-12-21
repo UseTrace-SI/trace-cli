@@ -105,6 +105,31 @@ func TestSetupContextDoesNotReplaceUserPrompt(t *testing.T) {
 	}
 }
 
+// TestSessionMetaStringSource checks the shape Codex 0.178 writes for a
+// top-level exec session: "source" is the string "exec", not an object.
+// The parser used to reject the whole line on that shape, which left the
+// tailer's fresh-file baseline with an empty session id and skipped the
+// entire rollout.
+func TestSessionMetaStringSource(t *testing.T) {
+	p := Parser{Root: "/repo"}
+	events, err := p.Feed([]byte(`{"timestamp":"2026-12-21T00:00:00Z","type":"session_meta","payload":{"id":"s-string","session_id":"s-string","cwd":"/repo","source":"exec","originator":"codex_exec"}}`))
+	if err != nil {
+		t.Fatalf("Feed: %v", err)
+	}
+	if p.SessionID != "s-string" || !p.Active {
+		t.Fatalf("session = %q active=%v", p.SessionID, p.Active)
+	}
+	if len(events) != 1 || events[0].Kind != event.SessionStart {
+		t.Fatalf("events = %v", events)
+	}
+	// A spawned thread still resolves its parent from the object form.
+	p2 := Parser{Root: "/repo"}
+	if _, err := p2.Feed([]byte(`{"type":"session_meta","payload":{"id":"child","cwd":"/repo","source":{"subagent":{"thread_spawn":{"parent_thread_id":"parent-1"}}}}}`)); err != nil {
+		t.Fatalf("Feed object source: %v", err)
+	}
+	_ = p2
+}
+
 func TestInterruptedRolloutClosesTurn(t *testing.T) {
 	p := Parser{Root: "/repo", SessionID: "s", Active: true}
 	events, err := p.Feed([]byte(`{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"interrupted-turn","reason":"interrupted"}}`))

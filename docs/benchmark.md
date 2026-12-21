@@ -23,7 +23,7 @@ setup installs. Each tool's lines are read from its own blame command.
 | Tool | Version | Source checked | Records through | Lines read from |
 | --- | --- | --- | --- | --- |
 | Trace | 0.0.2 development source | this repository | `trace hook claude-code` | `trace blame --json` |
-| Git AI | 1.7.7 (release binary, SHA256SUMS verified) | tag v1.7.7, `cb36be4` | `git-ai checkpoint claude --hook-input stdin` on PreToolUse and PostToolUse, plus the daemon via trace2 | `git-ai blame --json` |
+| Git AI | 1.7.8 (release binary, SHA256SUMS verified) | tag v1.7.8, `f0ca6c7` | `git-ai checkpoint claude --hook-input stdin` on PreToolUse and PostToolUse, plus the daemon via trace2 | `git-ai blame --json` |
 | agentdiff | 0.1.30 (crates.io, checksum verified, built from the crate) | crate 0.1.30 | `capture-claude.py` on PostToolUse; Git hooks from `agentdiff init` | `agentdiff blame` |
 
 Scripts: `make bench` runs `scripts/attribution_bench.py` for Trace;
@@ -108,6 +108,17 @@ authorship" (`cmd/entire/cli/attribution.go`, commit `f8ab5d0`, 13 December
 touched a line links a checkpoint, so every line of an agent commit counts,
 human lines included. A line-authorship benchmark would measure something
 Entire does not claim to do.
+
+**Re-run on 21 December 2026 against Git AI 1.7.8** (tag `f0ca6c7`): identical
+to 1.7.7 on every scenario — 14 of 16 agent lines, 8 of 11 human lines marked
+AI, including the formatter scenario and `git mv`. The 1.7.8 release notes
+claim rename-before-commit and fast-forward attribution fixes, but this
+benchmark's `git mv` uses a committed rename, which 1.7.7 already followed;
+the false-human-line pattern comes from edge extension, which 1.7.8 does
+not change. agentdiff remains at 0.1.30 (no newer crate as of 21 December
+2026), so its numbers are unchanged. Trace's own `make bench` was re-run on
+the same day and still keeps 16 of 16 agent lines with 0 of 11 human lines
+marked AI.
 
 ## Limits of this comparison
 

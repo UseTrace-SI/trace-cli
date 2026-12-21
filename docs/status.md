@@ -31,7 +31,7 @@ from automated offline checks, so you can judge how much to rely on each part.
 | Factory Droid | Real Linux capture with `droid exec` (Droid 1.29.0, two self-hosted models), file edit, completed turn and keyframe | Any live run on macOS; interruption, resume and subagents; project and user-wide hooks together |
 | OpenCode | Real Linux capture of OpenCode 2.4.5 through the per-repository database reader, file edit, completed turn and keyframe | Any live run on macOS; interruption and resume; the user-wide observer plugin |
 | Antigravity CLI | Real Linux capture of 1.5.26 in an interactive session, file edit, completed turn and keyframe | Any live run on macOS; interruption and resume; print mode (`agy -p`) |
-| Codex (Preview in 0.0.2) | Earlier builds: real macOS rollout capture, active-turn interruption, daemon crash and restart, same-thread resume and exact file restoration. *After 0.0.1:* real Linux rollout capture of codex-cli 0.174.0 (file edit, completed turn and keyframe) | Interruption and resume on Linux; a separate acceptance run in trusted-hook mode |
+| Codex | Real macOS rollout capture, active-turn interruption, daemon crash and restart, same-thread resume and exact file restoration. Real Linux rollout capture of codex-cli 0.174.0 (file edit, completed turn and keyframe) and of codex-cli 0.178.0 on 21 December 2026 (`scripts/live_acceptance.py`, rollout mode) | Interruption and resume on Linux; a separate acceptance run in trusted-hook mode |
 | All other adapters, SDK bridges, headless launchers and the ACP proxy | Preview | The same live lifecycle and delivery checks, required before an integration is labeled Verified |
 
 [Agent integrations](agents.md) lists every adapter with its setup and known

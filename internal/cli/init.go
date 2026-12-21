@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/UseTrace-SI/trace-cli/internal/adapters"
+	"github.com/UseTrace-SI/trace-cli/internal/brief"
 	"github.com/UseTrace-SI/trace-cli/internal/daemon"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
@@ -128,6 +129,16 @@ func initCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}
 		if err := os.MkdirAll(repo.TraceDir(root), 0700); err != nil {
 			return fmt.Errorf("creating trace directory: %w", err)
+		}
+		// The session brief is on by default for repositories initialized
+		// since 0.0.3: the daemon starts writing .trace/brief.md after the
+		// first turn, and a starting session gets it without a separate
+		// opt-in. Repos initialized before this default keep their state;
+		// `trace config set session-brief off` turns it off anywhere.
+		// Set it here, before the daemon start, so a failed daemon start
+		// does not lose the default on a retry.
+		if err := brief.SetEnabled(root, true); err != nil {
+			return err
 		}
 		if err := addExclude(root); err != nil {
 			return err

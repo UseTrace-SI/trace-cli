@@ -41,7 +41,7 @@ from recording; previously captured history can still sync.
 Manual memories and raw companion SQLite files are excluded from derived uploads.
 Revoking a device does not delete uploaded history.
 
-With `trace config set session-brief on` (off by default), a starting Claude Code,
+With the session brief on (on by default for repositories initialized since 0.0.3), a starting Claude Code,
 Codex or Gemini CLI session receives `.trace/brief.md`: redacted first sentences
 of recent prompts, the last turn's open todos, changed file names, open review
 findings and, with Trace Brain, recorded decisions. That text becomes part of the

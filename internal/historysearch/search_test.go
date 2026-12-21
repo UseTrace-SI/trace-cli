@@ -132,6 +132,37 @@ func TestSearchRanking(t *testing.T) {
 	}
 }
 
+func TestFuzzyVariantsMorphology(t *testing.T) {
+	for _, tc := range []struct {
+		word string
+		want []string // exact set, any order beyond the first
+	}{
+		{"restart", []string{"restart", "restarts", "restarting", "restarted"}},
+		{"retry", []string{"retry", "retries"}},
+		{"tokeniser", []string{"tokeniser", "tokenizer"}},
+		{"tokenizer", []string{"tokenizer", "tokeniser"}},
+		{"rank", []string{"rank", "ranks", "ranking", "ranked"}},
+		{"503", []string{"503"}},
+		{"sign-in", []string{"sign-in"}},
+	} {
+		got := fuzzyVariants(tc.word)
+		if len(got) == 0 || got[0] != tc.word {
+			t.Fatalf("fuzzyVariants(%q) = %v, first must be the word", tc.word, got)
+		}
+		for _, w := range tc.want {
+			found := false
+			for _, g := range got {
+				if strings.EqualFold(g, w) {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("fuzzyVariants(%q) = %v, missing %q", tc.word, got, w)
+			}
+		}
+	}
+}
+
 func TestSearchFuzzyMatchesPrefixes(t *testing.T) {
 	db := seed(t, []string{"handle expired tokens in the login flow", "tokenizer cleanup"}, nil)
 	if got := steps(t, db, Options{Query: "token"}); len(got) != 0 {

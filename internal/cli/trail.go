@@ -401,6 +401,6 @@ func trailCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	cmd.AddCommand(create, list, show, update, closeCmd, extend,
 		trailReviewCommand(repoPath, jsonOutput), trailFindingsCommand(repoPath, jsonOutput), trailFindingCommand(repoPath, jsonOutput),
 		trailEvalCommand(repoPath, jsonOutput), trailEvalsCommand(repoPath, jsonOutput), trailGateCommand(repoPath, jsonOutput),
-		trailStatsCommand(repoPath, jsonOutput), trailStackCommand(repoPath, jsonOutput), trailOpenCommand(repoPath, jsonOutput))
+		trailStatsCommand(repoPath, jsonOutput), trailStackCommand(repoPath, jsonOutput), trailWatchCommand(repoPath, jsonOutput), trailOpenCommand(repoPath, jsonOutput))
 	return cmd
 }

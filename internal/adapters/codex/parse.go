@@ -43,15 +43,13 @@ func (p *Parser) Feed(line []byte) ([]event.Event, error) {
 		ID              string `json:"id"`
 		SessionID       string `json:"session_id"`
 		ParentSessionID string `json:"parent_session_id"`
-		Source          *struct {
-			Subagent *struct {
-				ThreadSpawn *struct {
-					ParentThreadID string `json:"parent_thread_id"`
-				} `json:"thread_spawn"`
-			} `json:"subagent"`
-		} `json:"source"`
-		CWD     string `json:"cwd"`
-		Role    string `json:"role"`
+		// Codex writes source as a plain string ("exec", "cli") for
+		// top-level sessions and as an object {"subagent": ...} for
+		// spawned threads. Keep both shapes so a string source never
+		// rejects the whole rollout line.
+		Source  json.RawMessage `json:"source"`
+		CWD     string          `json:"cwd"`
+		Role    string          `json:"role"`
 		Content []struct {
 			Type string `json:"type"`
 			Text string `json:"text"`
@@ -79,8 +77,17 @@ func (p *Parser) Feed(line []byte) ([]event.Event, error) {
 			p.SessionID = x.ID
 		}
 		parentSID := x.ParentSessionID
-		if parentSID == "" && x.Source != nil && x.Source.Subagent != nil && x.Source.Subagent.ThreadSpawn != nil {
-			parentSID = x.Source.Subagent.ThreadSpawn.ParentThreadID
+		if parentSID == "" && len(x.Source) > 0 {
+			var src struct {
+				Subagent *struct {
+					ThreadSpawn *struct {
+						ParentThreadID string `json:"parent_thread_id"`
+					} `json:"thread_spawn"`
+				} `json:"subagent"`
+			}
+			if err := json.Unmarshal(x.Source, &src); err == nil && src.Subagent != nil && src.Subagent.ThreadSpawn != nil {
+				parentSID = src.Subagent.ThreadSpawn.ParentThreadID
+			}
 		}
 		p.Active = filepath.Clean(x.CWD) == filepath.Clean(p.Root)
 		if !p.Active && filepath.IsAbs(x.CWD) {

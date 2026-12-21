@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/UseTrace-SI/trace-cli/internal/brief"
 	"github.com/UseTrace-SI/trace-cli/internal/repo"
 )
 
@@ -75,6 +76,44 @@ func TestInitializationComplete(t *testing.T) {
 				t.Fatalf("initializationComplete = %t, want %t", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestInitEnablesSessionBriefByDefault checks that a fresh `trace init`
+// turns the session brief on, so starting sessions receive recent history
+// without a separate `trace config set session-brief on`. The marker is
+// written before the daemon start, so the check holds even when the
+// daemon cannot start in a test process (EnsureRunning re-executes the
+// test binary, which is not a daemon).
+func TestInitEnablesSessionBriefByDefault(t *testing.T) {
+	root := t.TempDir()
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"config", "user.name", "Trace"},
+		{"config", "user.email", "trace@example.invalid"},
+	} {
+		if out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	t.Setenv("TRACE_HOME", t.TempDir())
+	rp := root
+	jo := false
+	cmd := initCommand(&rp, &jo)
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	if err := cmd.Execute(); err != nil && !bytes.Contains(out.Bytes(), []byte("daemon did not start")) {
+		t.Fatalf("trace init: %v\n%s", err, out.String())
+	}
+	if !brief.Enabled(root) {
+		t.Fatalf("trace init did not enable the session brief: %s", out.String())
+	}
+	if err := brief.SetEnabled(root, false); err != nil {
+		t.Fatal(err)
+	}
+	if brief.Enabled(root) {
+		t.Fatal("trace config set session-brief off path (SetEnabled) did not turn the brief off")
 	}
 }
 

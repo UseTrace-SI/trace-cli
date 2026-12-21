@@ -7,6 +7,34 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 While the version is below 1.0.0, minor and patch releases may change behavior,
 flags and file formats.
 
+## [Unreleased] - next: 0.0.3
+
+Changes after the 0.0.2 source (`234cb99`, pinned in the platform's
+`stack.lock.json`). They are not part of 0.0.2.
+
+### Added
+
+- **7-workspace TUI Command Center.** `trace tui` is now a Hub/Timeline/Trails/Brain/Graph/Sync/System command center with a 3-tier dynamic `/commands` omnibar, guided forms and watermark polling, over the same read-only state; `trace agent-help` prints the dynamic command guide. The TUI does not add a new dependency.
+- **`trace trail watch`.** Polls `trail stack` and prints it again only when a poll changes it (a pull request merged, closed, reopened, or changed head/base), stopping on merge/close or after `--polls` polls. Read-only, like `trail stack`; `--local` polls local branches only.
+
+### Fixed
+
+- **Codex capture on codex-cli 0.178.0.** The rollout parser rejected
+  `session_meta` lines whose `source` is a plain string (`"exec"`) instead
+  of an object, so the tailer's fresh-file baseline stored an empty session
+  id and skipped the whole rollout. Both shapes are now accepted, and
+  Codex is promoted from Preview to Verified (real Linux capture on 0.178.0
+  with `scripts/live_acceptance.py`).
+
+### Changed
+
+- **Session brief on by default.** `trace init` now enables the session brief, so a new repository hands recent recorded history to starting Claude Code, Codex and Gemini CLI sessions without a separate `trace config set session-brief on`. Repositories initialized before 0.0.3 keep their setting; `trace config set session-brief off` turns it off anywhere. The daemon writes the brief after the first turn.
+- **Fuzzy search finds inflected forms.** `--fuzzy` expands each word to its common inflections (`restart` finds `restarts`/`restarting`/`restarted`, `retry` finds `retries`, `tokeniser` finds `tokenizer`) in addition to prefixes. Exact search (no `--fuzzy`) is unchanged. On a 16-query labeled fixture, `--fuzzy` recall@5 goes from 0.81 to 1.00.
+
+### Performance
+
+- zstd decoder pooling and parallel independent file restores in `trace rewind`/`trace restore` paths.
+
 ## [0.0.2] - 2026-12-15
 
 0.0.2 is the current public release (source `234cb99`, pinned in the

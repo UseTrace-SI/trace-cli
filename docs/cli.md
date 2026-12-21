@@ -43,7 +43,7 @@ Contents: [commands](#commands) · [search and line lookup](#search-and-line-loo
 | `trace config get\|set commit-trailer [on\|off]` | Opt in to (or out of) `Trace-Turn:` [commit trailers](#commit-trailers); off by default |
 | `trace config get\|set notes [on\|off]` | Opt in to (or out of) automatic [commit notes](#commit-notes); off by default |
 | `trace config get\|set notes-intent [on\|off]` | Opt in to (or out of) each turn's one-line [intent](#turn-intent) in [commit notes](#commit-notes); off by default |
-| `trace config get\|set session-brief [on\|off]` | Opt in to (or out of) the [session brief](#session-brief) a new Claude Code, Codex or Gemini CLI session gets; off by default |
+| `trace config get\|set session-brief [on\|off]` | Turn the [session brief](#session-brief) a new Claude Code, Codex or Gemini CLI session gets on or off; on by default for repositories initialized since 0.0.3 |
 | `trace config get\|set otlp-endpoint [URL\|off]` | Set or clear the repository's default OTLP/HTTP traces collector URL used by `trace export --format otlp`; off by default |
 | `trace configure` | View or interactively change the repository settings |
 | `trace uninstall [--purge]` | Remove the repository's integrations, MCP entry, Git hooks and `trace notes setup` config and stop the daemon; `--purge` also deletes `.trace/` |
@@ -162,7 +162,7 @@ worktrees).
 
 ## Search and line lookup
 
-`trace search` checks recorded prompts, reasoning, and messages by default. Each word must match; use `|` within a word for alternatives, as in `trace search deadlock\|panic sqlite`. `--scope turns` searches prompts and reasoning; `--scope messages` searches conversation messages. `--edited-path 'src/**'` filters turns by paths recorded in their edits and can be used without search words. Search is case-insensitive. History results come newest first; `--rank relevance` orders them by BM25 relevance instead, ranking each turn by its best match in the searched prompts, reasoning and messages. `--fuzzy` matches each word as a prefix, so `token` also finds `tokens` and `tokenizer`. Turns imported with `trace import --from aider|continue` are searched too, interleaved by time or relevance: they have no step, so they are listed by session (`session <id>`, kind `imported_turn` in `--json`) and opened with `trace messages --session <id>`. The MCP history tools list recorded turns only, since they page by step.
+`trace search` checks recorded prompts, reasoning, and messages by default. Each word must match; use `|` within a word for alternatives, as in `trace search deadlock\|panic sqlite`. `--scope turns` searches prompts and reasoning; `--scope messages` searches conversation messages. `--edited-path 'src/**'` filters turns by paths recorded in their edits and can be used without search words. Search is case-insensitive. History results come newest first; `--rank relevance` orders them by BM25 relevance instead, ranking each turn by its best match in the searched prompts, reasoning and messages. `--fuzzy` matches each word as a prefix, so `token` also finds `tokens` and `tokenizer`, and expands inflected forms so `restart` also finds `restarts` and `restarting`, `retry` finds `retries`, and `tokeniser` finds `tokenizer`. Exact search (no `--fuzzy`) stays exact: `restart` does not find `restarts`. Turns imported with `trace import --from aider|continue` are searched too, interleaved by time or relevance: they have no step, so they are listed by session (`session <id>`, kind `imported_turn` in `--json`) and opened with `trace messages --session <id>`. The MCP history tools list recorded turns only, since they page by step.
 
 `--source` selects where to search: `all` (the default), `history`, `memory`, `code`, or a comma-separated set such as `history,memory`. History runs in process. Memory and code run the optional Brain and Graph companions (`trace-brain --db DB recall WORDS` and `trace-graph --db DB --repo ROOT query WORDS`) when they are installed and their index exists; each source has a 5-second deadline. A missing companion or index is reported as `unavailable`, not an error, and one failed source does not fail the others. `--compact` prints one line per result. `--json` prints the stable schema `{"query": ..., "sources": {"history": {"status": "ok|unavailable|error", "reason": ..., "results": [...]}}}`: only the requested sources appear, `results` is always an array, and field names are append-only. `--scope`, `--edited-path`, `--fuzzy`, `--all-repos` and `--rank` apply to history only; `--all-repos` searches history and does not query companions across repositories. `--limit` caps each source (default 20). The MCP `search_history` tool accepts the same `query`, `scope`, and `edited_path` inputs as history search, and the MCP `search` tool exposes the unified schema.
 
@@ -280,7 +280,7 @@ Each turn has a one-line intent: the first sentence of the first paragraph of it
 
 ## Session brief
 
-`trace config set session-brief on` writes `.trace/session-brief` and `.trace/brief.md`, a short summary of recent recorded history, most useful first:
+`trace init` turns the session brief on by default (repositories initialized earlier keep their setting; `trace config set session-brief off` turns it off anywhere). The brief is `.trace/brief.md`, a short summary of recent recorded history, most useful first:
 
 - the last six finished turns: agent, step, the first sentence of the prompt and up to four changed files;
 - open todos from the last turn, found as the [cross-agent resume](#cross-agent-resume) handoff finds them (unchecked items and "next steps");
@@ -504,6 +504,16 @@ review change. Pull requests chain into a tree when one's base ref is another's
 head ref, and the ones the trail reached are marked. Without `gh`, with
 `--local`, or when no commits are recorded, it shows the local view instead.
 Every command supports `--json`.
+
+`trail watch <trail> [--interval SECONDS] [--polls N] [--local]` polls the
+same stack and prints it once, then again whenever a poll changes it: a pull
+request merged, closed, reopened, changed its head or base, or appeared. It
+stops when a pull request in the trail merges or closes, or after `--polls`
+polls (0 waits indefinitely, until interrupted). It is read-only: every poll
+is the same `gh pr list` and `git` reads as `trail stack`, and it never
+creates, merges or closes anything. With `--local` it polls only local
+branches and commits and ends when the trail's head is no longer on a local
+branch.
 
 ## Signing in and sync
 

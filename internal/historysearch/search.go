@@ -236,12 +236,19 @@ func terms(query string, fuzzy bool) (string, error) {
 			if strings.IndexFunc(value, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }) < 0 {
 				continue
 			}
-			term := `"` + strings.ReplaceAll(value, `"`, `""`) + `"`
 			if fuzzy {
-				// A prefix query: FTS5's * goes after the closing quote.
-				term += "*"
+				// Prefix plus morphological variants: FTS5's unicode61
+				// tokenizer does no stemming, so a bare prefix misses
+				// inflected forms (restart vs restarts, retry vs
+				// retries, rank vs ranking). Expand each word to the
+				// forms a searcher most likely means, as alternatives
+				// under the same AND group. Exact search stays exact.
+				for _, variant := range fuzzyVariants(value) {
+					alternatives = append(alternatives, "\""+strings.ReplaceAll(variant, "\"", "\"\"")+"\"*")
+				}
+			} else {
+				alternatives = append(alternatives, "\""+strings.ReplaceAll(value, "\"", "\"\"")+"\"")
 			}
-			alternatives = append(alternatives, term)
 		}
 		if len(alternatives) == 0 {
 			return "", fmt.Errorf("search term %q has no letters or digits", word)
@@ -249,6 +256,95 @@ func terms(query string, fuzzy bool) (string, error) {
 		result = append(result, "("+strings.Join(alternatives, " OR ")+")")
 	}
 	return strings.Join(result, " AND "), nil
+}
+
+func isVowel(b byte) bool {
+	switch b {
+	case 'a', 'e', 'i', 'o', 'u':
+		return true
+	}
+	return false
+}
+
+// fuzzyVariants returns the word itself plus the inflected forms a prefix
+// query should also find, deduplicated and in a stable order. It is a
+// deliberately small English morphology, not a stemmer: plural/verb
+// suffixes, -ing/-ed stems, and the common -y/-ies and -es plurals. Only
+// whole-word, letter-only values expand; hyphenated and numeric terms keep
+// the plain prefix form.
+func fuzzyVariants(word string) []string {
+	out := []string{word}
+	if len(word) < 3 || strings.IndexFunc(word, func(r rune) bool { return !unicode.IsLetter(r) }) >= 0 {
+		return out
+	}
+	lower := strings.ToLower(word)
+	var cands []string
+	switch {
+	case strings.HasSuffix(lower, "ies"):
+		cands = []string{lower[:len(lower)-3] + "y"}
+	case strings.HasSuffix(lower, "ing"):
+		cands = []string{lower[:len(lower)-3], lower[:len(lower)-3] + "e"}
+	case strings.HasSuffix(lower, "ed"):
+		cands = []string{lower[:len(lower)-2], lower[:len(lower)-2] + "e"}
+	case strings.HasSuffix(lower, "es"):
+		cands = []string{lower[:len(lower)-2], lower[:len(lower)-1]}
+	case strings.HasSuffix(lower, "s") && !strings.HasSuffix(lower, "ss"):
+		cands = []string{lower[:len(lower)-1]}
+	}
+	// Reverse direction: a singular query must also find its plural, and
+	// a US spelling its UK spelling (retry -> retries, tokeniser ->
+	// tokenizer). Prefix matching already covers word -> word+s.
+	if len(lower) > 2 && lower[len(lower)-1] == 'y' && !isVowel(lower[len(lower)-2]) {
+		cands = append(cands, lower[:len(lower)-1]+"ies")
+	}
+	// A bare stem must also find its -s, -ing and -ed forms (rank ->
+	// ranks/ranking/ranked, restart -> restarts/restarting/restarted).
+	// The -ing form drops a silent final e (make -> making).
+	if !strings.HasSuffix(lower, "s") {
+		cands = append(cands, lower+"s")
+	}
+	if len(lower) > 2 {
+		ing := lower + "ing"
+		if strings.HasSuffix(lower, "e") {
+			ing = lower[:len(lower)-1] + "ing"
+		}
+		cands = append(cands, ing, lower+"ed")
+	}
+	// US/UK spelling only at the end of the word: tokeniser/tokenizer.
+	// A blanket s<->z swap would corrupt ordinary words like restart.
+	switch {
+	case strings.HasSuffix(lower, "iser"):
+		cands = append(cands, lower[:len(lower)-4]+"izer")
+	case strings.HasSuffix(lower, "izer"):
+		cands = append(cands, lower[:len(lower)-4]+"iser")
+	case strings.HasSuffix(lower, "ise"):
+		cands = append(cands, lower[:len(lower)-3]+"ize")
+	case strings.HasSuffix(lower, "ize"):
+		cands = append(cands, lower[:len(lower)-3]+"ise")
+	}
+	for _, c := range cands {
+		if c == "" || c == lower {
+			continue
+		}
+		// Preserve the query's case style for the first letter only when
+		// the word was capitalized; FTS5 matching is case-insensitive,
+		// so the form is only for readability of the generated query.
+		variant := c
+		if word[:1] != strings.ToLower(word[:1]) {
+			variant = strings.ToUpper(c[:1]) + c[1:]
+		}
+		found := false
+		for _, v := range out {
+			if strings.EqualFold(v, variant) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			out = append(out, variant)
+		}
+	}
+	return out
 }
 
 // runeFloor returns the start of the rune at or before i.

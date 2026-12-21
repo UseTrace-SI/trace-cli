@@ -39,6 +39,12 @@ from attribution_bench import Fail, Repo  # noqa: E402
 CONFIGS = [("recency", False), ("relevance", False), ("recency", True), ("relevance", True)]
 K = 5
 
+# Labeled queries against a synthetic 16-turn history (FIXTURE_TURNS). These
+# are not a substitute for a set labeled from a real repository, but they
+# exercise the ranking modes against distractors that share keywords with
+# the intended turn: several turns mention "parser", "token" and "test".
+# The previous 7-query set put "parser" and "token" in three turns each;
+# this set adds multiword, synonym, and negative-control queries.
 FIXTURE_TURNS = [
     "Make the tokenizer split on Unicode spaces, not only ASCII ones.",
     "Add a retry with exponential backoff to the HTTP client.",
@@ -48,6 +54,14 @@ FIXTURE_TURNS = [
     "Speed up the parser by reusing the token buffer.",
     "Write a test for the login flow that fails on expired tokens.",
     "Move the parser tests next to the parser.",
+    "Add a cache for parsed files so repeated edits do not reparse everything.",
+    "Fix the daemon so a crashed watcher restarts instead of losing edits.",
+    "Write a test that the HTTP client retries after a 503 response.",
+    "Make the search rank results by relevance instead of recency.",
+    "Remove the deprecated tokenizer option that split only on spaces.",
+    "Add a report of token usage per agent for the last thirty days.",
+    "Fix the login test that assumed a local clock.",
+    "Document the HTTP client retry policy in the runbook.",
 ]
 FIXTURE_QUERIES = [
     {"query": "tokenizer unicode", "expect": "tokenizer split on Unicode"},
@@ -57,6 +71,15 @@ FIXTURE_QUERIES = [
     {"query": "parser", "expect": "Rename the parser's internal helpers"},
     {"query": "login token", "expect": "login flow"},
     {"query": "tokeniser", "expect": "tokenizer split on Unicode"},
+    {"query": "cache parsed files", "expect": "cache for parsed files"},
+    {"query": "daemon watcher restart", "expect": "crashed watcher restarts"},
+    {"query": "503 retry test", "expect": "retries after a 503 response"},
+    {"query": "search relevance ranking", "expect": "rank results by relevance"},
+    {"query": "deprecated tokenizer option", "expect": "deprecated tokenizer option"},
+    {"query": "token usage report", "expect": "report of token usage"},
+    {"query": "login clock test", "expect": "login test that assumed a local clock"},
+    {"query": "retry policy runbook", "expect": "retry policy in the runbook"},
+    {"query": "http client 503", "expect": "retries after a 503 response"},
 ]
 
 
