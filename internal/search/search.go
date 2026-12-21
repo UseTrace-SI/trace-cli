@@ -14,9 +14,11 @@ import (
 
 // Source names, in the order their result groups are reported.
 const (
-	History = "history"
-	Memory  = "memory"
-	Code    = "code"
+	History  = "history"
+	Memory   = "memory"
+	Code     = "code"
+	Trails   = "trails"
+	Sessions = "sessions"
 )
 
 // Per-source status values.
@@ -30,7 +32,7 @@ const (
 const CompactTextLimit = 200
 
 // Order is the canonical source order.
-var Order = []string{History, Memory, Code}
+var Order = []string{History, Memory, Code, Trails, Sessions}
 
 // Result is one match. Kind and ID are native to the source, so a caller can
 // drill in with `trace show <id>` or `trace-graph neighbors <id>`. The history
@@ -63,9 +65,11 @@ type Source struct {
 // Sources reports only the sources that were requested. The field order is
 // the canonical history, memory, code order.
 type Sources struct {
-	History *Source `json:"history,omitempty"`
-	Memory  *Source `json:"memory,omitempty"`
-	Code    *Source `json:"code,omitempty"`
+	History  *Source `json:"history,omitempty"`
+	Memory   *Source `json:"memory,omitempty"`
+	Code     *Source `json:"code,omitempty"`
+	Trails   *Source `json:"trails,omitempty"`
+	Sessions *Source `json:"sessions,omitempty"`
 }
 
 // Output is the documented JSON schema of a unified search.
@@ -102,6 +106,10 @@ func (o *Output) Set(name string, source Source) {
 		o.Sources.Memory = &source
 	case Code:
 		o.Sources.Code = &source
+	case Trails:
+		o.Sources.Trails = &source
+	case Sessions:
+		o.Sources.Sessions = &source
 	}
 }
 
@@ -114,6 +122,10 @@ func (o Output) Get(name string) *Source {
 		return o.Sources.Memory
 	case Code:
 		return o.Sources.Code
+	case Trails:
+		return o.Sources.Trails
+	case Sessions:
+		return o.Sources.Sessions
 	}
 	return nil
 }
@@ -143,10 +155,10 @@ func ParseSources(spec string) ([]string, error) {
 			return nil, fmt.Errorf("empty source in %q", spec)
 		case "all":
 			return nil, fmt.Errorf(`source "all" cannot be combined with other sources`)
-		case History, Memory, Code:
+		case History, Memory, Code, Trails, Sessions:
 			requested[name] = true
 		default:
-			return nil, fmt.Errorf("unknown source %q (use all, history, memory or code)", name)
+			return nil, fmt.Errorf("unknown source %q (use all, history, memory, code, trails or sessions)", name)
 		}
 	}
 	names := make([]string, 0, len(requested))

@@ -183,15 +183,16 @@ func showCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return err
 		}
 		defer e.Close()
-		var prompt, reasoning, tools, agent, model, pricingSource string
+		var prompt, reasoning, tools, agent, model, pricingSource, sessionID, turnID string
 		var tokensIn, tokensOut, cacheRead, cacheWrite, reasoningTokens int64
 		var costUSD float64
 		var tag string
 		err = e.DB.QueryRow(`SELECT COALESCE(t.prompt,''),COALESCE(t.reasoning,''),COALESCE(t.tool_calls,''),COALESCE(s.agent,''),
 			COALESCE(t.tokens_in,0),COALESCE(t.tokens_out,0),COALESCE(t.cache_read_tokens,0),COALESCE(t.cache_write_tokens,0),
-			COALESCE(t.reasoning_tokens,0),COALESCE(t.cost_usd,0),COALESCE(t.pricing_source,''),COALESCE(k.tag,''),COALESCE(t.model,'')
+			COALESCE(t.reasoning_tokens,0),COALESCE(t.cost_usd,0),COALESCE(t.pricing_source,''),COALESCE(k.tag,''),COALESCE(t.model,''),
+			COALESCE(t.session_id,''),COALESCE(t.id,'')
 			FROM keyframes k LEFT JOIN turns t ON t.id=k.turn_id LEFT JOIN sessions s ON s.id=t.session_id WHERE k.seq=?`, seq).
-			Scan(&prompt, &reasoning, &tools, &agent, &tokensIn, &tokensOut, &cacheRead, &cacheWrite, &reasoningTokens, &costUSD, &pricingSource, &tag, &model)
+			Scan(&prompt, &reasoning, &tools, &agent, &tokensIn, &tokensOut, &cacheRead, &cacheWrite, &reasoningTokens, &costUSD, &pricingSource, &tag, &model, &sessionID, &turnID)
 		if err != nil {
 			return fmt.Errorf("finding step: %w", err)
 		}
@@ -250,6 +251,9 @@ func showCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			diffText += "\n... file content truncated at 1 MiB; the diff may be incomplete\n"
 		}
 		result := map[string]any{"step": seq, "tag": tag, "agent": agent, "prompt": prompt, "reasoning": reasoning, "tool_calls": tools, "tokens_in": tokensIn, "tokens_out": tokensOut, "files": files, "symbols": symbols, "diff": diffText, "truncated": truncated}
+		if anchor := turnAnchor(sessionID, turnID, seq); anchor != "" {
+			result["anchor"] = anchor
+		}
 		if model != "" {
 			result["model"] = model
 		}
@@ -276,6 +280,11 @@ func showCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			who += ", " + model
 		}
 		_, err = fmt.Fprintf(c.OutOrStdout(), "Step %d (%s, %s)\nPrompt: %s\nReasoning: %s\nTools: %s\n", seq, tag, who, prompt, reasoning, tools)
+		if anchor := turnAnchor(sessionID, turnID, seq); anchor != "" {
+			if _, err := fmt.Fprintf(c.OutOrStdout(), "Anchor: %s\n", anchor); err != nil {
+				return err
+			}
+		}
 		if err != nil {
 			return err
 		}

@@ -15,9 +15,16 @@ import (
 
 func searchCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var limit int
-	var scope, editedPath, rank, sourceSpec string
+	var scope, editedPath, rank, sourceSpec, typesSpec string
 	var fuzzy, allRepos, compact bool
 	cmd := &cobra.Command{Use: "search [terms...]", RunE: func(c *cobra.Command, args []string) error {
+		// --types is the Entire-style alias for --source.
+		if typesSpec != "" && sourceSpec != "" && sourceSpec != "all" {
+			return fmt.Errorf("use --types or --source, not both")
+		}
+		if typesSpec != "" {
+			sourceSpec = typesSpec
+		}
 		sources, err := search.ParseSources(sourceSpec)
 		if err != nil {
 			return err
@@ -59,6 +66,35 @@ func searchCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			roots = append(roots, root)
 		}
 		out := search.Output{Query: query}
+		if search.Contains(sources, search.Trails) || search.Contains(sources, search.Sessions) {
+			if allRepos {
+				out.Set(search.Trails, search.Unavailable("not searched across repositories with --all-repos"))
+				out.Set(search.Sessions, search.Unavailable("not searched across repositories with --all-repos"))
+			} else if query == "" {
+				out.Set(search.Trails, search.Unavailable("no search terms"))
+				out.Set(search.Sessions, search.Unavailable("no search terms"))
+			} else {
+				e, err := engine.Open(root)
+				if err != nil {
+					out.Set(search.Trails, search.Error(err.Error()))
+					out.Set(search.Sessions, search.Error(err.Error()))
+				} else {
+					trails, sessions, err := searchLocalTypes(e.DB.DB, query, limit)
+					e.Close()
+					if err != nil {
+						out.Set(search.Trails, search.Error(err.Error()))
+						out.Set(search.Sessions, search.Error(err.Error()))
+					} else {
+						if search.Contains(sources, search.Trails) {
+							out.Set(search.Trails, trails)
+						}
+						if search.Contains(sources, search.Sessions) {
+							out.Set(search.Sessions, sessions)
+						}
+					}
+				}
+			}
+		}
 		if historyRequested {
 			hits, err := searchHistory(roots, allRepos, historysearch.Options{
 				Query: query, Scope: scope, EditedPath: editedPath, Limit: limit, Fuzzy: fuzzy, Rank: rank, Imported: true,
@@ -152,6 +188,27 @@ func searchCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				}
 			}
 		}
+		if trails := out.Get(search.Trails); trails != nil {
+			for _, r := range trails.Results {
+				total++
+				if _, err := fmt.Fprintf(c.OutOrStdout(), "trail  %s  %s%s\n", r.ID, r.Text, func() string {
+					if r.Snippet != "" {
+						return " — " + r.Snippet
+					}
+					return ""
+				}()); err != nil {
+					return err
+				}
+			}
+		}
+		if sessions := out.Get(search.Sessions); sessions != nil {
+			for _, r := range sessions.Results {
+				total++
+				if _, err := fmt.Fprintf(c.OutOrStdout(), "session  %s  %s  %s\n", r.ID, r.Agent, r.Intent); err != nil {
+					return err
+				}
+			}
+		}
 		if total == 0 {
 			if _, err := fmt.Fprintln(c.OutOrStdout(), "No matches."); err != nil {
 				return err
@@ -180,7 +237,8 @@ func searchCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	cmd.Flags().BoolVar(&fuzzy, "fuzzy", false, "match terms by prefix for typo-tolerant search")
 	cmd.Flags().BoolVar(&allRepos, "all-repos", false, "search every repository under the current directory")
 	cmd.Flags().StringVar(&rank, "rank", "recency", "rank history results by recency or relevance")
-	cmd.Flags().StringVar(&sourceSpec, "source", "all", "sources to search: all, history, memory or code (comma-separated)")
+	cmd.Flags().StringVar(&sourceSpec, "source", "all", "sources to search: all, history, memory, code, trails or sessions (comma-separated)")
+	cmd.Flags().StringVar(&typesSpec, "types", "", "alias for --source (Entire-style: history, memory, code, trails, sessions)")
 	cmd.Flags().BoolVar(&compact, "compact", false, "print one line per result")
 	return cmd
 }

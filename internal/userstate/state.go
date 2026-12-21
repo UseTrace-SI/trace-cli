@@ -118,6 +118,74 @@ func ConfiguredAgents() ([]string, error) {
 	return agents, nil
 }
 
+// GlobalScope is the `enable --global` scope: orgs (host/org pairs, e.g.
+// "github.com/UseTrace-SI") limits automatic recording to those organizations,
+// and ExcludedPrefixes lists home-relative folder prefixes (ending in "/")
+// that are never recorded. Empty orgs means every repository.
+type GlobalScope struct {
+	Orgs             []string `json:"orgs,omitempty"`
+	ExcludedPrefixes []string `json:"excluded_prefixes,omitempty"`
+}
+
+func globalScopePath() (string, error) { return Path("global.json") }
+
+// GlobalScope reads the stored scope; a missing file is the default scope
+// (every repository, no exclusions).
+func LoadGlobalScope() (GlobalScope, error) {
+	path, err := globalScopePath()
+	if err != nil {
+		return GlobalScope{}, err
+	}
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return GlobalScope{}, nil
+	}
+	if err != nil {
+		return GlobalScope{}, err
+	}
+	var scope GlobalScope
+	if err := json.Unmarshal(data, &scope); err != nil {
+		return GlobalScope{}, err
+	}
+	return scope, nil
+}
+
+func SetGlobalScope(scope GlobalScope) error {
+	path, err := globalScopePath()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	data, err := json.Marshal(scope)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(data, '\n'), 0600)
+}
+
+// InExcludedFolder reports whether dir (an absolute path) falls under one of
+// the scope's excluded folder prefixes, matched relative to the home
+// directory. A prefix must end in "/" so "dev" does not exclude "devtools".
+func (s GlobalScope) InExcludedFolder(dir string) bool {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(home, dir)
+	if err != nil || filepath.IsAbs(rel) || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return false
+	}
+	rel = filepath.ToSlash(rel)
+	for _, prefix := range s.ExcludedPrefixes {
+		if strings.HasPrefix(rel, strings.TrimPrefix(filepath.ToSlash(prefix), "./")) {
+			return true
+		}
+	}
+	return false
+}
+
 func RememberAgents(selected []string) error {
 	agents, err := ConfiguredAgents()
 	if err != nil {

@@ -94,6 +94,9 @@ func runHook(repoPath, name, hookEvent string) {
 	if err != nil {
 		return
 	}
+	if globalScopeExcludes(root) {
+		return
+	}
 	if agent.SkipHook(call, root) {
 		return
 	}

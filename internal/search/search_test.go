@@ -20,9 +20,9 @@ func TestParseSources(t *testing.T) {
 		want []string
 		bad  string
 	}{
-		{"default", "", []string{History, Memory, Code}, ""},
-		{"all", "all", []string{History, Memory, Code}, ""},
-		{"all uppercase", " ALL ", []string{History, Memory, Code}, ""},
+		{"default", "", []string{History, Memory, Code, Trails, Sessions}, ""},
+		{"all", "all", []string{History, Memory, Code, Trails, Sessions}, ""},
+		{"all uppercase", " ALL ", []string{History, Memory, Code, Trails, Sessions}, ""},
 		{"history", "history", []string{History}, ""},
 		{"reordered", "code,history", []string{History, Code}, ""},
 		{"duplicates", "memory,memory", []string{Memory}, ""},

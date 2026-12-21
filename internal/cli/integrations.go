@@ -2,9 +2,11 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"strings"
 
 	"github.com/UseTrace-SI/trace-cli/internal/adapters"
@@ -24,6 +26,63 @@ func installedIntegrations() ([]string, error) {
 		}
 	}
 	return names, nil
+}
+
+// globalScopeExcludes reports whether the `enable --global` scope excludes
+// this repository: an excluded folder prefix, or an --org allowlist that the
+// repository's origin does not match. No stored scope (the default) excludes
+// nothing. Fail open on unreadable state so a broken scope file never silently
+// disables recording in every repository.
+func globalScopeExcludes(root string) bool {
+	scope, err := userstate.LoadGlobalScope()
+	if err != nil {
+		return false
+	}
+	if scope.InExcludedFolder(root) {
+		return true
+	}
+	if len(scope.Orgs) == 0 {
+		return false
+	}
+	origin, err := originHostOrg(root)
+	if err != nil || origin == "" {
+		// No origin (or an unparseable one) cannot be shown to be in an
+		// allowed org, so an org-scoped enable does not record it.
+		return true
+	}
+	for _, org := range scope.Orgs {
+		if org == origin {
+			return false
+		}
+	}
+	return true
+}
+
+// originHostOrg returns the repository origin as "host/owner", e.g.
+// "github.com/UseTrace-SI" for both https and scp-style remotes.
+func originHostOrg(root string) (string, error) {
+	out, err := exec.CommandContext(context.Background(), "git", "-C", root, "remote", "get-url", "origin").Output()
+	if err != nil {
+		return "", err
+	}
+	return parseOriginHostOrg(strings.TrimSpace(string(out)))
+}
+
+func parseOriginHostOrg(raw string) (string, error) {
+	url := raw
+	if i := strings.Index(url, "://"); i >= 0 {
+		url = url[i+3:]
+	}
+	url = strings.TrimPrefix(url, "git@")
+	if i := strings.Index(url, ":"); i >= 0 && !strings.Contains(url[:i], "/") {
+		url = url[:i] + "/" + url[i+1:]
+	}
+	url = strings.TrimSuffix(url, ".git")
+	parts := strings.SplitN(url, "/", 3)
+	if len(parts) < 2 {
+		return "", fmt.Errorf("unparseable origin %q", raw)
+	}
+	return parts[0] + "/" + parts[1], nil
 }
 
 func knownIntegration(name string) bool {
@@ -74,11 +133,42 @@ func enableCommand(jsonOutput *bool) *cobra.Command {
 	cmd := setupCommandWithDefaults(jsonOutput, nil)
 	cmd.Use = "enable [agent ...]"
 	cmd.Short = "Enable selected agents or automatically detect supported installed CLI/desktop agents"
-	var all bool
+	var all, global bool
+	var orgs, excludes []string
 	cmd.Flags().BoolVar(&all, "all", false, "enable all supported agents detected on this computer")
+	cmd.Flags().BoolVar(&global, "global", false, "enable recording in every repository (all detected agents)")
+	cmd.Flags().StringSliceVar(&orgs, "org", nil, "limit automatic recording to this host/org (repeatable, e.g. github.com/UseTrace-SI)")
+	cmd.Flags().StringSliceVar(&excludes, "exclude", nil, "folder prefix under $HOME never recorded (repeatable, trailing slash, e.g. personal/)")
 	_ = cmd.Flags().MarkHidden("remove")
 	run := cmd.RunE
 	cmd.RunE = func(c *cobra.Command, args []string) error {
+		if global {
+			all = true
+		}
+		if len(orgs) > 0 || len(excludes) > 0 {
+			scope, err := userstate.LoadGlobalScope()
+			if err != nil {
+				return err
+			}
+			if len(orgs) > 0 {
+				scope.Orgs = orgs
+			}
+			if len(excludes) > 0 {
+				seen := map[string]bool{}
+				for _, e := range append(scope.ExcludedPrefixes, excludes...) {
+					if !strings.HasSuffix(e, "/") {
+						e += "/"
+					}
+					if !seen[e] {
+						seen[e] = true
+						scope.ExcludedPrefixes = append(scope.ExcludedPrefixes, e)
+					}
+				}
+			}
+			if err := userstate.SetGlobalScope(scope); err != nil {
+				return fmt.Errorf("saving global scope: %w", err)
+			}
+		}
 		selected, _ := c.Flags().GetStringSlice("agent")
 		if len(args) > 0 {
 			if len(selected) > 0 {
