@@ -49,6 +49,50 @@ func TestTrailWatchReportsAndStopsOnMerged(t *testing.T) {
 	}
 }
 
+// TestTrailWatchReprintsOnSignatureChange runs watch against a stub gh
+// answering OPEN, then, in a second run, CLOSED. The gh stub serves a
+// fixed file, so the signature change is exercised across runs: the
+// second run must print the changed stack and stop on the closure.
+func TestTrailWatchReprintsOnSignatureChange(t *testing.T) {
+	r, trailID, base, parent, child, _ := stackRepo(t)
+	installGHStub(t, nil, nil, mergedBytes(t, base, parent, child, "OPEN"))
+	out, err := runTrail(t, r.root, false, "watch", trailID, "--polls", "2", "--interval", "1")
+	if err != nil {
+		t.Fatalf("watch OPEN: %v\n%s", err, out)
+	}
+	if strings.Count(out, "Trail "+trailID) != 1 || !strings.Contains(out, "OPEN") {
+		t.Fatalf("watch should print the OPEN stack once:\n%s", out)
+	}
+	if strings.Contains(out, "Watch ended") {
+		t.Fatalf("watch ended early on OPEN:\n%s", out)
+	}
+
+	installGHStub(t, nil, nil, mergedBytes(t, base, parent, child, "CLOSED"))
+	out, err = runTrail(t, r.root, false, "watch", trailID, "--polls", "3", "--interval", "1")
+	if err != nil {
+		t.Fatalf("watch CLOSED: %v\n%s", err, out)
+	}
+	if strings.Count(out, "Trail "+trailID) != 1 || !strings.Contains(out, "CLOSED") {
+		t.Fatalf("watch should re-print the stack when the signature changes:\n%s", out)
+	}
+	if !strings.Contains(out, "Watch ended: pull request #42 closed") {
+		t.Fatalf("watch should stop when a pull request closes:\n%s", out)
+	}
+}
+
+func TestTrailWatchRejectsInvalidIntervalAndPolls(t *testing.T) {
+	r, trailID, _, _, _, _ := stackRepo(t)
+	if _, err := runTrail(t, r.root, false, "watch", trailID, "--polls", "2", "--interval", "0"); err == nil {
+		t.Fatal("watch --interval 0 should be rejected")
+	}
+	if _, err := runTrail(t, r.root, false, "watch", trailID, "--polls", "2", "--interval", "-1"); err == nil {
+		t.Fatal("watch --interval -1 should be rejected")
+	}
+	if _, err := runTrail(t, r.root, false, "watch", trailID, "--polls", "-1", "--interval", "1"); err == nil {
+		t.Fatal("watch --polls -1 should be rejected")
+	}
+}
+
 func TestTrailStackSignatureChanges(t *testing.T) {
 	base := trailStackReport{Head: "abc", Branches: []string{"feature/x"}, PullRequests: []trailStackPull{
 		{Number: 42, State: "OPEN", HeadRef: "feature/x", BaseRef: "main", HeadSHA: "abc"},
