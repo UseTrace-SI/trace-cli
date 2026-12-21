@@ -14,6 +14,14 @@ Changes after the 0.0.2 source (`234cb99`, pinned in the platform's
 
 ### Added
 
+- **Entire-parity commands.** `trace session intents` shows the latest recorded
+  intent per session (active first, `--active-only`); `trace enable --global`
+  records in every repository with `--org` allowlists and `--exclude` folder
+  prefixes enforced at hook time; `trace trail timeline` shows a trail's turns
+  and operations in order; `trace search --types` (alias of `--source`) adds
+  `trails` and `sessions` result types; `trace changelog` prints local release
+  history from `CHANGELOG.md` and git tags, offline; `trace anchor` prints the
+  stable `<trace-anchor>` join key for a step, also surfaced by `trace show`.
 - **7-workspace TUI Command Center.** `trace tui` is now a Hub/Timeline/Trails/Brain/Graph/Sync/System command center with a 3-tier dynamic `/commands` omnibar, guided forms and watermark polling, over the same read-only state; `trace agent-help` prints the dynamic command guide. The TUI does not add a new dependency.
 - **`trace trail watch`.** Polls `trail stack` and prints it again only when a poll changes it (a pull request merged, closed, reopened, or changed head/base), stopping on merge/close or after `--polls` polls. Read-only, like `trail stack`; `--local` polls local branches only.
 
