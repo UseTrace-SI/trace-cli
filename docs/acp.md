@@ -2,7 +2,7 @@
 
 `trace acp` records any [Agent Client Protocol](https://agentclientprotocol.com)
 agent that an editor such as Zed or a JetBrains IDE runs, including agents from
-the ACP registry (`claude-agent-acp`, `codex-acp`, `gemini --acp`, ...).
+the ACP registry (`claude-agent-acp`, `codex-acp`, `agy acp`, ...).
 
 ```sh
 trace acp [--name NAME] [--stop-grace 5s] -- <agent command> [args...]
@@ -111,7 +111,7 @@ Add Custom Agent):
 
 Use absolute paths for `trace` and the agent if the editor does not inherit
 your shell's `PATH`. For an agent that needs arguments, add them after `--`,
-for example `["acp", "--", "gemini", "--experimental-acp"]`.
+for example `["acp", "--", "agy", "acp"]`.
 
 ## JetBrains IDEs
 
