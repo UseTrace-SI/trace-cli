@@ -333,17 +333,7 @@
     "stderr": "unsupported export format \"nope\" (want agent-trace, markdown, pr-markdown, otlp or bundle)\n",
     "exit": 1
   },
-  "interop/10 import --from entire": {
-    "args": [
-      "import",
-      "--from",
-      "entire"
-    ],
-    "stdout": "",
-    "stderr": "importing from Entire is not supported: its checkpoint file layout and trailer value are not publicly specified (pass ./entire to import a Trace database file named entire)\n",
-    "exit": 1
-  },
-  "interop/11 --json import --from git-ai": {
+  "interop/10 --json import --from git-ai": {
     "args": [
       "--json",
       "import",

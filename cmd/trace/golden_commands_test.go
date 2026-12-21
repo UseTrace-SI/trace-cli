@@ -139,7 +139,6 @@ func TestGoldenCommands(t *testing.T) {
 		[]string{"--json", "export", "--format", "markdown", "--out", "../out/md"},
 		[]string{"export", "--format", "markdown", "--out", "../out/md2"},
 		[]string{"export", "--format", "nope"},
-		[]string{"import", "--from", "entire"},
 		[]string{"--json", "import", "--from", "git-ai"},
 	)
 

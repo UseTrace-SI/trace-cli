@@ -33,8 +33,6 @@ func importCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		switch source {
 		case "git-ai":
 			return importGitAI(c, root, *jsonOutput)
-		case "entire":
-			return fmt.Errorf("importing from Entire is not supported: its checkpoint file layout and trailer value are not publicly specified (pass ./entire to import a Trace database file named entire)")
 		case "aider", "continue":
 			return importAgentHistory(c, root, source, inputPath, *jsonOutput)
 		case "agent-trace":
