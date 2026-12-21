@@ -9,9 +9,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// sessionIntent is one session's latest recorded intent, as `session intents`
-// reports it: what each
-// active session is working on, in one line.
+// sessionIntent is one session's latest recorded intent, as `session
+// intents` reports it: what each session is working on, in one line.
 type sessionIntent struct {
 	SessionID string `json:"session_id"`
 	Agent     string `json:"agent"`
