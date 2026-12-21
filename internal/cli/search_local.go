@@ -11,7 +11,7 @@ import (
 
 // searchLocalTypes answers the `trails` and `sessions` search types from the
 // local database: trails by title/goal/kind/status, sessions by their latest
-// turn's intent. Entire's `entire search --types` filters the same kinds.
+// turn's intent.
 func searchLocalTypes(db *sql.DB, query string, limit int) (trails, sessions search.Source, err error) {
 	like := "%" + strings.ReplaceAll(query, "%", "\\%") + "%"
 	trows, err := db.Query(`SELECT id, title, kind, goal, status, updated_at FROM trails

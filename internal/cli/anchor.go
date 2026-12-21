@@ -10,7 +10,7 @@ import (
 )
 
 // turnAnchor is the stable join key between a recorded turn and its
-// checkpoint, mirroring Entire's `<entire-anchor v="1" session="…" turn="…"/>`
+// checkpoint, in the same `<trace-anchor v="1" session="…" turn="…"/>` shape
 // marker. It is derived, not stored: session and step identify the turn
 // uniquely, so any consumer can rebuild it from `trace show`.
 func turnAnchor(sessionID, turnID string, step int64) string {

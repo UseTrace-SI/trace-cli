@@ -10,7 +10,7 @@ import (
 )
 
 // sessionIntent is one session's latest recorded intent, as `session intents`
-// reports it. Entire's `entire session intents` is the reference: what each
+// reports it: what each
 // active session is working on, in one line.
 type sessionIntent struct {
 	SessionID string `json:"session_id"`
@@ -21,7 +21,7 @@ type sessionIntent struct {
 }
 
 // sessionCommand groups the session-namespace commands (`trace session
-// intents`, `trace session resume`), mirroring Entire's `entire session …`
+// intents`, `trace session resume`)
 // shape. The flat `trace sessions` and `trace resume` commands remain.
 func sessionCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	cmd := &cobra.Command{Use: "session", Short: "Work with recorded sessions"}

@@ -13,7 +13,7 @@ import (
 
 // trailTimelineEvent is one entry in a trail's timeline: a recorded turn in
 // the trail's step range, or an operation-log entry that touched the trail.
-// Entire's `trail timeline` shows the same shape: what happened, in order.
+// The timeline shows what happened, in order.
 type trailTimelineEvent struct {
 	At      int64  `json:"at"`
 	Kind    string `json:"kind"` // "turn" or "event"

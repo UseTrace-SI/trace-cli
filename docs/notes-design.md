@@ -22,8 +22,8 @@ The machine that recorded a turn can answer `trace why`; nobody else can:
 
 The hosted sync solves this for one account, but it needs sign-in and a
 service. Other tools keep attribution next to the code instead: git-ai writes
-Git notes under `refs/notes/ai`, Entire writes checkpoint refs under
-`refs/entire/checkpoints/`, and agentdiff keeps signed records in Git. Trace
+Git notes under `refs/notes/ai`, and agentdiff keeps signed records in Git.
+Trace
 already *reads* git-ai notes (`trace import --from git-ai`).
 
 ## Goals

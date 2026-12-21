@@ -14,7 +14,7 @@ Changes after the 0.0.2 source (`234cb99`, pinned in the platform's
 
 ### Added
 
-- **Entire-parity commands.** `trace session intents` shows the latest recorded
+- **New commands.** `trace session intents` shows the latest recorded
   intent per session (active first, `--active-only`); `trace enable --global`
   records in every repository with `--org` allowlists and `--exclude` folder
   prefixes enforced at hook time; `trace trail timeline` shows a trail's turns

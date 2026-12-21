@@ -21,8 +21,7 @@ type changelogEntry struct {
 }
 
 // changelogCommand prints the release history from the local CHANGELOG.md
-// and git tags — Entire's `entire changelog` reads a remote feed; Trace is
-// local-first, so this works offline and never phones home. `changelog
+// and git tags. Local-first: works offline and never phones home. `changelog
 // search <query>` filters entries whose summary contains the query.
 func changelogCommand(jsonOutput *bool) *cobra.Command {
 	var limit int
@@ -77,7 +76,7 @@ func changelogCommand(jsonOutput *bool) *cobra.Command {
 	}
 	cmd.Flags().IntVar(&limit, "limit", 20, "maximum entries to show")
 	cmd.Flags().BoolVar(&onlyCLI, "only-cli", false, "only show releases (default: all local entries)")
-	_ = onlyCLI // accepted for Entire parity; Trace's changelog is CLI-only
+	_ = onlyCLI // accepted for compatibility; Trace's changelog is CLI-only
 	return cmd
 }
 

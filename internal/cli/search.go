@@ -18,7 +18,7 @@ func searchCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var scope, editedPath, rank, sourceSpec, typesSpec string
 	var fuzzy, allRepos, compact bool
 	cmd := &cobra.Command{Use: "search [terms...]", RunE: func(c *cobra.Command, args []string) error {
-		// --types is the Entire-style alias for --source.
+		// --types is an alias for --source.
 		if typesSpec != "" && sourceSpec != "" && sourceSpec != "all" {
 			return fmt.Errorf("use --types or --source, not both")
 		}
@@ -238,7 +238,7 @@ func searchCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	cmd.Flags().BoolVar(&allRepos, "all-repos", false, "search every repository under the current directory")
 	cmd.Flags().StringVar(&rank, "rank", "recency", "rank history results by recency or relevance")
 	cmd.Flags().StringVar(&sourceSpec, "source", "all", "sources to search: all, history, memory, code, trails or sessions (comma-separated)")
-	cmd.Flags().StringVar(&typesSpec, "types", "", "alias for --source (Entire-style: history, memory, code, trails, sessions)")
+	cmd.Flags().StringVar(&typesSpec, "types", "", "alias for --source (history, memory, code, trails, sessions)")
 	cmd.Flags().BoolVar(&compact, "compact", false, "print one line per result")
 	return cmd
 }

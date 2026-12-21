@@ -3,8 +3,8 @@
 Status: Phases 1-3, the finding lifecycle, eval evidence with its gate,
 acceptance statistics and the read-only stack view are implemented locally
 (see Phasing). Sync (Phase 4) and the VS Code surfacing are not part of this
-repository. This note scopes a Trail-like workflow object (the review unit
-popularised by Entire) against what Trace already has.
+repository. This note scopes a Trail workflow object (a durable review unit) against
+what Trace already has.
 
 ## Problem
 
@@ -17,9 +17,9 @@ open?" without stitching it together by hand.
 
 ## Prior art
 
-Entire's Trail replaces the pull request as the unit of review: a goal
+A Trail replaces the pull request as the unit of review: a goal
 description, the agent sessions behind the change, eval results and findings,
-with a status lifecycle. We do not need to copy its forge integration to get the
+with a status lifecycle. Trace does not need a forge integration to get the
 local value.
 
 ## Existing primitives

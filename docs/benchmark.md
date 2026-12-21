@@ -101,13 +101,11 @@ marks those line numbers, last write wins, without consulting Git history.
   (`String == PathBuf` in `blame.rs:28`). It was built with the current
   stable Rust.
 
-**Entire** is not in the table. Its source says it does not compute line
-authorship: "It is linkage, not authorship — Entire does not compute line
-authorship" (`cmd/entire/cli/attribution.go`, commit `f8ab5d0`, 13 December
-2026). Its experimental `entire blame` reports whether the commit that last
-touched a line links a checkpoint, so every line of an agent commit counts,
-human lines included. A line-authorship benchmark would measure something
-Entire does not claim to do.
+A checkpoint-based competitor is not in the table: its source says it does
+not compute line authorship ("It is linkage, not authorship"), and its
+`blame` reports whether the commit that last touched a line links a
+checkpoint, so every line of an agent commit counts, human lines included.
+A line-authorship benchmark would measure something it does not claim to do.
 
 **Re-run on 21 December 2026 against Git AI 1.7.8** (tag `f0ca6c7`): identical
 to 1.7.7 on every scenario — 14 of 16 agent lines, 8 of 11 human lines marked

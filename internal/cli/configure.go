@@ -11,8 +11,8 @@ import (
 )
 
 // configureCommand is a wizard-style view of all repository settings. It
-// mirrors Entire's `entire configure`: list current values, optionally prompt
-// to change them interactively when stdin is a terminal.
+// lists current values and prompts to change them interactively when
+// stdin is a terminal.
 func configureCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	return &cobra.Command{Use: "configure", Short: "View or change all repository settings", RunE: func(c *cobra.Command, _ []string) error {
 		root, err := initializedRoot(*repoPath)
