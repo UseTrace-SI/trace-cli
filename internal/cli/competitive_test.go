@@ -103,28 +103,28 @@ func TestAgentAddRemoveWindsurf(t *testing.T) {
 	}
 }
 
-func TestAgentAddRemoveGemini(t *testing.T) {
+func TestAgentAddRemoveAgy(t *testing.T) {
 	root := competitiveRepo(t)
 	jsonOutput := false
 	cmd := agentCommand(&root, &jsonOutput)
-	cmd.SetArgs([]string{"add", "gemini"})
+	cmd.SetArgs([]string{"add", "agy"})
 	cmd.SetOut(&bytes.Buffer{})
 	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(root, ".gemini", "settings.json")
+	path := filepath.Join(root, ".agents", "hooks.json")
 	b, err := os.ReadFile(path)
-	if err != nil || !strings.Contains(string(b), " hook gemini AfterAgent") {
-		t.Fatalf("Gemini hooks missing: %s, %v", b, err)
+	if err != nil || !strings.Contains(string(b), " hook agy SessionStart") {
+		t.Fatalf("Antigravity hooks missing: %s, %v", b, err)
 	}
 	cmd = agentCommand(&root, &jsonOutput)
-	cmd.SetArgs([]string{"remove", "gemini"})
+	cmd.SetArgs([]string{"remove", "agy"})
 	cmd.SetOut(&bytes.Buffer{})
 	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatalf("Gemini hooks remain: %v", err)
+		t.Fatalf("Antigravity hooks remain: %v", err)
 	}
 }
 

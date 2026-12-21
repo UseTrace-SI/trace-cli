@@ -22,6 +22,20 @@ func (agyAdapter) HookResponse(hookEvent string) (string, bool) {
 	return "{}", true
 }
 
+// StartsDaemon: a new conversation starts before the first model
+// invocation, so SessionStart is the daemon's entry point for AGY.
+func (agyAdapter) StartsDaemon(hookEvent string) bool { return hookEvent == "SessionStart" }
+
+// SessionContext: Antigravity injects a SessionStart hook's
+// injectSteps systemMessage into the new conversation. The brief replaces
+// the usual "{}" reply when a brief is available.
+func (agyAdapter) SessionContext(c *HookCall, text string) (string, bool) {
+	if c.Event != "SessionStart" {
+		return "", false
+	}
+	return agySessionContext(text)
+}
+
 func (agyAdapter) DecodeHook(c *HookCall, body []byte, root string) ([]event.Event, error) {
 	return agy.Parse(c.Event, body, root)
 }

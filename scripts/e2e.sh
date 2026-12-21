@@ -16,8 +16,8 @@ work_cursor=$(mktemp -d)
 work_cursor_global=$(mktemp -d)
 work_windsurf_global=$(mktemp -d)
 work_copilot_global=$(mktemp -d)
-work_gemini_global=$(mktemp -d)
-work_gemini_project=$(mktemp -d)
+work_agy_hook=$(mktemp -d)
+work_agy_hook2=$(mktemp -d)
 work_qwen_global=$(mktemp -d)
 work_factory_global=$(mktemp -d)
 work_amp_global=$(mktemp -d)
@@ -69,7 +69,7 @@ diagnose() {
 cleanup() {
   exit_status=$?
   [ "$exit_status" -eq 0 ] || echo "e2e failed with exit $exit_status; daemon diagnostics follow" >&2
-  for dir in "$work" "$work_goose" "$work_kiro" "$work_agy" "$work_cursor" "$work_cursor_global" "$work_windsurf_global" "$work_copilot_global" "$work_gemini_global" "$work_gemini_project" "$work_qwen_global" "$work_factory_global" "$work_amp_global" "$work_kilo_global" "$work_opencode_global" "$work_pi_global" "$work_omp_global" "$work_cline" "$work_cline_global" "$work_auggie" "$work_openhands" "$work_openclaude" "$work_poolside" "$work_hermes" "$work_crewai" "$work_aider" "$work_codebuff" "$work_continue" "$work_vibe" "$work_crush" "$work_aider_run" "$work_claude_global" "$work_kimi_global" "$work_codex_global" "$work_zoo" "$work_fork" "$fork_target" "$work_rewrite" "$work_acp"; do
+  for dir in "$work" "$work_goose" "$work_kiro" "$work_agy" "$work_cursor" "$work_cursor_global" "$work_windsurf_global" "$work_copilot_global" "$work_agy_hook" "$work_agy_hook2" "$work_qwen_global" "$work_factory_global" "$work_amp_global" "$work_kilo_global" "$work_opencode_global" "$work_pi_global" "$work_omp_global" "$work_cline" "$work_cline_global" "$work_auggie" "$work_openhands" "$work_openclaude" "$work_poolside" "$work_hermes" "$work_crewai" "$work_aider" "$work_codebuff" "$work_continue" "$work_vibe" "$work_crush" "$work_aider_run" "$work_claude_global" "$work_kimi_global" "$work_codex_global" "$work_zoo" "$work_fork" "$fork_target" "$work_rewrite" "$work_acp"; do
     pid=$(cat "$dir/.trace/daemon.pid" 2>/dev/null || true)
     if [ "$exit_status" -ne 0 ] && [ -f "$dir/.trace/daemon.log" ]; then
       diagnose "$dir" "$pid"
@@ -88,7 +88,7 @@ cleanup() {
     sleep 0.05
   done
   attempts=0
-  until rm -rf "$work" "$work_goose" "$work_kiro" "$work_agy" "$work_cursor" "$work_cursor_global" "$work_windsurf_global" "$work_copilot_global" "$work_gemini_global" "$work_gemini_project" "$work_qwen_global" "$work_factory_global" "$work_amp_global" "$work_kilo_global" "$work_opencode_global" "$work_pi_global" "$work_omp_global" "$work_cline" "$work_cline_global" "$cline_config" "$work_auggie" "$work_openhands" "$work_openclaude" "$work_poolside" "$work_hermes" "$hermes_profile" "$work_crewai" "$work_aider" "$work_codebuff" "$work_continue" "$work_vibe" "$work_crush" "$work_aider_run" "$work_claude_global" "$work_kimi_global" "$work_codex_global" "$work_zoo" "$mock_agents" "$work_fork" "$fork_target" "$work_rewrite" "$work_acp" 2>/dev/null; do
+  until rm -rf "$work" "$work_goose" "$work_kiro" "$work_agy" "$work_cursor" "$work_cursor_global" "$work_windsurf_global" "$work_copilot_global" "$work_agy_hook" "$work_agy_hook2" "$work_qwen_global" "$work_factory_global" "$work_amp_global" "$work_kilo_global" "$work_opencode_global" "$work_pi_global" "$work_omp_global" "$work_cline" "$work_cline_global" "$cline_config" "$work_auggie" "$work_openhands" "$work_openclaude" "$work_poolside" "$work_hermes" "$hermes_profile" "$work_crewai" "$work_aider" "$work_codebuff" "$work_continue" "$work_vibe" "$work_crush" "$work_aider_run" "$work_claude_global" "$work_kimi_global" "$work_codex_global" "$work_zoo" "$mock_agents" "$work_fork" "$fork_target" "$work_rewrite" "$work_acp" 2>/dev/null; do
     attempts=$((attempts+1))
     [ "$attempts" -lt 20 ] || return 1
     sleep 0.05
@@ -186,47 +186,6 @@ n=0
 while :; do
   if "$binary" --repo "$work_cursor" --json show 1 2>/dev/null | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["step"]==1 and s["prompt"]=="Fix Cursor file" and "It needs a change" in s["reasoning"] and "Changed the file" in s["reasoning"]' 2>/dev/null; then break; fi
   n=$((n+1)); [ "$n" -lt 100 ] || { echo 'Cursor turn not recorded' >&2; exit 1; }
-  sleep 0.05
-done
-git -C "$work_gemini_global" init -q
-printf 'before\n' > "$work_gemini_global/main.txt"
-output=$(cd "$work" && printf '{"cwd":"%s","session_id":"gemini-global","hook_event_name":"BeforeAgent","prompt":"Change main"}' "$work_gemini_global" | "$binary" hook gemini-global BeforeAgent)
-[ "$output" = '{}' ] || { echo 'Gemini hook changed behavior' >&2; exit 1; }
-n=0
-while [ ! -e "$work_gemini_global/.trace/batch.ready" ] && [ ! -e "$work_gemini_global/.trace/spool.ready" ]; do
-  n=$((n+1)); [ "$n" -lt 100 ] || { echo 'Gemini global daemon did not start' >&2; exit 1; }
-  sleep 0.05
-done
-printf 'after\n' > "$work_gemini_global/main.txt"
-(cd "$work" && printf '{"cwd":"%s","session_id":"gemini-global","hook_event_name":"AfterTool","tool_name":"write_file","tool_input":{"file_path":"main.txt"}}' "$work_gemini_global" | "$binary" hook gemini-global AfterTool >/dev/null)
-(cd "$work" && printf '{"cwd":"%s","session_id":"gemini-global","hook_event_name":"AfterAgent","prompt_response":"Done"}' "$work_gemini_global" | "$binary" hook gemini-global AfterAgent >/dev/null)
-n=0
-while :; do
-  if "$binary" --repo "$work_gemini_global" --json show 1 2>/dev/null | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["agent"]=="gemini" and s["prompt"]=="Change main" and "main.txt" in s["files"]' 2>/dev/null; then break; fi
-  n=$((n+1)); [ "$n" -lt 100 ] || { echo 'Gemini global turn not recorded' >&2; exit 1; }
-  sleep 0.05
-done
-printf '{"cwd":"%s","session_id":"gemini-global","hook_event_name":"BeforeAgent","prompt":"End session"}' "$work_gemini_global" | "$binary" hook gemini-global BeforeAgent >/dev/null
-printf 'unreported change\n' > "$work_gemini_global/main.txt"
-printf '{"cwd":"%s","session_id":"gemini-global","hook_event_name":"SessionEnd"}' "$work_gemini_global" | "$binary" hook gemini-global SessionEnd >/dev/null
-n=0
-while :; do
-  if "$binary" --repo "$work_gemini_global" --json show 2 2>/dev/null | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["prompt"]=="End session" and "main.txt" in s["files"]' 2>/dev/null; then break; fi
-  n=$((n+1)); [ "$n" -lt 100 ] || { echo 'Gemini session end did not capture changes' >&2; exit 1; }
-  sleep 0.05
-done
-git -C "$work_gemini_project" init -q
-"$binary" --repo "$work_gemini_project" --json init --agent gemini | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["initialized"] and "hooks.enabled=true" in d["additional_setup"]'
-"$binary" --repo "$work_gemini_project" --json agent add gemini | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["added"] and "hooks.enabled=true" in d["additional_setup"]'
-python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["hooks"]["enabled"]=True; open(p,"w").write(json.dumps(d))' "$work_gemini_project/.gemini/settings.json"
-output=$(printf '{"cwd":"%s","session_id":"gemini-project","hook_event_name":"BeforeAgent","prompt":"duplicate"}' "$work_gemini_project" | "$binary" hook gemini-global BeforeAgent)
-[ "$output" = '{}' ] || { echo 'Gemini duplicate hook changed behavior' >&2; exit 1; }
-(cd "$work" && printf '{"cwd":"%s","session_id":"gemini-project","hook_event_name":"BeforeAgent","prompt":"project prompt"}' "$work_gemini_project" | "$binary" hook gemini BeforeAgent >/dev/null)
-(cd "$work" && printf '{"cwd":"%s","session_id":"gemini-project","hook_event_name":"AfterAgent"}' "$work_gemini_project" | "$binary" hook gemini AfterAgent >/dev/null)
-n=0
-while :; do
-  if "$binary" --repo "$work_gemini_project" --json show 1 2>/dev/null | python3 -c 'import json,sys; assert json.load(sys.stdin)["prompt"]=="project prompt"' 2>/dev/null; then break; fi
-  n=$((n+1)); [ "$n" -lt 100 ] || { echo 'Gemini project hook duplicate' >&2; exit 1; }
   sleep 0.05
 done
 git -C "$work_amp_global" init -q

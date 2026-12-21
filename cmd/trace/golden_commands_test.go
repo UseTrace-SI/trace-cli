@@ -159,7 +159,7 @@ func TestGoldenCommands(t *testing.T) {
 		s.stubAgent(program)
 	}
 	resume := [][]string{{"resume", "0"}}
-	for _, agent := range append(append([]string{}, launchAgents...), "gemini", "nope", "Claude-Code", "cursor-global", "") {
+	for _, agent := range append(append([]string{}, launchAgents...), "qwen", "nope", "Claude-Code", "cursor-global", "") {
 		resume = append(resume, []string{"resume", "0", "--agent", agent})
 	}
 	resume = append(resume, []string{"--json", "resume", "0", "--agent", "codex"}, []string{"resume", "0", "--agent", "codex", "--no-launch"}, []string{"resume", "0", "--agent", "nope", "--no-launch"})

@@ -13,10 +13,10 @@ import (
 
 // projectAgents are the agents `trace init --agent` and `trace agent add`
 // accept.
-var projectAgents = []string{"agy", "aider", "amp", "claude-code", "cline", "codebuff", "codex", "copilot", "crewai", "cursor", "factory", "gemini", "goose", "grok", "kilo", "kiro", "langgraph", "omp", "openclaude", "opencode", "openhands", "pi", "qwen", "windsurf"}
+var projectAgents = []string{"agy", "aider", "amp", "claude-code", "cline", "codebuff", "codex", "copilot", "crewai", "cursor", "factory", "goose", "grok", "kilo", "kiro", "langgraph", "omp", "openclaude", "opencode", "openhands", "pi", "qwen", "windsurf"}
 
 // globalAgents are the agents `trace setup --agent` accepts.
-var globalAgents = []string{"amp", "auggie", "claude-code", "cline", "codex", "copilot", "cursor", "factory", "gemini", "hermes", "kilo", "kimi", "kiro", "omp", "openclaude", "opencode", "openhands", "pi", "poolside", "qwen", "windsurf", "zoo"}
+var globalAgents = []string{"amp", "auggie", "claude-code", "cline", "codex", "copilot", "cursor", "factory", "hermes", "kilo", "kimi", "kiro", "omp", "openclaude", "opencode", "openhands", "pi", "poolside", "qwen", "windsurf", "zoo"}
 
 const userHooks = `{"model":"opus","hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo user-stop"}]}]}}`
 
@@ -27,8 +27,8 @@ var projectSeeds = map[string]map[string]string{
 	"claude-code": {".claude/settings.local.json": `{"permissions":{"allow":["Bash(ls)"]},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo user-stop"}]}]}}`},
 	"openclaude":  {".openclaude/settings.local.json": `{"permissions":{"allow":["Bash(ls)"]},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo user-stop"}]}]}}`},
 	"cursor":      {".cursor/hooks.json": `{"version":1,"hooks":{"stop":[{"command":"echo user-stop"}]}}`},
-	"gemini":      {".gemini/settings.json": `{"theme":"Dark","hooks":{"AfterTool":[{"hooks":[{"type":"command","command":"echo user"}]}]}}`},
 	"qwen":        {".qwen/settings.json": `{"theme":"Dark","hooks":{"PostToolUse":[{"hooks":[{"type":"command","command":"echo user"}]}]}}`},
+	"gemini":      {".gemini/settings.json": `{"theme":"Dark","hooks":{"AfterTool":[{"hooks":[{"type":"command","command":"echo user"}]}]}}`},
 	"factory":     {".factory/hooks.json": `{"Stop":[{"hooks":[{"type":"command","command":"echo user"}]}]}`},
 	"openhands":   {".openhands/README": "user project hooks directory\n"},
 }
@@ -37,7 +37,6 @@ var globalSeeds = map[string]map[string]string{
 	"claude-code": {".claude/settings.json": userHooks},
 	"codex":       {".codex/hooks.json": userHooks, ".codex/config.toml": "model = \"gpt\"\n"},
 	"cursor":      {".cursor/hooks.json": `{"version":1,"hooks":{"stop":[{"command":"echo user-stop"}]}}`},
-	"gemini":      {".gemini/settings.json": userHooks},
 	"qwen":        {".qwen/settings.json": userHooks},
 	"factory":     {".factory/hooks.json": `{"Stop":[{"hooks":[{"type":"command","command":"echo user"}]}]}`},
 	"openhands":   {".openhands/hooks.json": `{"Stop":[{"hooks":[{"type":"command","command":"echo user"}]}]}`},
@@ -94,7 +93,7 @@ func (s *sandbox) recordSteps(g *golden, prefix string, roots map[string]string,
 // brokenProjectFiles are project configuration files that Trace merges
 // into; seeded with invalid JSON they exercise the error paths.
 var brokenProjectFiles = []string{
-	".claude/settings.local.json", ".openclaude/settings.local.json", ".cursor/hooks.json", ".gemini/settings.json",
+	".claude/settings.local.json", ".openclaude/settings.local.json", ".cursor/hooks.json",
 	".qwen/settings.json", ".factory/hooks.json", ".factory/settings.json", ".windsurf/hooks.json", ".devin/hooks.json",
 	".github/hooks/usetrace.json", ".openhands/hooks.json", ".agents/hooks.json", ".grok/hooks/trace.json",
 	".agents/plugins/trace/hooks/hooks.json", ".mcp.json",
@@ -102,7 +101,7 @@ var brokenProjectFiles = []string{
 
 // brokenGlobalFiles are the user-level counterparts.
 var brokenGlobalFiles = []string{
-	".claude/settings.json", ".codex/hooks.json", ".cursor/hooks.json", ".gemini/settings.json", ".qwen/settings.json",
+	".claude/settings.json", ".codex/hooks.json", ".cursor/hooks.json", ".qwen/settings.json",
 	".factory/hooks.json", ".openhands/hooks.json", ".openclaude/settings.json", ".augment/settings.json",
 	".codeium/windsurf/hooks.json", ".copilot/hooks/usetrace.json", ".kiro/settings/hooks.json", ".cline/data/settings.json",
 }
@@ -262,9 +261,9 @@ func TestGoldenGlobalSetup(t *testing.T) {
 		{"setup"},
 		{"--json", "setup"},
 		{"setup", "--remove"},
-		{"setup", "--agent", "codex,gemini,qwen,copilot,windsurf,opencode,kilo,pi,omp,amp,hermes,zoo,poolside,kiro"},
-		{"--json", "setup", "--agent", "codex,gemini,qwen,copilot,windsurf,opencode,kilo,pi,omp,amp,hermes,zoo,poolside,kiro"},
-		{"setup", "--agent", "codex,gemini,qwen,copilot,windsurf,opencode,kilo,pi,omp,amp,hermes,zoo,poolside,kiro", "--remove"},
+		{"setup", "--agent", "codex,qwen,copilot,windsurf,opencode,kilo,pi,omp,amp,hermes,zoo,poolside,kiro"},
+		{"--json", "setup", "--agent", "codex,qwen,copilot,windsurf,opencode,kilo,pi,omp,amp,hermes,zoo,poolside,kiro"},
+		{"setup", "--agent", "codex,qwen,copilot,windsurf,opencode,kilo,pi,omp,amp,hermes,zoo,poolside,kiro", "--remove"},
 		{"--json", "setup", "--agent", "zoo,claude-code", "--remove"},
 		{"setup", "--agent", "zoo,claude-code", "--remove"},
 		{"setup", "--agent", "cursor,factory,cline,auggie,openhands,kimi,openclaude"},
@@ -278,7 +277,7 @@ func TestGoldenGlobalSetup(t *testing.T) {
 		{"disable", "nope"},
 		{"disable", "codex", "--agent", "codex"},
 		{"--json", "disable"},
-		{"--json", "enable", "codex", "gemini"},
+		{"--json", "enable", "codex", "qwen"},
 	}
 	s := newSandbox(t)
 	roots := map[string]string{"home": s.home, "trace_home": s.traceHome}
@@ -341,7 +340,7 @@ func TestGoldenDetection(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, dir := range []string{".gemini", ".config/amp", ".vscode/extensions/zoocodeorganization.zoo-code-1.2.3", ".hermes"} {
+	for _, dir := range []string{".config/amp", ".vscode/extensions/zoocodeorganization.zoo-code-1.2.3", ".hermes"} {
 		if err := os.MkdirAll(filepath.Join(s.home, dir), 0755); err != nil {
 			t.Fatal(err)
 		}
@@ -351,7 +350,7 @@ func TestGoldenDetection(t *testing.T) {
 		[]string{"--json", "agents"},
 		[]string{"--json", "enable", "--all"},
 		[]string{"agents"},
-		[]string{"disable", "gemini"},
+		[]string{"disable", "qwen"},
 		[]string{"--json", "agents"},
 		[]string{"enable"},
 		[]string{"disable"},

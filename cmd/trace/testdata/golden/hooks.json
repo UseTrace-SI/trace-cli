@@ -170,24 +170,6 @@
     "stdout": "",
     "exit": 0
   },
-  "agent-disabled/gemini-global/SessionStart": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "SessionStart"
-    ],
-    "stdout": "{}\n",
-    "exit": 0
-  },
-  "agent-disabled/gemini/SessionStart": {
-    "args": [
-      "hook",
-      "gemini",
-      "SessionStart"
-    ],
-    "stdout": "{}\n",
-    "exit": 0
-  },
   "agent-disabled/git/git_commit": {
     "args": [
       "hook",
@@ -591,24 +573,6 @@
       "turn_start"
     ],
     "stdout": "",
-    "exit": 0
-  },
-  "all-disabled/gemini-global/SessionStart": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "SessionStart"
-    ],
-    "stdout": "{}\n",
-    "exit": 0
-  },
-  "all-disabled/gemini/SessionStart": {
-    "args": [
-      "hook",
-      "gemini",
-      "SessionStart"
-    ],
-    "stdout": "{}\n",
     "exit": 0
   },
   "all-disabled/git/git_commit": {
@@ -3375,282 +3339,6 @@
     "exit": 0,
     "files": {
       "root/.trace/spool.jsonl": "[0600] {\"kind\":\"whatever_event\",\"agent\":\"foo\",\"agent_session_id\":\"foo-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}\n"
-    }
-  },
-  "batch/gemini-global/AfterAgent#0": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "AfterAgent"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_context\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"context_type\":\"response\",\"text\":\"Done.\"},{\"kind\":\"turn_end\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
-    }
-  },
-  "batch/gemini-global/AfterAgent#1": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "AfterAgent"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
-    }
-  },
-  "batch/gemini-global/AfterAgent#2": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "AfterAgent"
-    ],
-    "stdout": "{}\n",
-    "stderr": "trace hook: invalid Gemini payload\n",
-    "exit": 0
-  },
-  "batch/gemini-global/AfterTool#0": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "AfterTool"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"tool_name\":\"write_file\",\"paths\":[\"{{BASE}}/batch/a.go\"]}\n"
-    }
-  },
-  "batch/gemini-global/AfterTool#1": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "AfterTool"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"tool_name\":\"replace\",\"paths\":[\"{{BASE}}/batch/a.go\"]}\n"
-    }
-  },
-  "batch/gemini-global/AfterTool#2": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "AfterTool"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"tool_name\":\"run_shell_command\"}\n"
-    }
-  },
-  "batch/gemini-global/AfterTool#3": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "AfterTool"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"file_read\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"tool_name\":\"read_file\",\"paths\":[\"{{BASE}}/batch/a.go\"]}\n"
-    }
-  },
-  "batch/gemini-global/BeforeAgent#0": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "BeforeAgent"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/daemon.lock": "[0600] ",
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"turn_start\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"prompt\":\"hello\"}\n"
-    }
-  },
-  "batch/gemini-global/BeforeAgent#1": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "BeforeAgent"
-    ],
-    "stdout": "{}\n",
-    "exit": 0
-  },
-  "batch/gemini-global/BeforeTool#0": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "BeforeTool"
-    ],
-    "stdout": "{}\n",
-    "exit": 0
-  },
-  "batch/gemini-global/SessionEnd#0": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "SessionEnd"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"session_end\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
-    }
-  },
-  "batch/gemini-global/SessionStart#0": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "SessionStart"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/daemon.lock": "[0600] ",
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"session_start\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"transcript_path\":\"{{BASE}}/batch/.gemini-transcript.json\"}\n"
-    }
-  },
-  "batch/gemini/AfterAgent#0": {
-    "args": [
-      "hook",
-      "gemini",
-      "AfterAgent"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_context\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"context_type\":\"response\",\"text\":\"Done.\"},{\"kind\":\"turn_end\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
-    }
-  },
-  "batch/gemini/AfterAgent#1": {
-    "args": [
-      "hook",
-      "gemini",
-      "AfterAgent"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
-    }
-  },
-  "batch/gemini/AfterAgent#2": {
-    "args": [
-      "hook",
-      "gemini",
-      "AfterAgent"
-    ],
-    "stdout": "{}\n",
-    "stderr": "trace hook: invalid Gemini payload\n",
-    "exit": 0
-  },
-  "batch/gemini/AfterTool#0": {
-    "args": [
-      "hook",
-      "gemini",
-      "AfterTool"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"tool_name\":\"write_file\",\"paths\":[\"{{BASE}}/batch/a.go\"]}\n"
-    }
-  },
-  "batch/gemini/AfterTool#1": {
-    "args": [
-      "hook",
-      "gemini",
-      "AfterTool"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"tool_name\":\"replace\",\"paths\":[\"{{BASE}}/batch/a.go\"]}\n"
-    }
-  },
-  "batch/gemini/AfterTool#2": {
-    "args": [
-      "hook",
-      "gemini",
-      "AfterTool"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"tool_name\":\"run_shell_command\"}\n"
-    }
-  },
-  "batch/gemini/AfterTool#3": {
-    "args": [
-      "hook",
-      "gemini",
-      "AfterTool"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"file_read\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"tool_name\":\"read_file\",\"paths\":[\"{{BASE}}/batch/a.go\"]}\n"
-    }
-  },
-  "batch/gemini/BeforeAgent#0": {
-    "args": [
-      "hook",
-      "gemini",
-      "BeforeAgent"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/daemon.lock": "[0600] ",
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"turn_start\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"prompt\":\"hello\"}\n"
-    }
-  },
-  "batch/gemini/BeforeAgent#1": {
-    "args": [
-      "hook",
-      "gemini",
-      "BeforeAgent"
-    ],
-    "stdout": "{}\n",
-    "exit": 0
-  },
-  "batch/gemini/BeforeTool#0": {
-    "args": [
-      "hook",
-      "gemini",
-      "BeforeTool"
-    ],
-    "stdout": "{}\n",
-    "exit": 0
-  },
-  "batch/gemini/SessionEnd#0": {
-    "args": [
-      "hook",
-      "gemini",
-      "SessionEnd"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"session_end\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
-    }
-  },
-  "batch/gemini/SessionStart#0": {
-    "args": [
-      "hook",
-      "gemini",
-      "SessionStart"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/daemon.lock": "[0600] ",
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"session_start\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"transcript_path\":\"{{BASE}}/batch/.gemini-transcript.json\"}\n"
     }
   },
   "batch/git/git_commit#0": {
@@ -7246,15 +6934,6 @@
     "stdout": "",
     "exit": 0
   },
-  "case/alias-GEMINI-GLOBAL": {
-    "args": [
-      "hook",
-      "GEMINI-GLOBAL",
-      "BeforeAgent"
-    ],
-    "stdout": "",
-    "exit": 0
-  },
   "case/alias-codex-global": {
     "args": [
       "hook",
@@ -7313,15 +6992,6 @@
     "stdout": "{}\n",
     "exit": 0
   },
-  "case/legacy-Gemini-BeforeAgent": {
-    "args": [
-      "hook",
-      "Gemini",
-      "BeforeAgent"
-    ],
-    "stdout": "",
-    "exit": 0
-  },
   "case/legacy-claude-SESSIONSTART": {
     "args": [
       "hook",
@@ -7353,28 +7023,6 @@
       "userpromptsubmit"
     ],
     "stdout": "",
-    "exit": 0
-  },
-  "case/legacy-gemini-BeforeAgent": {
-    "args": [
-      "hook",
-      "gemini",
-      "BeforeAgent"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/daemon.lock": "[0600] ",
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"turn_start\",\"agent\":\"gemini\",\"agent_session_id\":\"v1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"prompt\":\"hi\"}\n"
-    }
-  },
-  "case/legacy-gemini-beforeagent": {
-    "args": [
-      "hook",
-      "gemini",
-      "beforeagent"
-    ],
-    "stdout": "{}\n",
     "exit": 0
   },
   "case/legacy-pi-session_start": {
@@ -7600,32 +7248,6 @@
     ],
     "stdout": "",
     "exit": 0
-  },
-  "cwd-outside/gemini-global/SessionStart": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "SessionStart"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/daemon.lock": "[0600] ",
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"session_start\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"transcript_path\":\"{{BASE}}/batch/.gemini-transcript.json\"}\n"
-    }
-  },
-  "cwd-outside/gemini/SessionStart": {
-    "args": [
-      "hook",
-      "gemini",
-      "SessionStart"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/daemon.lock": "[0600] ",
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"session_start\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"transcript_path\":\"{{BASE}}/batch/.gemini-transcript.json\"}\n"
-    }
   },
   "cwd-outside/git/git_commit": {
     "args": [
@@ -8166,32 +7788,6 @@
     "files": {
       "root/.trace/daemon.lock": "[0600] ",
       "root/.trace/spool.jsonl": "[0600] {\"kind\":\"turn_start\",\"agent\":\"foo\",\"agent_session_id\":\"foo-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"prompt\":\"hello\",\"transcript_path\":\"{{BASE}}/batch/.foo.jsonl\"}\n"
-    }
-  },
-  "cwd-sub/gemini-global/SessionStart": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "SessionStart"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/daemon.lock": "[0600] ",
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"session_start\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"transcript_path\":\"{{BASE}}/batch/.gemini-transcript.json\"}\n"
-    }
-  },
-  "cwd-sub/gemini/SessionStart": {
-    "args": [
-      "hook",
-      "gemini",
-      "SessionStart"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/daemon.lock": "[0600] ",
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"session_start\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"transcript_path\":\"{{BASE}}/batch/.gemini-transcript.json\"}\n"
     }
   },
   "cwd-sub/git/git_commit": {
@@ -8737,24 +8333,6 @@
       "root/.trace/spool.jsonl": "[0600] {\"kind\":\"turn_start\",\"agent\":\"foo\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}\n"
     }
   },
-  "empty-stdin/gemini-global/SessionStart": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "SessionStart"
-    ],
-    "stdout": "{}\n",
-    "exit": 0
-  },
-  "empty-stdin/gemini/SessionStart": {
-    "args": [
-      "hook",
-      "gemini",
-      "SessionStart"
-    ],
-    "stdout": "{}\n",
-    "exit": 0
-  },
   "empty-stdin/git/git_commit": {
     "args": [
       "hook",
@@ -9054,28 +8632,28 @@
       "hook",
       "--repo",
       "{{BASE}}/batch",
-      "gemini",
-      "BeforeAgent"
+      "agy",
+      "SessionStart"
     ],
     "stdout": "{}\n",
     "exit": 0,
     "files": {
       "root/.trace/daemon.lock": "[0600] ",
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"turn_start\",\"agent\":\"gemini\",\"agent_session_id\":\"g1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"prompt\":\"hi\"}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"session_start\",\"agent\":\"agy\",\"agent_session_id\":\"g1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}\n"
     }
   },
   "extra/args-repo-equals": {
     "args": [
       "--repo={{BASE}}/batch",
       "hook",
-      "gemini",
-      "BeforeAgent"
+      "agy",
+      "SessionStart"
     ],
     "stdout": "{}\n",
     "exit": 0,
     "files": {
       "root/.trace/daemon.lock": "[0600] ",
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"turn_start\",\"agent\":\"gemini\",\"agent_session_id\":\"g1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"prompt\":\"hi\"}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"session_start\",\"agent\":\"agy\",\"agent_session_id\":\"g1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}\n"
     }
   },
   "extra/args-three": {
@@ -11282,144 +10860,6 @@
     "exit": 0,
     "files": {
       "root/.trace/spool.jsonl": "[0600] {\"kind\":\"whatever_event\",\"agent\":\"foo\",\"agent_session_id\":\"foo-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
-    }
-  },
-  "legacy/gemini/AfterAgent#0": {
-    "args": [
-      "hook",
-      "gemini",
-      "AfterAgent"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_context\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"context_type\":\"response\",\"text\":\"Done.\"}\n{\"kind\":\"turn_end\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
-    }
-  },
-  "legacy/gemini/AfterAgent#1": {
-    "args": [
-      "hook",
-      "gemini",
-      "AfterAgent"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
-    }
-  },
-  "legacy/gemini/AfterAgent#2": {
-    "args": [
-      "hook",
-      "gemini",
-      "AfterAgent"
-    ],
-    "stdout": "{}\n",
-    "stderr": "trace hook: invalid Gemini payload\n",
-    "exit": 0
-  },
-  "legacy/gemini/AfterTool#0": {
-    "args": [
-      "hook",
-      "gemini",
-      "AfterTool"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"tool_name\":\"write_file\",\"paths\":[\"{{BASE}}/legacy/a.go\"]}\n"
-    }
-  },
-  "legacy/gemini/AfterTool#1": {
-    "args": [
-      "hook",
-      "gemini",
-      "AfterTool"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"tool_name\":\"replace\",\"paths\":[\"{{BASE}}/legacy/a.go\"]}\n"
-    }
-  },
-  "legacy/gemini/AfterTool#2": {
-    "args": [
-      "hook",
-      "gemini",
-      "AfterTool"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"tool_name\":\"run_shell_command\"}\n"
-    }
-  },
-  "legacy/gemini/AfterTool#3": {
-    "args": [
-      "hook",
-      "gemini",
-      "AfterTool"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"file_read\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"tool_name\":\"read_file\",\"paths\":[\"{{BASE}}/legacy/a.go\"]}\n"
-    }
-  },
-  "legacy/gemini/BeforeAgent#0": {
-    "args": [
-      "hook",
-      "gemini",
-      "BeforeAgent"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/daemon.lock": "[0600] ",
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"turn_start\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"prompt\":\"hello\"}\n"
-    }
-  },
-  "legacy/gemini/BeforeAgent#1": {
-    "args": [
-      "hook",
-      "gemini",
-      "BeforeAgent"
-    ],
-    "stdout": "{}\n",
-    "exit": 0
-  },
-  "legacy/gemini/BeforeTool#0": {
-    "args": [
-      "hook",
-      "gemini",
-      "BeforeTool"
-    ],
-    "stdout": "{}\n",
-    "exit": 0
-  },
-  "legacy/gemini/SessionEnd#0": {
-    "args": [
-      "hook",
-      "gemini",
-      "SessionEnd"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"session_end\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
-    }
-  },
-  "legacy/gemini/SessionStart#0": {
-    "args": [
-      "hook",
-      "gemini",
-      "SessionStart"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/daemon.lock": "[0600] ",
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"session_start\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"transcript_path\":\"{{BASE}}/legacy/.gemini-transcript.json\"}\n"
     }
   },
   "legacy/git/git_commit#0": {
@@ -13896,28 +13336,6 @@
     "stdout": "",
     "exit": 0
   },
-  "payload-limit/gemini-global/at": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "BeforeAgent"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/daemon.lock": "[0600] ",
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"turn_start\",\"agent\":\"gemini\",\"agent_session_id\":\"big\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"prompt\":\"hi\"}\n"
-    }
-  },
-  "payload-limit/gemini-global/over": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "BeforeAgent"
-    ],
-    "stdout": "{}\n",
-    "exit": 0
-  },
   "repo-flag/agy/SessionStart": {
     "args": [
       "--repo",
@@ -14201,36 +13619,6 @@
     "files": {
       "root/.trace/daemon.lock": "[0600] ",
       "root/.trace/spool.jsonl": "[0600] {\"kind\":\"turn_start\",\"agent\":\"foo\",\"agent_session_id\":\"foo-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"prompt\":\"hello\",\"transcript_path\":\"{{BASE}}/batch/.foo.jsonl\"}\n"
-    }
-  },
-  "repo-flag/gemini-global/SessionStart": {
-    "args": [
-      "--repo",
-      "{{BASE}}/batch",
-      "hook",
-      "gemini-global",
-      "SessionStart"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/daemon.lock": "[0600] ",
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"session_start\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"transcript_path\":\"{{BASE}}/batch/.gemini-transcript.json\"}\n"
-    }
-  },
-  "repo-flag/gemini/SessionStart": {
-    "args": [
-      "--repo",
-      "{{BASE}}/batch",
-      "hook",
-      "gemini",
-      "SessionStart"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/daemon.lock": "[0600] ",
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"session_start\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"transcript_path\":\"{{BASE}}/batch/.gemini-transcript.json\"}\n"
     }
   },
   "repo-flag/git/git_commit": {

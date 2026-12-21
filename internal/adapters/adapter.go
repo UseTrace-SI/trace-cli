@@ -324,12 +324,24 @@ type SessionContexter interface {
 	SessionContext(c *HookCall, text string) (string, bool)
 }
 
-// sessionStartContext is the SessionStart reply Claude Code, Codex and
-// Gemini CLI read additional context from.
+// sessionStartContext is the SessionStart reply Claude Code and Codex
+// read additional context from.
 func sessionStartContext(text string) (string, bool) {
 	b, err := json.Marshal(map[string]any{"hookSpecificOutput": map[string]string{
 		"hookEventName":     "SessionStart",
 		"additionalContext": text,
+	}})
+	if err != nil {
+		return "", false
+	}
+	return string(b), true
+}
+
+// agySessionContext is the SessionStart reply Antigravity CLI reads: an
+// injectSteps systemMessage, per the Antigravity hooks documentation.
+func agySessionContext(text string) (string, bool) {
+	b, err := json.Marshal(map[string]any{"injectSteps": []map[string]any{
+		{"systemMessage": map[string]string{"systemMessage": text}},
 	}})
 	if err != nil {
 		return "", false

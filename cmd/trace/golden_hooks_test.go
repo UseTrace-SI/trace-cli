@@ -29,7 +29,6 @@ var hookAliases = map[string][]string{
 	"copilot":  {"copilot-global"},
 	"cursor":   {"cursor-global"},
 	"factory":  {"factory-global"},
-	"gemini":   {"gemini-global"},
 	"kilo":     {"kilo-global"},
 	"kiro":     {"kiro-global"},
 	"omp":      {"omp-global"},
@@ -213,8 +212,8 @@ func TestGoldenHooks(t *testing.T) {
 		{"args-one", batch, []string{"hook", "cursor"}, `{}`, nil},
 		{"args-three", batch, []string{"hook", "cursor", "stop", "extra"}, `{}`, nil},
 		{"args-json-flag", batch, []string{"--json", "hook", "cursor", "stop"}, fmt.Sprintf(`{"conversation_id":"c1","workspace_roots":[%q]}`, batch), nil},
-		{"args-repo-equals", outside, []string{"--repo=" + batch, "hook", "gemini", "BeforeAgent"}, `{"session_id":"g1","prompt":"hi"}`, nil},
-		{"args-repo-after-hook", outside, []string{"hook", "--repo", batch, "gemini", "BeforeAgent"}, `{"session_id":"g1","prompt":"hi"}`, nil},
+		{"args-repo-equals", outside, []string{"--repo=" + batch, "hook", "agy", "SessionStart"}, fmt.Sprintf(`{"conversationId":"g1","cwd":%q}`, batch), nil},
+		{"args-repo-after-hook", outside, []string{"hook", "--repo", batch, "agy", "SessionStart"}, fmt.Sprintf(`{"conversationId":"g1","cwd":%q}`, batch), nil},
 	}
 	head := gitOutput(t, s, batch, "rev-parse", "HEAD")
 	for _, tc := range extra {
@@ -232,7 +231,6 @@ func TestGoldenHooks(t *testing.T) {
 		{"agent-Claude-Code", batch, []string{"hook", "Claude-Code", "Stop"}, cwd(batch)},
 		{"agent-CURSOR", batch, []string{"hook", "CURSOR", "beforeSubmitPrompt"}, fmt.Sprintf(`{"conversation_id":"c1","prompt":"hi","workspace_roots":[%q]}`, batch)},
 		{"alias-Cursor-Global", batch, []string{"hook", "Cursor-Global", "beforeSubmitPrompt"}, fmt.Sprintf(`{"conversation_id":"c1","prompt":"hi","workspace_roots":[%q]}`, batch)},
-		{"alias-GEMINI-GLOBAL", batch, []string{"hook", "GEMINI-GLOBAL", "BeforeAgent"}, cwd(batch)},
 		{"alias-codex-global", batch, []string{"hook", "codex-global", "Stop"}, cwd(batch)},
 		{"event-codex-stop", batch, []string{"hook", "codex", "stop"}, cwd(batch)},
 		{"event-codex-STOP", batch, []string{"hook", "codex", "STOP"}, cwd(batch)},
@@ -243,9 +241,6 @@ func TestGoldenHooks(t *testing.T) {
 		{"legacy-claude-SESSIONSTART", legacy, []string{"hook", "claude-code", "SESSIONSTART"}, cwd(legacy)},
 		{"legacy-pi-session_start", legacy, []string{"hook", "pi", "session_start"}, cwd(legacy)},
 		{"legacy-claude-userpromptsubmit", legacy, []string{"hook", "claude-code", "userpromptsubmit"}, cwd(legacy)},
-		{"legacy-gemini-beforeagent", legacy, []string{"hook", "gemini", "beforeagent"}, cwd(legacy)},
-		{"legacy-gemini-BeforeAgent", legacy, []string{"hook", "gemini", "BeforeAgent"}, cwd(legacy)},
-		{"legacy-Gemini-BeforeAgent", legacy, []string{"hook", "Gemini", "BeforeAgent"}, cwd(legacy)},
 	}
 	for _, tc := range variants {
 		g.add("case/"+tc.name, s.hook(rootsFor(tc.root), invocation{dir: tc.root, args: tc.args, stdin: tc.stdin}))
@@ -255,8 +250,8 @@ func TestGoldenHooks(t *testing.T) {
 	prefix := fmt.Sprintf(`{"session_id":"big","prompt":"hi","cwd":%q,"pad":"`, batch)
 	atLimit := prefix + strings.Repeat("x", 4<<20-len(prefix)-2) + `"}`
 	overLimit := prefix + strings.Repeat("x", 4<<20-len(prefix)-1) + `"}`
-	for _, name := range []string{"claude-code", "codex", "gemini-global", "aider"} {
-		ev := map[string]string{"claude-code": "UserPromptSubmit", "codex": "UserPromptSubmit", "gemini-global": "BeforeAgent", "aider": "turn_start"}[name]
+	for _, name := range []string{"claude-code", "codex", "aider"} {
+		ev := map[string]string{"claude-code": "UserPromptSubmit", "codex": "UserPromptSubmit", "aider": "turn_start"}[name]
 		g.add("payload-limit/"+name+"/at", s.hook(rootsFor(batch), invocation{dir: batch, args: []string{"hook", name, ev}, stdin: atLimit}))
 		g.add("payload-limit/"+name+"/over", s.hook(rootsFor(batch), invocation{dir: batch, args: []string{"hook", name, ev}, stdin: overLimit}))
 	}
@@ -280,7 +275,7 @@ func TestGoldenGlobalHooksBesideProjectHooks(t *testing.T) {
 	payloads := loadHookPayloads(t)
 	s := newSandbox(t)
 	g := newGolden(t, "hooks_with_project_config")
-	for _, base := range []string{"amp", "cline", "copilot", "cursor", "factory", "gemini", "kilo", "kiro", "omp", "opencode", "pi", "qwen", "windsurf"} {
+	for _, base := range []string{"amp", "cline", "copilot", "cursor", "factory", "kilo", "kiro", "omp", "opencode", "pi", "qwen", "windsurf"} {
 		root := s.repo("project-" + base)
 		holdFakeDaemon(t, root)
 		initRes := s.run(invocation{dir: root, args: []string{"init", "--agent", base}})
@@ -324,7 +319,7 @@ func TestGoldenProjectHooksInSubdirectory(t *testing.T) {
 	payloads := loadHookPayloads(t)
 	s := newSandbox(t)
 	g := newGolden(t, "hooks_subdir")
-	for _, base := range []string{"amp", "cline", "copilot", "cursor", "factory", "gemini", "kilo", "kiro", "omp", "opencode", "pi", "qwen", "windsurf"} {
+	for _, base := range []string{"amp", "cline", "copilot", "cursor", "factory", "kilo", "kiro", "omp", "opencode", "pi", "qwen", "windsurf"} {
 		root := s.repo("subdir-" + base)
 		holdFakeDaemon(t, root)
 		if r := s.run(invocation{dir: root, args: []string{"init", "--agent", base}}); r.Exit != 0 {

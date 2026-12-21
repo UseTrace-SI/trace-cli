@@ -288,38 +288,6 @@
     "stderr": "setting up factory: invalid character 'n' looking for beginning of object key string\n",
     "exit": 1
   },
-  "broken/gemini/00 setup --agent gemini": {
-    "args": [
-      "setup",
-      "--agent",
-      "gemini"
-    ],
-    "stdout": "",
-    "stderr": "setting up gemini: parsing gemini-global hooks: invalid character 'n' looking for beginning of object key string\n",
-    "exit": 1
-  },
-  "broken/gemini/01 --json setup --agent gemini": {
-    "args": [
-      "--json",
-      "setup",
-      "--agent",
-      "gemini"
-    ],
-    "stdout": "",
-    "stderr": "setting up gemini: parsing gemini-global hooks: invalid character 'n' looking for beginning of object key string\n",
-    "exit": 1
-  },
-  "broken/gemini/02 setup --agent gemini --remove": {
-    "args": [
-      "setup",
-      "--agent",
-      "gemini",
-      "--remove"
-    ],
-    "stdout": "",
-    "stderr": "setting up gemini: invalid character 'n' looking for beginning of object key string\n",
-    "exit": 1
-  },
   "broken/hermes/00 setup --agent hermes": {
     "args": [
       "setup",
@@ -1865,137 +1833,6 @@
       "factory"
     ],
     "stdout": "Automatic recording enabled.\nRecording enabled. Approved projects sync automatically. Use trace disable to pause or trace agents to inspect integrations.\n",
-    "exit": 0,
-    "files": {
-      "trace_home/disabled": "\u003cdeleted\u003e"
-    }
-  },
-  "clean/gemini/00 setup --agent gemini": {
-    "args": [
-      "setup",
-      "--agent",
-      "gemini"
-    ],
-    "stdout": "Selected integrations installed. Ensure Gemini hooks are enabled: current versions run hooks unless hooksConfig.enabled is false in settings.json; some older versions require hooks.enabled=true. Enabling hooks can also enable other configured hooks.\n",
-    "exit": 0,
-    "files": {
-      "home/.gemini/": "[0700] dir",
-      "home/.gemini/settings.json": "[0600] {\n  \"hooks\": {\n    \"AfterAgent\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global AfterAgent\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"AfterTool\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global AfterTool\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"BeforeAgent\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global BeforeAgent\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"SessionEnd\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global SessionEnd\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"SessionStart\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global SessionStart\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ]\n  }\n}\n"
-    }
-  },
-  "clean/gemini/01 --json setup --agent gemini": {
-    "args": [
-      "--json",
-      "setup",
-      "--agent",
-      "gemini"
-    ],
-    "stdout": "{\"additional_setup\":\"Ensure Gemini hooks are enabled: current versions run hooks unless hooksConfig.enabled is false in settings.json; some older versions require hooks.enabled=true. Enabling hooks can also enable other configured hooks.\",\"agents\":[\"gemini\"],\"enabled\":false}\n",
-    "exit": 0
-  },
-  "clean/gemini/02 setup --agent gemini --remove": {
-    "args": [
-      "setup",
-      "--agent",
-      "gemini",
-      "--remove"
-    ],
-    "stdout": "Global Trace hooks removed.\n",
-    "exit": 0,
-    "files": {
-      "home/.gemini/settings.json": "\u003cdeleted\u003e"
-    }
-  },
-  "clean/gemini/03 --json setup --agent gemini --remove": {
-    "args": [
-      "--json",
-      "setup",
-      "--agent",
-      "gemini",
-      "--remove"
-    ],
-    "stdout": "{\"agents\":[\"gemini\"],\"enabled\":false}\n",
-    "exit": 0
-  },
-  "clean/gemini/04 --json enable --agent gemini": {
-    "args": [
-      "--json",
-      "enable",
-      "--agent",
-      "gemini"
-    ],
-    "stdout": "{\"activation_required\":true,\"additional_setup\":\"Ensure Gemini hooks are enabled: current versions run hooks unless hooksConfig.enabled is false in settings.json; some older versions require hooks.enabled=true. Enabling hooks can also enable other configured hooks.\",\"agents\":[\"gemini\"],\"configured\":true,\"paused\":false,\"selected_agents\":[\"gemini\"]}\n",
-    "exit": 0,
-    "files": {
-      "home/.gemini/settings.json": "[0600] {\n  \"hooks\": {\n    \"AfterAgent\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global AfterAgent\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"AfterTool\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global AfterTool\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"BeforeAgent\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global BeforeAgent\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"SessionEnd\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global SessionEnd\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"SessionStart\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global SessionStart\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ]\n  }\n}\n",
-      "trace_home/integrations.json": "[0600] [\"gemini\"]"
-    }
-  },
-  "clean/gemini/05 disable --agent gemini": {
-    "args": [
-      "disable",
-      "--agent",
-      "gemini"
-    ],
-    "stdout": "Recording paused for gemini. Other enabled agents and existing history uploads are unchanged.\n",
-    "exit": 0,
-    "files": {
-      "trace_home/agents/": "[0700] dir",
-      "trace_home/agents/gemini.disabled": "[0600] disabled\n"
-    }
-  },
-  "clean/gemini/06 --json disable gemini": {
-    "args": [
-      "--json",
-      "disable",
-      "gemini"
-    ],
-    "stdout": "{\"agents\":[\"gemini\"],\"all\":false,\"paused\":true}\n",
-    "exit": 0
-  },
-  "clean/gemini/07 enable": {
-    "args": [
-      "enable"
-    ],
-    "stdout": "Selected integrations installed. Ensure Gemini hooks are enabled: current versions run hooks unless hooksConfig.enabled is false in settings.json; some older versions require hooks.enabled=true. Enabling hooks can also enable other configured hooks.\nRecording enabled. Approved projects sync automatically. Use trace disable to pause or trace agents to inspect integrations.\n",
-    "exit": 0,
-    "files": {
-      "trace_home/agents/gemini.disabled": "\u003cdeleted\u003e"
-    }
-  },
-  "clean/gemini/08 --json enable": {
-    "args": [
-      "--json",
-      "enable"
-    ],
-    "stdout": "{\"activation_required\":true,\"additional_setup\":\"Ensure Gemini hooks are enabled: current versions run hooks unless hooksConfig.enabled is false in settings.json; some older versions require hooks.enabled=true. Enabling hooks can also enable other configured hooks.\",\"agents\":[\"gemini\"],\"configured\":true,\"paused\":false,\"selected_agents\":[\"gemini\"]}\n",
-    "exit": 0
-  },
-  "clean/gemini/09 enable gemini": {
-    "args": [
-      "enable",
-      "gemini"
-    ],
-    "stdout": "Selected integrations installed. Ensure Gemini hooks are enabled: current versions run hooks unless hooksConfig.enabled is false in settings.json; some older versions require hooks.enabled=true. Enabling hooks can also enable other configured hooks.\nRecording enabled. Approved projects sync automatically. Use trace disable to pause or trace agents to inspect integrations.\n",
-    "exit": 0
-  },
-  "clean/gemini/10 disable": {
-    "args": [
-      "disable"
-    ],
-    "stdout": "Trace paused across projects. History and login are preserved. Run trace enable to resume.\n",
-    "exit": 0,
-    "files": {
-      "trace_home/disabled": "[0600] disabled\n"
-    }
-  },
-  "clean/gemini/11 enable --agent gemini": {
-    "args": [
-      "enable",
-      "--agent",
-      "gemini"
-    ],
-    "stdout": "Selected integrations installed. Ensure Gemini hooks are enabled: current versions run hooks unless hooksConfig.enabled is false in settings.json; some older versions require hooks.enabled=true. Enabling hooks can also enable other configured hooks.\nRecording enabled. Approved projects sync automatically. Use trace disable to pause or trace agents to inspect integrations.\n",
     "exit": 0,
     "files": {
       "trace_home/disabled": "\u003cdeleted\u003e"
@@ -3767,13 +3604,13 @@
       "home/.codex/hooks.json": "\u003cdeleted\u003e"
     }
   },
-  "combo/03 setup --agent codex,gemini,qwen,copilot,windsurf,opencode,kilo,pi,omp,amp,hermes,zoo,poolside,kiro": {
+  "combo/03 setup --agent codex,qwen,copilot,windsurf,opencode,kilo,pi,omp,amp,hermes,zoo,poolside,kiro": {
     "args": [
       "setup",
       "--agent",
-      "codex,gemini,qwen,copilot,windsurf,opencode,kilo,pi,omp,amp,hermes,zoo,poolside,kiro"
+      "codex,qwen,copilot,windsurf,opencode,kilo,pi,omp,amp,hermes,zoo,poolside,kiro"
     ],
-    "stdout": "Selected integrations installed. In Codex, review and trust the new hooks with /hooks. Ensure Gemini hooks are enabled: current versions run hooks unless hooksConfig.enabled is false in settings.json; some older versions require hooks.enabled=true. Enabling hooks can also enable other configured hooks. Use a Qwen Code version that supports hooks and confirm they are enabled; version 0.0.14 does not emit Trace hooks. Restart Copilot CLI and confirm hooks are active. Restart Windsurf or Devin Desktop and confirm hooks are active. Restart OpenCode and confirm the Trace plugin loaded. Restart Kilo and confirm the Trace plugin loaded. Restart pi and confirm the Trace extension loaded. Restart omp and confirm the Trace extension loaded. Reload Amp plugins and check activation with amp plugins list. Enable trace-observer in Hermes and set TRACE_HERMES_REPO to the repository path. Install {{HOME}}/.trace/integrations/trace-zoo.vsix as a VSIX in your editor and reload the window. Poolside 1.0.16 or later is required; restart Poolside after setup. Restart Kiro and confirm hooks are active.\n",
+    "stdout": "Selected integrations installed. In Codex, review and trust the new hooks with /hooks. Use a Qwen Code version that supports hooks and confirm they are enabled; version 0.0.14 does not emit Trace hooks. Restart Copilot CLI and confirm hooks are active. Restart Windsurf or Devin Desktop and confirm hooks are active. Restart OpenCode and confirm the Trace plugin loaded. Restart Kilo and confirm the Trace plugin loaded. Restart pi and confirm the Trace extension loaded. Restart omp and confirm the Trace extension loaded. Reload Amp plugins and check activation with amp plugins list. Enable trace-observer in Hermes and set TRACE_HERMES_REPO to the repository path. Install {{HOME}}/.trace/integrations/trace-zoo.vsix as a VSIX in your editor and reload the window. Poolside 1.0.16 or later is required; restart Poolside after setup. Restart Kiro and confirm hooks are active.\n",
     "exit": 0,
     "files": {
       "home/.codeium/": "[0700] dir",
@@ -3798,8 +3635,6 @@
       "home/.copilot/": "[0700] dir",
       "home/.copilot/hooks/": "[0700] dir",
       "home/.copilot/hooks/usetrace.json": "[0600] {\n  \"hooks\": {\n    \"agentStop\": [\n      {\n        \"command\": \"{{BIN}} hook copilot-global agentStop\",\n        \"type\": \"command\"\n      }\n    ],\n    \"postToolUse\": [\n      {\n        \"command\": \"{{BIN}} hook copilot-global postToolUse\",\n        \"type\": \"command\"\n      }\n    ],\n    \"sessionEnd\": [\n      {\n        \"command\": \"{{BIN}} hook copilot-global sessionEnd\",\n        \"type\": \"command\"\n      }\n    ],\n    \"sessionStart\": [\n      {\n        \"command\": \"{{BIN}} hook copilot-global sessionStart\",\n        \"type\": \"command\"\n      }\n    ],\n    \"userPromptSubmitted\": [\n      {\n        \"command\": \"{{BIN}} hook copilot-global userPromptSubmitted\",\n        \"type\": \"command\"\n      }\n    ]\n  },\n  \"version\": 1\n}\n",
-      "home/.gemini/": "[0700] dir",
-      "home/.gemini/settings.json": "[0600] {\n  \"hooks\": {\n    \"AfterAgent\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global AfterAgent\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"AfterTool\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global AfterTool\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"BeforeAgent\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global BeforeAgent\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"SessionEnd\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global SessionEnd\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"SessionStart\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global SessionStart\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ]\n  }\n}\n",
       "home/.hermes/": "[0700] dir",
       "home/.hermes/plugins/": "[0700] dir",
       "home/.hermes/plugins/trace-observer/": "[0700] dir",
@@ -3824,21 +3659,21 @@
       "home/.trace/integrations/trace-zoo.vsix": "[0600] zip\n== [Content_Types].xml [0666]\n\u003c?xml version=\"1.0\" encoding=\"utf-8\"?\u003e\u003cTypes xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"\u003e\u003cDefault Extension=\"json\" ContentType=\"application/json\"/\u003e\u003cDefault Extension=\"js\" ContentType=\"application/javascript\"/\u003e\u003cDefault Extension=\"vsixmanifest\" ContentType=\"text/xml\"/\u003e\u003c/Types\u003e\n== extension.vsixmanifest [0666]\n\u003c?xml version=\"1.0\" encoding=\"utf-8\"?\u003e\u003cPackageManifest Version=\"2.0.0\" xmlns=\"http://schemas.microsoft.com/developer/vsx-schema/2011\"\u003e\u003cMetadata\u003e\u003cIdentity Language=\"en-US\" Id=\"trace-zoo\" Version=\"0.0.1\" Publisher=\"usetrace-si\"/\u003e\u003cDisplayName\u003eTrace Zoo Code Observer\u003c/DisplayName\u003e\u003cDescription xml:space=\"preserve\"\u003eLocal task observer for Trace\u003c/Description\u003e\u003cProperties\u003e\u003cProperty Id=\"Microsoft.VisualStudio.Code.Engine\" Value=\"^1.100.0\"/\u003e\u003cProperty Id=\"Microsoft.VisualStudio.Code.ExtensionDependencies\" Value=\"ZooCodeOrganization.zoo-code\"/\u003e\u003cProperty Id=\"Microsoft.VisualStudio.Code.ExecutesCode\" Value=\"true\"/\u003e\u003c/Properties\u003e\u003c/Metadata\u003e\u003cInstallation\u003e\u003cInstallationTarget Id=\"Microsoft.VisualStudio.Code\"/\u003e\u003c/Installation\u003e\u003cDependencies/\u003e\u003cAssets\u003e\u003cAsset Type=\"Microsoft.VisualStudio.Code.Manifest\" Path=\"extension/package.json\" Addressable=\"true\"/\u003e\u003c/Assets\u003e\u003c/PackageManifest\u003e\n== extension/package.json [0666]\n{\"name\":\"trace-zoo\",\"displayName\":\"Trace Zoo Code Observer\",\"publisher\":\"usetrace-si\",\"version\":\"0.0.1\",\"engines\":{\"vscode\":\"^1.100.0\"},\"main\":\"./extension.js\",\"activationEvents\":[\"onStartupFinished\"],\"extensionDependencies\":[\"ZooCodeOrganization.zoo-code\"]}\n== extension/extension.js [0666]\n// Trace Zoo Code task observer. It never changes Zoo Code's execution.\nconst vscode = require('vscode');\nconst path = require('node:path');\nconst { spawn } = require('node:child_process');\nconst TRACE = \"{{BIN}}\";\n\nlet disposeObserver = () =\u003e {};\nlet stopped = false;\n\nfunction activate() {\n  stopped = false;\n  const zoo = vscode.extensions.getExtension('ZooCodeOrganization.zoo-code');\n  if (!zoo) return;\n  // Do not hold up VS Code activation while Zoo Code starts.\n  Promise.resolve().then(() =\u003e zoo.activate()).then((api) =\u003e {\n    if (stopped || !api || typeof api.on !== 'function' || typeof api.getTaskHistoryItem !== 'function') return;\n    const active = new Map();\n    const listeners = [];\n    let pending = Promise.resolve();\n    let queued = 0;\n    let disposed = false;\n\n    function enqueue(fn) {\n      if (disposed || queued \u003e= 128) return;\n      queued++;\n      pending = pending.then(() =\u003e { if (!disposed) return fn(); }).catch(() =\u003e {}).finally(() =\u003e { queued--; });\n    }\n    function send(kind, payload) {\n      return new Promise((resolve) =\u003e {\n        let child;\n        let timer;\n        let finished = false;\n        const done = () =\u003e {\n          if (finished) return;\n          finished = true;\n          clearTimeout(timer);\n          resolve();\n        };\n        try {\n          child = spawn(TRACE, ['hook', 'zoo', kind], { stdio: ['pipe', 'ignore', 'ignore'] });\n          timer = setTimeout(() =\u003e { child.kill(); done(); }, 2000);\n          timer.unref();\n          child.unref();\n          child.stdin.unref?.();\n          child.on('error', done);\n          child.on('close', done);\n          child.stdin.on('error', () =\u003e {});\n          child.stdin.end(JSON.stringify(payload));\n        } catch (_) { done(); }\n      });\n    }\n    function allowedWorkspace(workspace) {\n      if (typeof workspace !== 'string' || !path.isAbsolute(workspace)) return false;\n      return (vscode.workspace.workspaceFolders || []).some(\n        (folder) =\u003e folder.uri.scheme === 'file' \u0026\u0026 path.resolve(folder.uri.fsPath) === path.resolve(workspace),\n      );\n    }\n    async function start(taskId) {\n      if (typeof taskId !== 'string' || !taskId || active.has(taskId)) return;\n      const item = await api.getTaskHistoryItem(taskId);\n      // Unknown workspace and subtasks are intentionally skipped.\n      if (!item || item.parentTaskId || !allowedWorkspace(item.workspace)) return;\n      const payload = { cwd: item.workspace, session_id: taskId };\n      active.set(taskId, { payload, phase: 'running', result: '' });\n      const prompt = typeof item.task === 'string' \u0026\u0026 item.task.length \u003c= 65536 ? item.task : '';\n      await send('turn_start', { ...payload, prompt });\n    }\n    async function endTurn(state) {\n      // Task tools may have changed files without reporting paths.\n      await send('tool_edit', state.payload);\n      await send('turn_end', { ...state.payload, text: state.result });\n      state.phase = 'idle';\n      state.result = '';\n    }\n    async function finish(taskId) {\n      const state = active.get(taskId);\n      if (!state) return;\n      if (state.phase === 'running') await endTurn(state);\n      active.delete(taskId);\n      await send('session_end', state.payload);\n    }\n    async function message(event) {\n      const state = active.get(event.taskId);\n      const msg = event.message;\n      if (!state || !msg || msg.partial === true) return;\n      if (state.phase === 'running' \u0026\u0026 msg.type === 'say' \u0026\u0026 msg.say === 'completion_result') {\n        state.result = typeof msg.text === 'string' \u0026\u0026 msg.text.length \u003c= 65536 ? msg.text : '';\n      } else if (state.phase === 'running' \u0026\u0026 msg.type === 'ask' \u0026\u0026 msg.ask === 'completion_result') {\n        // Zoo presents this ask after the assistant's completion result.\n        await endTurn(state);\n      } else if (state.phase === 'idle' \u0026\u0026 event.action === 'created' \u0026\u0026 msg.type === 'say' \u0026\u0026 msg.say === 'user_feedback') {\n        // This is feedback to the completion ask, not a tool approval.\n        state.phase = 'running';\n        const prompt = typeof msg.text === 'string' \u0026\u0026 msg.text.length \u003c= 65536 ? msg.text : '';\n        await send('turn_start', { ...state.payload, prompt });\n      }\n    }\n    function listen(name, fn) {\n      const listener = (...args) =\u003e enqueue(() =\u003e fn(...args));\n      api.on(name, listener);\n      listeners.push([name, listener]);\n    }\n    listen('taskStarted', start);\n    listen('taskCompleted', finish);\n    listen('taskAborted', finish);\n    const onMessage = (event) =\u003e {\n      const msg = event?.message;\n      if (msg \u0026\u0026 ((msg.type === 'ask' \u0026\u0026 msg.ask === 'completion_result') ||\n          (msg.type === 'say' \u0026\u0026 (msg.say === 'completion_result' || msg.say === 'user_feedback')))) {\n        enqueue(() =\u003e message(event));\n      }\n    };\n    api.on('message', onMessage);\n    listeners.push(['message', onMessage]);\n    disposeObserver = () =\u003e {\n      disposed = true;\n      for (const [name, listener] of listeners) api.removeListener(name, listener);\n    };\n  }).catch(() =\u003e {});\n}\n\nfunction deactivate() { stopped = true; disposeObserver(); }\nmodule.exports = { activate, deactivate };\n"
     }
   },
-  "combo/04 --json setup --agent codex,gemini,qwen,copilot,windsurf,opencode,kilo,pi,omp,amp,hermes,zoo,poolside,kiro": {
+  "combo/04 --json setup --agent codex,qwen,copilot,windsurf,opencode,kilo,pi,omp,amp,hermes,zoo,poolside,kiro": {
     "args": [
       "--json",
       "setup",
       "--agent",
-      "codex,gemini,qwen,copilot,windsurf,opencode,kilo,pi,omp,amp,hermes,zoo,poolside,kiro"
+      "codex,qwen,copilot,windsurf,opencode,kilo,pi,omp,amp,hermes,zoo,poolside,kiro"
     ],
-    "stdout": "{\"additional_setup\":\"Review and trust the Codex hooks with /hooks; ensure hooks are enabled. Ensure Gemini hooks are enabled: current versions run hooks unless hooksConfig.enabled is false in settings.json; some older versions require hooks.enabled=true. Enabling hooks can also enable other configured hooks. Use a Qwen Code version that supports hooks and confirm they are enabled; version 0.0.14 does not emit Trace hooks. Restart Copilot CLI and confirm hooks are active. Restart Windsurf or Devin Desktop and confirm hooks are active. Restart OpenCode and confirm the Trace plugin loaded. Restart Kilo and confirm the Trace plugin loaded. Restart pi and confirm the Trace extension loaded. Restart omp and confirm the Trace extension loaded. Reload Amp plugins and check activation with amp plugins list. Enable trace-observer in Hermes and set TRACE_HERMES_REPO. Install the generated VSIX in your editor and reload the window. Poolside 1.0.16 or later is required; restart Poolside after setup. Restart Kiro and confirm hooks are active.\",\"agents\":[\"codex\",\"gemini\",\"qwen\",\"copilot\",\"windsurf\",\"opencode\",\"kilo\",\"pi\",\"omp\",\"amp\",\"hermes\",\"zoo\",\"poolside\",\"kiro\"],\"enabled\":false,\"extension_package\":\"{{HOME}}/.trace/integrations/trace-zoo.vsix\"}\n",
+    "stdout": "{\"additional_setup\":\"Review and trust the Codex hooks with /hooks; ensure hooks are enabled. Use a Qwen Code version that supports hooks and confirm they are enabled; version 0.0.14 does not emit Trace hooks. Restart Copilot CLI and confirm hooks are active. Restart Windsurf or Devin Desktop and confirm hooks are active. Restart OpenCode and confirm the Trace plugin loaded. Restart Kilo and confirm the Trace plugin loaded. Restart pi and confirm the Trace extension loaded. Restart omp and confirm the Trace extension loaded. Reload Amp plugins and check activation with amp plugins list. Enable trace-observer in Hermes and set TRACE_HERMES_REPO. Install the generated VSIX in your editor and reload the window. Poolside 1.0.16 or later is required; restart Poolside after setup. Restart Kiro and confirm hooks are active.\",\"agents\":[\"codex\",\"qwen\",\"copilot\",\"windsurf\",\"opencode\",\"kilo\",\"pi\",\"omp\",\"amp\",\"hermes\",\"zoo\",\"poolside\",\"kiro\"],\"enabled\":false,\"extension_package\":\"{{HOME}}/.trace/integrations/trace-zoo.vsix\"}\n",
     "exit": 0
   },
-  "combo/05 setup --agent codex,gemini,qwen,copilot,windsurf,opencode,kilo,pi,omp,amp,hermes,zoo,poolside,kiro --remove": {
+  "combo/05 setup --agent codex,qwen,copilot,windsurf,opencode,kilo,pi,omp,amp,hermes,zoo,poolside,kiro --remove": {
     "args": [
       "setup",
       "--agent",
-      "codex,gemini,qwen,copilot,windsurf,opencode,kilo,pi,omp,amp,hermes,zoo,poolside,kiro",
+      "codex,qwen,copilot,windsurf,opencode,kilo,pi,omp,amp,hermes,zoo,poolside,kiro",
       "--remove"
     ],
     "stdout": "Global Trace hooks removed. Uninstall the Trace Zoo Code Observer extension in your editor.\n",
@@ -3853,7 +3688,6 @@
       "home/.config/opencode/plugins/usetrace/index.ts": "\u003cdeleted\u003e",
       "home/.config/poolside/settings.yaml": "\u003cdeleted\u003e",
       "home/.copilot/hooks/usetrace.json": "[0600] {\n  \"version\": 1\n}\n",
-      "home/.gemini/settings.json": "\u003cdeleted\u003e",
       "home/.hermes/plugins/trace-observer/__init__.py": "\u003cdeleted\u003e",
       "home/.hermes/plugins/trace-observer/plugin.yaml": "\u003cdeleted\u003e",
       "home/.kiro/hooks/trace.json": "\u003cdeleted\u003e",
@@ -4023,20 +3857,20 @@
       "trace_home/disabled": "[0600] disabled\n"
     }
   },
-  "combo/19 --json enable codex gemini": {
+  "combo/19 --json enable codex qwen": {
     "args": [
       "--json",
       "enable",
       "codex",
-      "gemini"
+      "qwen"
     ],
-    "stdout": "{\"activation_required\":true,\"additional_setup\":\"Review and trust the Codex hooks with /hooks; ensure hooks are enabled. Ensure Gemini hooks are enabled: current versions run hooks unless hooksConfig.enabled is false in settings.json; some older versions require hooks.enabled=true. Enabling hooks can also enable other configured hooks.\",\"agents\":[\"codex\",\"gemini\"],\"configured\":true,\"paused\":false,\"selected_agents\":[\"codex\",\"gemini\"]}\n",
+    "stdout": "{\"activation_required\":true,\"additional_setup\":\"Review and trust the Codex hooks with /hooks; ensure hooks are enabled. Use a Qwen Code version that supports hooks and confirm they are enabled; version 0.0.14 does not emit Trace hooks.\",\"agents\":[\"codex\",\"qwen\"],\"configured\":true,\"paused\":false,\"selected_agents\":[\"codex\",\"qwen\"]}\n",
     "exit": 0,
     "files": {
       "home/.codex/hooks.json": "[0600] {\n  \"hooks\": {\n    \"Interrupt\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook codex Interrupt\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"PostToolUse\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook codex PostToolUse\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"SessionEnd\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook codex SessionEnd\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"SessionStart\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook codex SessionStart\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"Stop\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook codex Stop\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"UserPromptSubmit\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook codex UserPromptSubmit\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ]\n  }\n}\n",
-      "home/.gemini/settings.json": "[0600] {\n  \"hooks\": {\n    \"AfterAgent\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global AfterAgent\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"AfterTool\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global AfterTool\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"BeforeAgent\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global BeforeAgent\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"SessionEnd\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global SessionEnd\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"SessionStart\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global SessionStart\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ]\n  }\n}\n",
+      "home/.qwen/settings.json": "[0600] {\n  \"hooks\": {\n    \"PostToolUse\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook qwen-global PostToolUse\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"SessionEnd\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook qwen-global SessionEnd\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"SessionStart\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook qwen-global SessionStart\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"Stop\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook qwen-global Stop\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"StopFailure\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook qwen-global StopFailure\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"UserPromptSubmit\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook qwen-global UserPromptSubmit\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ]\n  }\n}\n",
       "trace_home/disabled": "\u003cdeleted\u003e",
-      "trace_home/integrations.json": "[0600] [\"codex\",\"gemini\"]"
+      "trace_home/integrations.json": "[0600] [\"codex\",\"qwen\"]"
     }
   },
   "env CLAUDE_CONFIG_DIR=relative/claude/00 setup --agent claude-code": {
@@ -5216,137 +5050,6 @@
       "factory"
     ],
     "stdout": "Automatic recording enabled.\nRecording enabled. Approved projects sync automatically. Use trace disable to pause or trace agents to inspect integrations.\n",
-    "exit": 0,
-    "files": {
-      "trace_home/disabled": "\u003cdeleted\u003e"
-    }
-  },
-  "seeded/gemini/00 setup --agent gemini": {
-    "args": [
-      "setup",
-      "--agent",
-      "gemini"
-    ],
-    "stdout": "Selected integrations installed. Ensure Gemini hooks are enabled: current versions run hooks unless hooksConfig.enabled is false in settings.json; some older versions require hooks.enabled=true. Enabling hooks can also enable other configured hooks.\n",
-    "exit": 0,
-    "files": {
-      "home/.gemini/": "[0755] dir",
-      "home/.gemini/settings.json": "[0644] {\n  \"hooks\": {\n    \"AfterAgent\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global AfterAgent\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"AfterTool\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global AfterTool\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"BeforeAgent\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global BeforeAgent\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"SessionEnd\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global SessionEnd\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"SessionStart\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global SessionStart\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"Stop\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"echo user-stop\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ]\n  },\n  \"model\": \"opus\"\n}\n"
-    }
-  },
-  "seeded/gemini/01 --json setup --agent gemini": {
-    "args": [
-      "--json",
-      "setup",
-      "--agent",
-      "gemini"
-    ],
-    "stdout": "{\"additional_setup\":\"Ensure Gemini hooks are enabled: current versions run hooks unless hooksConfig.enabled is false in settings.json; some older versions require hooks.enabled=true. Enabling hooks can also enable other configured hooks.\",\"agents\":[\"gemini\"],\"enabled\":false}\n",
-    "exit": 0
-  },
-  "seeded/gemini/02 setup --agent gemini --remove": {
-    "args": [
-      "setup",
-      "--agent",
-      "gemini",
-      "--remove"
-    ],
-    "stdout": "Global Trace hooks removed.\n",
-    "exit": 0,
-    "files": {
-      "home/.gemini/settings.json": "[0644] {\n  \"hooks\": {\n    \"Stop\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"echo user-stop\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ]\n  },\n  \"model\": \"opus\"\n}\n"
-    }
-  },
-  "seeded/gemini/03 --json setup --agent gemini --remove": {
-    "args": [
-      "--json",
-      "setup",
-      "--agent",
-      "gemini",
-      "--remove"
-    ],
-    "stdout": "{\"agents\":[\"gemini\"],\"enabled\":false}\n",
-    "exit": 0
-  },
-  "seeded/gemini/04 --json enable --agent gemini": {
-    "args": [
-      "--json",
-      "enable",
-      "--agent",
-      "gemini"
-    ],
-    "stdout": "{\"activation_required\":true,\"additional_setup\":\"Ensure Gemini hooks are enabled: current versions run hooks unless hooksConfig.enabled is false in settings.json; some older versions require hooks.enabled=true. Enabling hooks can also enable other configured hooks.\",\"agents\":[\"gemini\"],\"configured\":true,\"paused\":false,\"selected_agents\":[\"gemini\"]}\n",
-    "exit": 0,
-    "files": {
-      "home/.gemini/settings.json": "[0644] {\n  \"hooks\": {\n    \"AfterAgent\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global AfterAgent\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"AfterTool\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global AfterTool\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"BeforeAgent\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global BeforeAgent\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"SessionEnd\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global SessionEnd\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"SessionStart\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"{{BIN}} hook gemini-global SessionStart\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ],\n    \"Stop\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"echo user-stop\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ]\n  },\n  \"model\": \"opus\"\n}\n",
-      "trace_home/integrations.json": "[0600] [\"gemini\"]"
-    }
-  },
-  "seeded/gemini/05 disable --agent gemini": {
-    "args": [
-      "disable",
-      "--agent",
-      "gemini"
-    ],
-    "stdout": "Recording paused for gemini. Other enabled agents and existing history uploads are unchanged.\n",
-    "exit": 0,
-    "files": {
-      "trace_home/agents/": "[0700] dir",
-      "trace_home/agents/gemini.disabled": "[0600] disabled\n"
-    }
-  },
-  "seeded/gemini/06 --json disable gemini": {
-    "args": [
-      "--json",
-      "disable",
-      "gemini"
-    ],
-    "stdout": "{\"agents\":[\"gemini\"],\"all\":false,\"paused\":true}\n",
-    "exit": 0
-  },
-  "seeded/gemini/07 enable": {
-    "args": [
-      "enable"
-    ],
-    "stdout": "Selected integrations installed. Ensure Gemini hooks are enabled: current versions run hooks unless hooksConfig.enabled is false in settings.json; some older versions require hooks.enabled=true. Enabling hooks can also enable other configured hooks.\nRecording enabled. Approved projects sync automatically. Use trace disable to pause or trace agents to inspect integrations.\n",
-    "exit": 0,
-    "files": {
-      "trace_home/agents/gemini.disabled": "\u003cdeleted\u003e"
-    }
-  },
-  "seeded/gemini/08 --json enable": {
-    "args": [
-      "--json",
-      "enable"
-    ],
-    "stdout": "{\"activation_required\":true,\"additional_setup\":\"Ensure Gemini hooks are enabled: current versions run hooks unless hooksConfig.enabled is false in settings.json; some older versions require hooks.enabled=true. Enabling hooks can also enable other configured hooks.\",\"agents\":[\"gemini\"],\"configured\":true,\"paused\":false,\"selected_agents\":[\"gemini\"]}\n",
-    "exit": 0
-  },
-  "seeded/gemini/09 enable gemini": {
-    "args": [
-      "enable",
-      "gemini"
-    ],
-    "stdout": "Selected integrations installed. Ensure Gemini hooks are enabled: current versions run hooks unless hooksConfig.enabled is false in settings.json; some older versions require hooks.enabled=true. Enabling hooks can also enable other configured hooks.\nRecording enabled. Approved projects sync automatically. Use trace disable to pause or trace agents to inspect integrations.\n",
-    "exit": 0
-  },
-  "seeded/gemini/10 disable": {
-    "args": [
-      "disable"
-    ],
-    "stdout": "Trace paused across projects. History and login are preserved. Run trace enable to resume.\n",
-    "exit": 0,
-    "files": {
-      "trace_home/disabled": "[0600] disabled\n"
-    }
-  },
-  "seeded/gemini/11 enable --agent gemini": {
-    "args": [
-      "enable",
-      "--agent",
-      "gemini"
-    ],
-    "stdout": "Selected integrations installed. Ensure Gemini hooks are enabled: current versions run hooks unless hooksConfig.enabled is false in settings.json; some older versions require hooks.enabled=true. Enabling hooks can also enable other configured hooks.\nRecording enabled. Approved projects sync automatically. Use trace disable to pause or trace agents to inspect integrations.\n",
     "exit": 0,
     "files": {
       "trace_home/disabled": "\u003cdeleted\u003e"

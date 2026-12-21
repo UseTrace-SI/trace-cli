@@ -187,7 +187,7 @@ A terminal view of the timeline, diffs, line lookups, Brain, Graph, sync and sta
 
 | Kind | Agents (name) |
 | --- | --- |
-| Hooks, plugins or extensions, per repository or user-wide | Cursor Agent (`cursor`), Windsurf Cascade (`windsurf`), Copilot CLI (`copilot`), Gemini CLI (`gemini`), Qwen Code (`qwen`), Amp (`amp`), Pi (`pi`), Oh My Pi (`omp`), Kilo (`kilo`), OpenClaude (`openclaude`), Kiro (`kiro`), OpenHands CLI (`openhands`), Cline CLI (`cline`) |
+| Hooks, plugins or extensions, per repository or user-wide | Cursor Agent (`cursor`), Windsurf Cascade (`windsurf`), Copilot CLI (`copilot`), Qwen Code (`qwen`), Amp (`amp`), Pi (`pi`), Oh My Pi (`omp`), Kilo (`kilo`), OpenClaude (`openclaude`), Kiro (`kiro`), OpenHands CLI (`openhands`), Cline CLI (`cline`) |
 | User-wide only | Kimi Code CLI (`kimi`), Auggie (`auggie`), Poolside (`poolside`), Hermes (`hermes`), Zoo Code (`zoo`) |
 | Per repository only | Grok Build (`grok`), Goose (`goose`) |
 | SDK and scripting bridges | LangGraph (`langgraph`), CrewAI (`crewai`), Aider (`aider`), Codebuff (`codebuff`) |

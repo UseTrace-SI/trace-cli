@@ -119,7 +119,7 @@ func TestHookResponses(t *testing.T) {
 		{"cursor", "stop", "{}", true},
 		{"agy", "Stop", `{"decision":"allow"}`, true},
 		{"agy", "PreInvocation", "{}", true},
-		{"gemini", "AfterTool", "{}", true},
+		{"agy", "SessionStart", "{}", true},
 		{"qwen", "Stop", "{}", true},
 		{"codex", "Stop", "{}", true},
 		{"codex", "PostToolUse", "", false},
@@ -139,7 +139,7 @@ func TestHookResponses(t *testing.T) {
 func TestStartsDaemon(t *testing.T) {
 	starts := map[string][]string{
 		"copilot":   {"userPromptSubmitted"},
-		"gemini":    {"BeforeAgent"},
+		"agy":       {"SessionStart"},
 		"cursor":    {"beforeSubmitPrompt"},
 		"hermes":    {"pre_llm_call"},
 		"openhands": {"user_prompt_submit"},
@@ -147,7 +147,7 @@ func TestStartsDaemon(t *testing.T) {
 		"cline":     {"TaskStart", "TaskResume"},
 		"windsurf":  {"pre_user_prompt"},
 	}
-	events := []string{"userPromptSubmitted", "BeforeAgent", "beforeSubmitPrompt", "pre_llm_call", "user_prompt_submit", "PromptSubmit", "TaskStart", "TaskResume", "pre_user_prompt", "Stop"}
+	events := []string{"userPromptSubmitted", "SessionStart", "beforeSubmitPrompt", "pre_llm_call", "user_prompt_submit", "PromptSubmit", "TaskStart", "TaskResume", "pre_user_prompt", "Stop"}
 	for _, a := range All() {
 		for _, ev := range events {
 			want := slices.Contains(starts[a.Name()], ev)
@@ -242,7 +242,6 @@ func TestInstallEvidence(t *testing.T) {
 		".agents/hooks.json":                     " hook agy",
 		".devin/hooks.json":                      " hook windsurf",
 		".windsurf/hooks.json":                   " hook windsurf",
-		".gemini/settings.json":                  " hook gemini",
 		".github/hooks/usetrace.json":            " hook copilot",
 		".qwen/settings.json":                    " hook qwen",
 		".factory/hooks.json":                    " hook factory",

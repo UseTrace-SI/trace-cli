@@ -98,7 +98,7 @@
       "setup",
       "--help"
     ],
-    "stdout": "Enable automatic recording across repositories\n\nUsage:\n  trace setup [flags]\n\nFlags:\n      --agent strings   agents to enable (claude-code, codex, cursor, windsurf, copilot, gemini, qwen, factory, amp, pi, omp, kilo, opencode, openclaude, kiro, kimi, auggie, openhands, cline, poolside, hermes, zoo)\n  -h, --help            help for setup\n      --remove          remove selected global hooks\n\nGlobal Flags:\n      --json          machine-readable output\n      --repo string   repository root\n",
+    "stdout": "Enable automatic recording across repositories\n\nUsage:\n  trace setup [flags]\n\nFlags:\n      --agent strings   agents to enable (claude-code, codex, cursor, windsurf, copilot, qwen, factory, amp, pi, omp, kilo, opencode, openclaude, kiro, kimi, auggie, openhands, cline, poolside, hermes, zoo)\n  -h, --help            help for setup\n      --remove          remove selected global hooks\n\nGlobal Flags:\n      --json          machine-readable output\n      --repo string   repository root\n",
     "exit": 0
   },
   "help/02 enable --help": {
@@ -106,7 +106,7 @@
       "enable",
       "--help"
     ],
-    "stdout": "Enable selected agents or automatically detect supported installed CLI/desktop agents\n\nUsage:\n  trace enable [agent ...] [flags]\n\nFlags:\n      --agent strings   agents to enable (claude-code, codex, cursor, windsurf, copilot, gemini, qwen, factory, amp, pi, omp, kilo, opencode, openclaude, kiro, kimi, auggie, openhands, cline, poolside, hermes, zoo)\n      --all             enable all supported agents detected on this computer\n  -h, --help            help for enable\n\nGlobal Flags:\n      --json          machine-readable output\n      --repo string   repository root\n",
+    "stdout": "Enable selected agents or automatically detect supported installed CLI/desktop agents\n\nUsage:\n  trace enable [agent ...] [flags]\n\nFlags:\n      --agent strings   agents to enable (claude-code, codex, cursor, windsurf, copilot, qwen, factory, amp, pi, omp, kilo, opencode, openclaude, kiro, kimi, auggie, openhands, cline, poolside, hermes, zoo)\n      --all             enable all supported agents detected on this computer\n  -h, --help            help for enable\n\nGlobal Flags:\n      --json          machine-readable output\n      --repo string   repository root\n",
     "exit": 0
   },
   "help/03 disable --help": {
@@ -418,15 +418,15 @@
       "out/agent.log": "[0664] agent\n# Trace handoff\n\nYou are continuing work recorded by Trace. The working tree is at Trace step 0 (git HEAD 48346f00593d). Review the summary below, then continue the task.\n\n## Files changed (2)\n\n- A a.go (+1 -0)\n- A sub/b.go (+1 -0)\n\n## More history\n\nRun `trace show 0` for this step's turn and diff, `trace log` for all steps, and `trace diff STEP STEP` to compare steps. With the Trace MCP server, use get_turn, get_messages and search_history.\n\n"
     }
   },
-  "resume/05 resume 0 --agent gemini": {
+  "resume/05 resume 0 --agent qwen": {
     "args": [
       "resume",
       "0",
       "--agent",
-      "gemini"
+      "qwen"
     ],
     "stdout": "",
-    "stderr": "agent \"gemini\" cannot be launched; agents with a launch capability: agy, claude-code, codex, cursor\n",
+    "stderr": "agent \"qwen\" cannot be launched; agents with a launch capability: agy, claude-code, codex, cursor\n",
     "exit": 1
   },
   "resume/06 resume 0 --agent nope": {

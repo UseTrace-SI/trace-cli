@@ -42,7 +42,7 @@ Manual memories and raw companion SQLite files are excluded from derived uploads
 Revoking a device does not delete uploaded history.
 
 With the session brief on (on by default for repositories initialized since 0.0.3), a starting Claude Code,
-Codex or Gemini CLI session receives `.trace/brief.md`: redacted first sentences
+Codex or Antigravity CLI session receives `.trace/brief.md`: redacted first sentences
 of recent prompts, the last turn's open todos, changed file names, open review
 findings and, with Trace Brain, recorded decisions. That text becomes part of the
 agent's context, so it is sent to the agent's model provider like the rest of
@@ -62,7 +62,7 @@ A redacted value becomes a marker such as `⟨redacted:api-key:1a2b3c4d⟩`. Its
 
 For Claude Code and Antigravity CLI, the daemon reads newly appended assistant transcript records after a turn ends and redacts text before storing it. Tool call records keep names and safe repository paths; they do not store raw tool inputs or tool results.
 
-Codex assistant output and reasoning summaries, Cursor Agent CLI response and thought hooks, Windsurf Cascade response summaries, and Gemini CLI and Qwen Code final responses pass through the same redactor before storage. Copilot CLI hooks record prompts, tool names, and safe paths without raw tool arguments or results. Windsurf's full transcript file is not read by the hook. The available context depends on what each agent actually emits.
+Codex assistant output and reasoning summaries, Cursor Agent CLI response and thought hooks, Windsurf Cascade response summaries, and Qwen Code final responses pass through the same redactor before storage. Copilot CLI hooks record prompts, tool names, and safe paths without raw tool arguments or results. Windsurf's full transcript file is not read by the hook. The available context depends on what each agent actually emits.
 
 ## File exclusions and removal
 

@@ -28,8 +28,16 @@ Changes after the 0.0.2 source (`234cb99`, pinned in the platform's
 
 ### Changed
 
-- **Session brief on by default.** `trace init` now enables the session brief, so a new repository hands recent recorded history to starting Claude Code, Codex and Gemini CLI sessions without a separate `trace config set session-brief on`. Repositories initialized before 0.0.3 keep their setting; `trace config set session-brief off` turns it off anywhere. The daemon writes the brief after the first turn.
+- **Session brief on by default.** `trace init` now enables the session brief, so a new repository hands recent recorded history to starting Claude Code, Codex and Antigravity CLI sessions without a separate `trace config set session-brief on`. Repositories initialized before 0.0.3 keep their setting; `trace config set session-brief off` turns it off anywhere. The daemon writes the brief after the first turn.
 - **Fuzzy search finds inflected forms.** `--fuzzy` expands each word to its common inflections (`restart` finds `restarts`/`restarting`/`restarted`, `retry` finds `retries`, `tokeniser` finds `tokenizer`) in addition to prefixes. Exact search (no `--fuzzy`) is unchanged. On a 16-query labeled fixture, `--fuzzy` recall@5 goes from 0.81 to 1.00.
+
+### Removed
+
+- **Gemini CLI adapter.** Google discontinued Gemini CLI in favour of
+  Antigravity CLI (`agy`, already Verified); `gemini` is no longer an
+  integration. Antigravity receives the session brief as an `injectSteps`
+  system message on `SessionStart`. `gemini-*` model names still appear in
+  pricing, OTel and Agent Trace export, since Antigravity runs Gemini models.
 
 ### Performance
 

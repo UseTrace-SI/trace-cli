@@ -61,9 +61,10 @@ func TestClaudeSessionContext(t *testing.T) {
 	if _, ok := sc.SessionContext(NewHookCall("claude-code", "claude-code", "SessionStart", false, strings.NewReader(`{"sessionId":"c","timestamp":1}`)), "x"); ok {
 		t.Fatal("context for a Copilot payload")
 	}
-	// Codex and Gemini CLI read the same reply; agents without a documented
-	// session context get none.
-	for name, wants := range map[string]bool{"codex": true, "gemini": true, "cursor": false, "kimi": false} {
+	// Codex reads the same reply as Claude Code; agents without a
+	// documented session context get none. Antigravity uses its own
+	// injectSteps shape, checked below.
+	for name, wants := range map[string]bool{"codex": true, "cursor": false, "kimi": false} {
 		a, _ := ForHook(name)
 		sc, ok := a.(SessionContexter)
 		if ok != wants {
@@ -79,5 +80,18 @@ func TestClaudeSessionContext(t *testing.T) {
 		if _, ok := sc.SessionContext(NewHookCall(name, name, "Stop", false, strings.NewReader(`{}`)), "b"); ok {
 			t.Fatalf("%s: context on Stop", name)
 		}
+	}
+	// Antigravity injects the brief as a systemMessage step.
+	a, _ = ForHook("agy")
+	sc, ok = a.(SessionContexter)
+	if !ok {
+		t.Fatal("agy is not a SessionContexter")
+	}
+	got, ok := sc.SessionContext(NewHookCall("agy", "agy", "SessionStart", false, strings.NewReader(`{}`)), "b")
+	if !ok || got != `{"injectSteps":[{"systemMessage":{"systemMessage":"b"}}]}` {
+		t.Fatalf("agy: %s %t", got, ok)
+	}
+	if _, ok := sc.SessionContext(NewHookCall("agy", "agy", "Stop", false, strings.NewReader(`{}`)), "b"); ok {
+		t.Fatal("agy: context on Stop")
 	}
 }

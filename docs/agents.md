@@ -74,7 +74,6 @@ as a reviewer.
 | Cursor Agent | `cursor` | Preview | Yes | Yes | Launch |
 | Windsurf Cascade | `windsurf` | Preview | Yes | Yes | |
 | Copilot CLI | `copilot` | Preview | Yes | Yes | |
-| Gemini CLI | `gemini` | Preview | Yes | Yes | |
 | Qwen Code | `qwen` | Preview | Yes | Yes | |
 | Factory Droid | `factory` | Verified | Yes | Yes | |
 | Amp | `amp` | Preview | Yes | Yes | |
@@ -164,7 +163,7 @@ instead of creating a second one.
 
 ## Preview agents with hooks, plugins or extensions
 
-Payload contracts of Cursor, Gemini CLI and Copilot CLI were compared with the
+Payload contracts of Cursor and Copilot CLI were compared with the
 vendors' public documentation on 2026-11-25; see
 [status](status.md#payload-contract-checks). That is not live verification.
 
@@ -241,31 +240,6 @@ records the same event, or when Copilot is disabled with
 `trace disable --agent copilot`. `trace disable --agent claude-code` also stops
 these calls. Copilot's `StopFailure` equivalent is not recorded through this
 path.
-
-### Gemini CLI
-
-`trace setup --agent gemini` installs user-level hooks in
-`~/.gemini/settings.json` (or `$GEMINI_CLI_HOME/.gemini/settings.json` when
-set) across repositories, without a separate `trace init`; remove them with
-`trace setup --agent gemini --remove`. Existing settings are preserved.
-
-Some versions, including 0.25.2, require `"enabled": true` inside the `"hooks"`
-object; this can also activate other configured hooks, so Trace does not change
-that setting. Global setup and project installation report this requirement.
-According to the current public documentation, current versions need no enable
-flag unless `hooksConfig.enabled` is false. Project-hook detection handles
-Gemini's hook enablement settings.
-
-The session `cwd` selects the Git worktree, including when the hook process
-runs elsewhere. Where a matching Trace project hook exists, the global hook
-skips that event to prevent duplicates; if Gemini does not load the project
-hook because the workspace is untrusted, that event will be missed. Hooks scan
-for unreported edits at turn and session end, and `read_file` reads are
-recorded. Gemini's session-end hook is best effort, and live lifecycle
-ordering remains unverified.
-
-An isolated Gemini 0.25.2 API-failure turn was recorded with hooks enabled;
-successful model turns remain unverified.
 
 ### Qwen Code
 

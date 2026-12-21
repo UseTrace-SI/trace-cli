@@ -25,16 +25,15 @@ func buildTrace(t *testing.T) string {
 
 // Global hooks read each repository's own agent configuration to avoid
 // duplicating a project hook. That file is repository content, so no value in
-// it may make the hook exit non-zero (status 2 blocks Gemini CLI and Claude
-// Code) or suppress the response an agent waits for on stdout.
+// it may make the hook exit non-zero (status 2 blocks Claude Code) or
+// suppress the response an agent waits for on stdout.
 func TestGlobalHookExitsZeroOnHostileProjectConfig(t *testing.T) {
 	bin := buildTrace(t)
 	for _, tc := range []struct {
 		agent, event, file, config, stdout string
 	}{
-		{"gemini-global", "AfterTool", ".gemini/settings.json", `{"hooks":{"AfterTool":[{"hooks":[{"command":"' hook gemini AfterTool"}]}]}}`, "{}\n"},
-		{"cursor-global", "beforeReadFile", ".cursor/hooks.json", `{"hooks":{"beforeReadFile":[{"command":"' hook cursor beforeReadFile"}]}}`, `{"permission":"allow"}` + "\n"},
 		{"qwen-global", "PostToolUse", ".qwen/settings.json", `{"hooks":{"PostToolUse":[{"hooks":[{"command":"' hook qwen PostToolUse"}]}]}}`, "{}\n"},
+		{"cursor-global", "beforeReadFile", ".cursor/hooks.json", `{"hooks":{"beforeReadFile":[{"command":"' hook cursor beforeReadFile"}]}}`, `{"permission":"allow"}` + "\n"},
 		{"copilot-global", "postToolUse", ".github/hooks/usetrace.json", `{"version":1,"hooks":{"postToolUse":[{"type":"command","command":"' hook copilot postToolUse"}]}}`, ""},
 	} {
 		t.Run(tc.agent, func(t *testing.T) {

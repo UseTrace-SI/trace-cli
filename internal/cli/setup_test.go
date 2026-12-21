@@ -132,43 +132,6 @@ func TestCodexSetupJSONReportsTrustReview(t *testing.T) {
 	}
 }
 
-func TestGeminiSetupReportsHookEnablement(t *testing.T) {
-	home := t.TempDir()
-	testpath.SetHome(t, home)
-	t.Setenv("GEMINI_CLI_HOME", home)
-	output := new(bytes.Buffer)
-	jsonOutput := true
-	cmd := setupCommand(&jsonOutput)
-	cmd.SetOut(output)
-	cmd.SetArgs([]string{"--agent", "gemini"})
-	if err := cmd.Execute(); err != nil {
-		t.Fatal(err)
-	}
-	var result struct {
-		Enabled    bool   `json:"enabled"`
-		Additional string `json:"additional_setup"`
-	}
-	if err := json.Unmarshal(output.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
-	if result.Enabled || !strings.Contains(result.Additional, "hooks.enabled=true") {
-		t.Fatalf("unexpected setup status: %s", output.String())
-	}
-	data, err := os.ReadFile(filepath.Join(home, ".gemini", "settings.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var cfg struct {
-		Hooks map[string]json.RawMessage `json:"hooks"`
-	}
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := cfg.Hooks["enabled"]; ok {
-		t.Fatal("setup changed user hook enablement")
-	}
-}
-
 func TestQwenSetupReportsHookRequirement(t *testing.T) {
 	testpath.SetHome(t, t.TempDir())
 	output := new(bytes.Buffer)

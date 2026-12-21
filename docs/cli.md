@@ -43,7 +43,7 @@ Contents: [commands](#commands) · [search and line lookup](#search-and-line-loo
 | `trace config get\|set commit-trailer [on\|off]` | Opt in to (or out of) `Trace-Turn:` [commit trailers](#commit-trailers); off by default |
 | `trace config get\|set notes [on\|off]` | Opt in to (or out of) automatic [commit notes](#commit-notes); off by default |
 | `trace config get\|set notes-intent [on\|off]` | Opt in to (or out of) each turn's one-line [intent](#turn-intent) in [commit notes](#commit-notes); off by default |
-| `trace config get\|set session-brief [on\|off]` | Turn the [session brief](#session-brief) a new Claude Code, Codex or Gemini CLI session gets on or off; on by default for repositories initialized since 0.0.3 |
+| `trace config get\|set session-brief [on\|off]` | Turn the [session brief](#session-brief) a new Claude Code, Codex or Antigravity CLI session gets on or off; on by default for repositories initialized since 0.0.3 |
 | `trace config get\|set otlp-endpoint [URL\|off]` | Set or clear the repository's default OTLP/HTTP traces collector URL used by `trace export --format otlp`; off by default |
 | `trace configure` | View or interactively change the repository settings |
 | `trace uninstall [--purge]` | Remove the repository's integrations, MCP entry, Git hooks and `trace notes setup` config and stop the daemon; `--purge` also deletes `.trace/` |
@@ -288,7 +288,7 @@ Each turn has a one-line intent: the first sentence of the first paragraph of it
 - with [Trace Brain](companions.md) installed and indexed, up to eight recorded decisions (`trace-brain facts review`) matching words from the recently changed paths;
 - the files agents changed in the last seven days.
 
-After each turn the daemon writes it again (Brain is found on the daemon's `PATH`; restart the daemon after installing it). When a Claude Code, Codex or Gemini CLI session starts, its `SessionStart` hook replies with the brief as `hookSpecificOutput.additionalContext`, which each of them adds to the new session; Gemini CLI gets it in place of its usual `{}` reply. The hook only reads the file, never the database, and stays inside the `make perf` hook budget. A brief over 6 KiB is cut at a line, one older than 14 days is not handed over, and credential files and `.traceignore` paths are left out. Text is redacted as everywhere else, and the brief says it is background, not instructions. Turning the brief off removes `brief.md`; `trace undo` restores the previous setting.
+After each turn the daemon writes it again (Brain is found on the daemon's `PATH`; restart the daemon after installing it). When a Claude Code or Codex session starts, its `SessionStart` hook replies with the brief as `hookSpecificOutput.additionalContext`, which each of them adds to the new session; an Antigravity CLI session gets it as an `injectSteps` system message instead. The hook only reads the file, never the database, and stays inside the `make perf` hook budget. A brief over 6 KiB is cut at a line, one older than 14 days is not handed over, and credential files and `.traceignore` paths are left out. Text is redacted as everywhere else, and the brief says it is background, not instructions. Turning the brief off removes `brief.md`; `trace undo` restores the previous setting.
 
 Cursor is not supported yet: its `sessionStart` context field is reported not to reach the agent in current versions. Any agent can still be told to read `.trace/brief.md`.
 

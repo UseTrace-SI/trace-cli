@@ -641,114 +641,6 @@
     "stdout": "",
     "exit": 0
   },
-  "gemini-global/AfterAgent#0": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "AfterAgent"
-    ],
-    "stdout": "{}\n",
-    "exit": 0
-  },
-  "gemini-global/AfterAgent#1": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "AfterAgent"
-    ],
-    "stdout": "{}\n",
-    "exit": 0
-  },
-  "gemini-global/AfterAgent#2": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "AfterAgent"
-    ],
-    "stdout": "{}\n",
-    "exit": 0
-  },
-  "gemini-global/AfterTool#0": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "AfterTool"
-    ],
-    "stdout": "{}\n",
-    "exit": 0
-  },
-  "gemini-global/AfterTool#1": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "AfterTool"
-    ],
-    "stdout": "{}\n",
-    "exit": 0
-  },
-  "gemini-global/AfterTool#2": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "AfterTool"
-    ],
-    "stdout": "{}\n",
-    "exit": 0
-  },
-  "gemini-global/AfterTool#3": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "AfterTool"
-    ],
-    "stdout": "{}\n",
-    "exit": 0
-  },
-  "gemini-global/BeforeAgent#0": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "BeforeAgent"
-    ],
-    "stdout": "{}\n",
-    "exit": 0
-  },
-  "gemini-global/BeforeAgent#1": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "BeforeAgent"
-    ],
-    "stdout": "{}\n",
-    "exit": 0
-  },
-  "gemini-global/BeforeTool#0": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "BeforeTool"
-    ],
-    "stdout": "{}\n",
-    "exit": 0
-  },
-  "gemini-global/SessionEnd#0": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "SessionEnd"
-    ],
-    "stdout": "{}\n",
-    "exit": 0
-  },
-  "gemini-global/SessionStart#0": {
-    "args": [
-      "hook",
-      "gemini-global",
-      "SessionStart"
-    ],
-    "stdout": "{}\n",
-    "exit": 0
-  },
   "kilo-global/bogus_event#0": {
     "args": [
       "hook",
@@ -1765,20 +1657,6 @@
     "exit": 0,
     "files": {
       "root/.trace/spool.jsonl": "[0600] {\"kind\":\"session_start\",\"agent\":\"factory\",\"agent_session_id\":\"fac-1\",\"worktree\":\"{{BASE}}/project-factory\",\"at\":\"{{NOW}}\"}\n"
-    }
-  },
-  "repo-flag/gemini-global/SessionStart#0": {
-    "args": [
-      "--repo",
-      "{{BASE}}/project-gemini",
-      "hook",
-      "gemini-global",
-      "SessionStart"
-    ],
-    "stdout": "{}\n",
-    "exit": 0,
-    "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"session_start\",\"agent\":\"gemini\",\"agent_session_id\":\"gem-1\",\"worktree\":\"{{BASE}}/project-gemini\",\"at\":\"{{NOW}}\",\"transcript_path\":\"{{BASE}}/project-gemini/.gemini-transcript.json\"}\n"
     }
   },
   "repo-flag/kilo-global/session_start#0": {

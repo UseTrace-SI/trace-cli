@@ -246,7 +246,7 @@ func TestResumeRefusesAgentWithoutLauncher(t *testing.T) {
 	root, _ := resumeRepo(t)
 	stubLaunchers(t)
 	before := worktreeFiles(t, root)
-	for _, agent := range []string{"gemini", "nope"} {
+	for _, agent := range []string{"qwen", "nope"} {
 		_, err := runResumeCmd(t, root, false, "1", "--agent", agent)
 		if err == nil || !strings.Contains(err.Error(), "cannot be launched; agents with a launch capability: agy, claude-code, codex, cursor") {
 			t.Fatalf("%s: err = %v", agent, err)

@@ -11,7 +11,6 @@ var registry = []Adapter{
 	cursorAdapter{},
 	windsurfAdapter{},
 	copilotAdapter{},
-	geminiAdapter{},
 	qwenAdapter{},
 	factoryAdapter{},
 	ampAdapter{},
@@ -50,7 +49,7 @@ var registry = []Adapter{
 // it: cursor precedes cline there, cline precedes cursor here. A new
 // project installer does not need an entry; installers not listed here
 // follow in registry order.
-var projectRemovalOrder = []string{"claude-code", "cline", "openclaude", "openhands", "cursor", "windsurf", "agy", "gemini", "copilot", "qwen", "factory", "pi", "omp", "grok", "goose", "amp", "kilo", "kiro", "langgraph", "crewai", "aider", "codebuff"}
+var projectRemovalOrder = []string{"claude-code", "cline", "openclaude", "openhands", "cursor", "windsurf", "agy", "copilot", "qwen", "factory", "pi", "omp", "grok", "goose", "amp", "kilo", "kiro", "langgraph", "crewai", "aider", "codebuff"}
 
 // All returns every registered adapter in registry order.
 func All() []Adapter {
