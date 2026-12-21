@@ -117,7 +117,7 @@ for label, agent, hook_event, body, expected in cases:
         for _ in range(100):
             start = time.perf_counter()
             result = subprocess.run(
-                ["./bin/trace", "hook", agent, hook_event],
+                ["./bin/trace", "--repo", root, "hook", agent, hook_event],
                 input=json.dumps(body), text=True, capture_output=True,
             )
             if result.returncode != 0 or result.stdout.strip() != expected:
