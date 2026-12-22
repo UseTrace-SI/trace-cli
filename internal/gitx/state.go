@@ -1,0 +1,122 @@
+package gitx
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// WorktreeState describes the files a command run in root would read.
+type WorktreeState struct {
+	Head string
+	// Clean is true when tracked files match Head and nothing is untracked.
+	// Files Git ignores are not looked at.
+	Clean bool
+	// Fingerprint changes when Head, a tracked file or an untracked file does.
+	Fingerprint string
+}
+
+// ReadWorktreeState reads the state without writing to the repository.
+func ReadWorktreeState(ctx context.Context, root string) (WorktreeState, error) {
+	run := func(args ...string) (string, error) {
+		return runGit(ctx, root, append([]string{"--no-optional-locks"}, args...)...)
+	}
+	var s WorktreeState
+	h := sha256.New()
+	diffBase := "HEAD"
+	if head, err := Head(root); err == nil {
+		s.Head = head
+	} else {
+		diffBase = "--cached"
+	}
+	io.WriteString(h, s.Head)
+	status, err := run("status", "--porcelain=v2", "-z", "--untracked-files=all")
+	if err != nil {
+		return s, fmt.Errorf("reading the working tree state: %w", err)
+	}
+	s.Clean = strings.Trim(status, "\x00\n ") == ""
+	if !s.Clean {
+		io.WriteString(h, status)
+		diff, err := run("diff", "--no-ext-diff", "--no-textconv", "--binary", diffBase, "--")
+		if err != nil {
+			return s, fmt.Errorf("reading working tree changes: %w", err)
+		}
+		io.WriteString(h, diff)
+		untracked, err := run("ls-files", "--others", "--exclude-standard", "-z")
+		if err != nil {
+			return s, fmt.Errorf("listing untracked files: %w", err)
+		}
+		for _, name := range strings.Split(untracked, "\x00") {
+			if name != "" {
+				hashUntracked(h, root, name)
+			}
+		}
+	}
+	s.Fingerprint = hex.EncodeToString(h.Sum(nil))
+	return s, nil
+}
+
+// maxHashedUntracked bounds the content read for one untracked file; a larger
+// one is identified by its size and modification time.
+const maxHashedUntracked = 16 << 20
+
+func hashUntracked(h io.Writer, root, name string) {
+	path := filepath.Join(root, filepath.FromSlash(name))
+	info, err := os.Lstat(path)
+	if err != nil {
+		fmt.Fprintf(h, "\x00%s missing", name)
+		return
+	}
+	fmt.Fprintf(h, "\x00%s %s %d ", name, info.Mode(), info.Size())
+	if !info.Mode().IsRegular() || info.Size() > maxHashedUntracked {
+		fmt.Fprintf(h, "%d", info.ModTime().UnixNano())
+		return
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		io.WriteString(h, "unreadable")
+		return
+	}
+	defer f.Close()
+	_, _ = io.Copy(h, f)
+}
+
+// CloneAt makes a throwaway checkout of rev in dir that shares root's objects.
+// Nothing in root changes. Ignored files, such as installed packages, are not
+// in it.
+func CloneAt(ctx context.Context, root, rev, dir string) error {
+	if _, err := runGit(ctx, root, "clone", "--quiet", "--shared", "--no-checkout", "--", root, dir); err != nil {
+		return fmt.Errorf("copying the repository: %w", err)
+	}
+	if _, err := runGit(ctx, dir, "-c", "core.hooksPath="+os.DevNull, "checkout", "--quiet", "--detach", rev); err != nil {
+		return fmt.Errorf("checking out %s: %w", rev, err)
+	}
+	return nil
+}
+
+// TrustedBase finds the commit a change started from, where rules the change
+// itself cannot edit are read. named is the branch it was measured against,
+// or "" when there is none and the current commit is returned.
+func TrustedBase(root string) (sha, named string, err error) {
+	head, err := Head(root)
+	if err != nil {
+		return "", "", err
+	}
+	for _, ref := range []string{"refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main", "refs/heads/master"} {
+		tip, err := RevParse(root, ref)
+		if err != nil {
+			continue
+		}
+		base, err := MergeBase(root, tip, head)
+		if err != nil || base == "" {
+			continue
+		}
+		return base, strings.TrimPrefix(strings.TrimPrefix(ref, "refs/remotes/"), "refs/heads/"), nil
+	}
+	return head, "", nil
+}

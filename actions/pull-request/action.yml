@@ -1,7 +1,8 @@
 name: Trace pull request report
 description: >-
-  Comment a pull request's AI attribution report (from Trace notes) and check
-  it against the repository's committed .trace-policy, with SARIF output.
+  Say whether a pull request is proven ready to review: required checks on the
+  current commit, .trace-policy rules, approval, open conversations and who
+  wrote the changed lines.
 branding:
   icon: git-pull-request
   color: gray-dark
@@ -28,7 +29,25 @@ inputs:
     description: Fail the job when the pull request breaks .trace-policy.
     required: false
     default: "true"
+  require-verified:
+    description: >-
+      Also fail the job unless every required check passed on the current
+      commit and nothing is outstanding.
+    required: false
+    default: "false"
+  check-run-id:
+    description: >-
+      This job's own check run, which cannot verify itself. Pass
+      job.check_run_id when the job's name is a required check.
+    required: false
+    default: ""
 outputs:
+  readiness:
+    description: ready, pending, blocked or unverified (no check is required).
+    value: ${{ steps.check.outputs.readiness }}
+  json:
+    description: Path of the full JSON report.
+    value: ${{ steps.check.outputs.json }}
   report:
     description: Path of the Markdown report.
     value: ${{ steps.check.outputs.report }}
@@ -64,6 +83,8 @@ runs:
         PR_COMMENT: ${{ inputs.comment }}
         PR_APPROVED: ${{ inputs.approved }}
         PR_FAIL_ON_POLICY: ${{ inputs.fail-on-policy }}
+        PR_REQUIRE_VERIFIED: ${{ inputs.require-verified }}
+        PR_SELF_CHECK: ${{ inputs.check-run-id }}
         GH_TOKEN: ${{ inputs.token }}
         TRACE_HOME: ${{ runner.temp }}/trace-home
       run: sh "$GITHUB_ACTION_PATH/check.sh"

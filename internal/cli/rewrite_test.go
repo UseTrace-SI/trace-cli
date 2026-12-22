@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/UseTrace-SI/trace-cli/internal/attribution"
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
 )
 
@@ -59,6 +61,7 @@ func (r *rewriteRepo) check(checks []lineCheck) {
 				c.path, c.text, got.Agent, got.Prompt, got.Confidence, kinds, b, c.agent, c.prompt, c.confidence, c.rewrites)
 			continue
 		}
+		r.checkTurn(got)
 		if n := len(got.RewriteChain); n > 0 {
 			// A line may reach the first rewritten commit through ordinary
 			// history, so only the end of the chain is fixed.
@@ -68,6 +71,50 @@ func (r *rewriteRepo) check(checks []lineCheck) {
 			if !gitx.IsAncestor(r.root, got.Commit, head) {
 				r.t.Errorf("%s %q: reported commit %s is not in the current history", c.path, c.text, got.Commit)
 			}
+		}
+	}
+}
+
+// checkTurn requires an agent's line to name its turn, and that reference to
+// lead back to the same prompt whatever Git did to the commit.
+func (r *rewriteRepo) checkTurn(got whyResult) {
+	r.t.Helper()
+	if got.Agent != "codex" {
+		if got.TurnID != "" {
+			r.t.Errorf("a %s line names turn %s", got.Agent, got.TurnID)
+		}
+		return
+	}
+	jsonOutput := true
+	show := showCommand(&r.root, &jsonOutput)
+	show.SetArgs([]string{attribution.TurnURL(got.TurnID)})
+	var out bytes.Buffer
+	show.SetOut(&out)
+	show.SetErr(io.Discard)
+	if err := show.Execute(); err != nil {
+		r.t.Errorf("turn %q: %v", got.TurnID, err)
+		return
+	}
+	var shown struct {
+		Step   int64  `json:"step"`
+		TurnID string `json:"turn_id"`
+		Prompt string `json:"prompt"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &shown); err != nil || shown.Prompt != got.Prompt || shown.TurnID != got.TurnID || shown.Step != got.Step {
+		r.t.Errorf("turn %s leads to %+v (%v), want prompt %q at step %d", got.TurnID, shown, err, got.Prompt, got.Step)
+	}
+}
+
+func TestStepArgNamesAnUnknownTurn(t *testing.T) {
+	r := newRewriteRepo(t, map[string]string{"a.go": "package a\n"})
+	for arg, want := range map[string]string{
+		"trace://turn/01ARZ3NDEKTSV4RRFFQ69G5FAV": "not in this checkout's history",
+		"01ARZ3NDEKTSV4RRFFQ69G5FAV":              "not in this checkout's history",
+		"trace://turn/":                           "invalid step",
+		"later":                                   "invalid step",
+	} {
+		if _, err := stepArg(t.Context(), r.e, arg); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("stepArg(%q) = %v, want %q", arg, err, want)
 		}
 	}
 }

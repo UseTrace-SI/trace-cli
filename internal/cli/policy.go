@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/notesig"
 	"github.com/UseTrace-SI/trace-cli/internal/policy"
 	"github.com/UseTrace-SI/trace-cli/internal/report"
+	"github.com/UseTrace-SI/trace-cli/internal/verify"
 	"github.com/spf13/cobra"
 )
 
@@ -30,7 +32,7 @@ func policyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			"checks them. Trusted keys are read from " + notesig.TrustFile + " at the same commit as the policy. Rules, one per line: require-signed-notes; max-ai-share PERCENT% [GLOB]; forbid-agent AGENT [GLOB]; " +
 			"forbid-model MODEL-PATTERN [GLOB]; require-review GLOB (AI lines need --approved from a verified review gate, or " +
 			"a Reviewed-by trailer when --trust-review-trailers is explicitly set); max-unreviewed-ai-callers N [GLOB] (fails closed if trace-graph impact is unavailable unless --graph-impact is provided); " +
-			"require-tests-on-ai-impact [GLOB]; protect-agent-configs. It exits 2 when a rule is broken and 1 on any other error.",
+			"require-tests-on-ai-impact [GLOB]; protect-agent-configs; require-check NAME (that check passed on the last commit, as `trace trail eval` recorded it; `trace verify --github` reads GitHub's results). It exits 2 when a rule is broken and 1 on any other error.",
 		Args: cobra.NoArgs, SilenceUsage: true,
 		RunE: func(c *cobra.Command, _ []string) error {
 			if *jsonOutput {
@@ -90,40 +92,13 @@ func policyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				return err
 			}
 			defer src.Close()
-			var lines []report.Line
-			e := src.engine
-			explain := func(sha, file string, ls []int) ([]attribution.Origin, error) {
-				origins, err := attribution.ExplainCommitLinesFrom(e.DB, e.Blobs, root, sha, file, ls, src.notes)
-				for i := range origins {
-					origins[i] = src.origin(origins[i])
-				}
-				return origins, err
-			}
-			r, err := report.Build(root, explain, report.Options{Rev: reportRev, NoDurability: true, Visit: func(l report.Line) { lines = append(lines, l) }})
+			in := policy.Input{Approved: approved, TrustReviewTrailers: trustReviewTrailers}
+			evals, err := allEvals(c.Context(), src)
 			if err != nil {
 				return err
 			}
-			if r.Range.Truncated {
-				return fmt.Errorf("the range has more than %d commits", report.MaxCommits)
-			}
-			commits := make([]string, len(r.Commits))
-			for i, cs := range r.Commits {
-				commits[i] = cs.Commit
-			}
-			var graphImpact []policy.GraphImpactSymbol
-			graphImpactLoaded := false
-			if graphImpactFile != "" {
-				graphImpact, err = policy.LoadGraphImpact(graphImpactFile)
-				if err != nil {
-					return err
-				}
-				graphImpactLoaded = true
-			} else if policyNeedsGraph(rules) {
-				graphImpact, graphImpactLoaded = collectCompanionGraphImpact(c.Context(), root, lines)
-			}
-			res, err := policy.Check(rules, policy.Input{Root: root, Commits: commits, Lines: lines, Trust: src.trust,
-				Approved: approved, TrustReviewTrailers: trustReviewTrailers, Tip: r.Range.Tip,
-				GraphImpact: graphImpact, GraphImpactLoaded: graphImpactLoaded})
+			in.Checks, in.ChecksLoaded, in.CheckOptions = evalRuns(evals), true, verify.Options{CleanInput: true}
+			res, err := runPolicy(c.Context(), src, rules, reportRev, graphImpactFile, in)
 			if err != nil {
 				return err
 			}
@@ -172,6 +147,46 @@ func policyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	check.Flags().StringVar(&graphImpactFile, "graph-impact", "", "JSON file of modified symbol caller counts for max-unreviewed-ai-callers")
 	cmd.AddCommand(check)
 	return cmd
+}
+
+// rangeHead is the last commit of a range policyRange returned.
+func rangeHead(reportRev string) string {
+	if _, head, ok := strings.Cut(reportRev, ".."); ok {
+		return head
+	}
+	return strings.TrimSuffix(reportRev, "^!")
+}
+
+// runPolicy attributes the lines reportRev added and checks them.
+func runPolicy(ctx context.Context, src *attributionSource, rules []policy.Rule, reportRev, graphImpactFile string, in policy.Input) (policy.Result, error) {
+	root, e := src.root, src.engine
+	explain := func(sha, file string, ls []int) ([]attribution.Origin, error) {
+		origins, err := attribution.ExplainCommitLinesFrom(e.DB, e.Blobs, root, sha, file, ls, src.notes)
+		for i := range origins {
+			origins[i] = src.origin(origins[i])
+		}
+		return origins, err
+	}
+	r, err := report.Build(root, explain, report.Options{Rev: reportRev, NoDurability: true, Visit: func(l report.Line) { in.Lines = append(in.Lines, l) }})
+	if err != nil {
+		return policy.Result{}, err
+	}
+	if r.Range.Truncated {
+		return policy.Result{}, fmt.Errorf("the range has more than %d commits", report.MaxCommits)
+	}
+	for _, cs := range r.Commits {
+		in.Commits = append(in.Commits, cs.Commit)
+	}
+	if graphImpactFile != "" {
+		if in.GraphImpact, err = policy.LoadGraphImpact(graphImpactFile); err != nil {
+			return policy.Result{}, err
+		}
+		in.GraphImpactLoaded = true
+	} else if policyNeedsGraph(rules) {
+		in.GraphImpact, in.GraphImpactLoaded = collectCompanionGraphImpact(ctx, root, in.Lines)
+	}
+	in.Root, in.Trust, in.Tip = root, src.trust, r.Range.Tip
+	return policy.Check(rules, in)
 }
 
 // policyRange turns --rev into the report's revision and the base commit the

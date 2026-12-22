@@ -741,5 +741,23 @@ INSERT OR IGNORE INTO schema_version(version) VALUES(24);`); err != nil {
 			return err
 		}
 	}
+	// Whether an eval read exactly the committed files. Rows written before
+	// this stay empty: strict verification does not accept them.
+	ok32, err := hasSchemaVersion(db, 32)
+	if err != nil {
+		return fmt.Errorf("checking eval input state migration: %w", err)
+	}
+	if !ok32 {
+		if err := migrateVersion(db, 32, func(tx *sql.Tx) error {
+			present, err := hasColumn(tx, "trail_evals", "input_state")
+			if err != nil || present {
+				return err
+			}
+			_, err = tx.Exec("ALTER TABLE trail_evals ADD COLUMN input_state TEXT NOT NULL DEFAULT ''")
+			return err
+		}); err != nil {
+			return fmt.Errorf("adding eval input state: %w", err)
+		}
+	}
 	return nil
 }

@@ -102,9 +102,18 @@ func (r *rewriteRepo) read(path string) string {
 // agentTurn records one Codex turn that writes files.
 func (r *rewriteRepo) agentTurn(prompt string, files map[string]string) {
 	r.t.Helper()
+	r.agentTurnBy("codex", prompt, files)
+}
+
+func (r *rewriteRepo) agentTurnBy(agent, prompt string, files map[string]string) {
+	r.t.Helper()
+	session := "rewrite-session"
+	if agent != "codex" {
+		session += "-" + agent
+	}
 	process := func(ev event.Event) {
 		r.t.Helper()
-		ev.Agent, ev.AgentSessionID, ev.Worktree, ev.At = "codex", "rewrite-session", r.root, time.Now().UnixMilli()
+		ev.Agent, ev.AgentSessionID, ev.Worktree, ev.At = agent, session, r.root, time.Now().UnixMilli()
 		if err := r.e.Process(ev); err != nil {
 			r.t.Fatal(err)
 		}

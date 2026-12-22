@@ -3,7 +3,6 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
-	"strconv"
 
 	"github.com/spf13/cobra"
 )
@@ -19,7 +18,7 @@ var commandGroups = []struct {
 	{"history", "Look at history:", []string{"session", "checkpoint", "search", "why", "blame", "recap", "log", "show", "diff", "messages",
 		"sessions", "turns", "activity", "dispatch", "timeline", "context", "stats", "tokens", "report", "experts", "dag", "anchor"}},
 	{"restore", "Go back or continue:", []string{"rewind", "undo", "op", "resume", "fork", "handoff"}},
-	{"review", "Review changes:", []string{"trail", "review", "comments", "policy", "notes", "keys"}},
+	{"review", "Review changes:", []string{"verify", "trail", "review", "comments", "policy", "notes", "keys"}},
 	{"account", "Account and sync:", []string{"login", "logout", "whoami", "auth", "connect", "sync", "dashboard", "api"}},
 	{"tools", "Agents and tools:", []string{"mcp", "acp", "agent-help", "companions", "plugin", "export", "import"}},
 	{"system", "Settings and upkeep:", []string{"config", "configure", "gc", "clean", "upgrade", "update-check", "version", "changelog",
@@ -66,7 +65,7 @@ func authCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 // checkpoint: the saved files and conversation at the end of a turn.
 func checkpointCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	cmd := &cobra.Command{Use: "checkpoint", Aliases: []string{"checkpoints"}, Short: "List, explain, compare and restore saved steps"}
-	explain := under(showCommand(repoPath, jsonOutput), "explain <step>", "Show a step's prompt, reasoning, tools and file changes")
+	explain := under(showCommand(repoPath, jsonOutput), "explain <step|turn>", "Show a step's prompt, reasoning, tools and file changes")
 	explain.Aliases = []string{"show"}
 	cmd.AddCommand(
 		under(logCommand(repoPath, jsonOutput), "list", "List saved steps, oldest first"),
@@ -82,17 +81,17 @@ func checkpointCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 }
 
 func checkpointTokensCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
-	return &cobra.Command{Use: "tokens <step>", Short: "Show the tokens and cost of one step", Args: cobra.ExactArgs(1),
+	return &cobra.Command{Use: "tokens <step|turn>", Short: "Show the tokens and cost of one step", Args: cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
-			step, err := strconv.ParseInt(args[0], 10, 64)
-			if err != nil {
-				return fmt.Errorf("invalid step: %w", err)
-			}
 			e, err := openHistory(*repoPath)
 			if err != nil {
 				return err
 			}
 			defer e.Close()
+			step, err := stepArg(c.Context(), e, args[0])
+			if err != nil {
+				return err
+			}
 			var agent, model string
 			var d sessionDetail
 			if err := e.DB.QueryRowContext(c.Context(), `SELECT COALESCE(s.agent,''),COALESCE(t.model,''),COALESCE(t.tokens_in,0),COALESCE(t.tokens_out,0),

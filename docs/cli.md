@@ -63,7 +63,7 @@ adapter; `trace uninstall` removes all integrations of the repository.
 | Command | Purpose |
 | --- | --- |
 | `trace log` | List keyframes (steps) |
-| `trace show STEP` | Show a turn and its file diff |
+| `trace show STEP\|TURN` | Show a turn and its file diff. A turn is an ID or a `trace://turn/ID` reference, as `why`, `blame` and `verify` print it |
 | `trace diff STEP STEP [--content]` | Compare two keyframes |
 | `trace why FILE:LINE [--rev COMMIT] [--all] [--messages] [--with-imported]` | Find the change responsible for a line and optionally show its conversation or imported evidence |
 | `trace blame FILE [--with-imported]` | Show the origin, commit, confidence and rewrites of every line |
@@ -74,6 +74,7 @@ adapter; `trace uninstall` removes all integrations of the repository.
 | `trace activity [--days N]` | Summarize local turns, sessions, changed files and agent activity |
 | `trace dispatch [--limit N]` | Print a chronological summary of recent local turns, without generating new text |
 | `trace report [--rev COMMIT\|A..B] [--since 30d\|DATE\|all] [--path P] [--depth N] [--format text\|json\|markdown]` | Report the AI share of committed lines by agent, model and path, how long AI lines last, and acceptance; see [AI-share report](#ai-share-report) |
+| `trace verify [--rev BASE..HEAD] [--github DIR] [--approved] [--format text\|json\|markdown\|sarif]` | Say whether a change is proven ready to review: required checks on its last commit, policy, approval, open findings and who wrote the lines |
 | `trace policy check --rev BASE..HEAD [--approved] [--policy FILE\|--policy-rev REV] [--graph-impact FILE] [--format text\|json\|sarif]` | Check the lines a range added against the committed `.trace-policy`; exits 2 when a rule is broken; see [Policy check](#policy-check) |
 | `trace stats [--ai-attribution]` | Summarize local history, optionally with per-agent code attribution |
 | `trace tokens` | Analyze token usage across sessions and keyframes |
@@ -270,6 +271,7 @@ The [notes design](notes-design.md) lists what comes next.
 - **Committed lines**: AI, human and unknown lines, and the AI share, by agent, by model and by directory (`--depth` levels, `.` for root files). `ai_evidence` says how the AI lines are known: recorded turns, Trace notes signed by trusted keys, or unverified evidence (unsigned or untrusted Trace notes, git-ai notes and Agent Trace records), and how many were `inferred` (matched by content or carried across a squash merge).
 - **Durability**: of the AI lines committed at least 7, 30 and 90 days ago, how many are still at the range's tip, by `git blame`. A changed or deleted line, or one in a file renamed since, counts as gone.
 - **Acceptance** (needs `.trace/`): AI lines committed compared with lines recorded turns added or changed, from a week before the first commit to the last. A line rewritten in several turns counts each time, so this is a lower bound on how much agent output was kept.
+- **Cost** (needs `.trace/`): `cost.linked` adds up the turns that wrote the range's lines, each once, however many commits they are in. That is the cost of the change, and the per-commit and per-line figures divide it. The other `cost` fields cover all work recorded from a week before the first commit to the last; `other_usd` is the part that wrote none of these lines. `estimated_usd` is worked out from tokens at API prices, which is not what a subscription is charged; `reported_usd` came from the agent. What is not known is counted instead of priced at zero: `unpriced_turns`, `no_usage_turns`, `remote_turns` (recorded on another machine) and `unlinked_lines`. `broader_turns` also edited other files, so part of their cost paid for other work.
 
 `--trust-rev REV` verifies notes against `.trace-keys` as committed at `REV` (such as the pull request's base) instead of the working tree. `--format markdown` writes a pull request comment with escaped tables; `--json` (or `--format json`) adds per-commit shares. Nothing is sent anywhere and no prompt text is read.
 
@@ -285,11 +287,40 @@ forbid-agent some-agent           # no lines from this agent (case-insensitive)
 forbid-model openai/* vendor/**   # no lines from matching models; a pattern without / matches the model name
 require-review crypto/**          # AI lines need --approved from a verified review gate (or a Reviewed-by trailer with --trust-review-trailers)
 max-unreviewed-ai-callers 10      # unreviewed AI edits cannot touch symbols with >10 transitive callers (via --graph-impact or trace-graph; fails closed if unavailable)
-require-tests-on-ai-impact src/** # unreviewed AI edits to production code require matching test changes in the range
+require-tests-on-ai-impact src/** # unreviewed AI edits to production code require some test file to change too; it does not show that a test ran
+require-check unit tests          # this check passed on the last commit (the rest of the line is its name); an approval does not replace it
 protect-agent-configs             # unreviewed AI edits cannot modify agent rules/config or policy files (.cursor/**, .claude/**, .windsurf/**, .gemini/**, .codex/**, .factory/**, .opencode/**, .kiro/**, .clinerules, .mcp.json, .trace-policy, .trace-keys)
 ```
 
-Globs match repository-relative paths segment by segment; `**` matches any number of segments (`crypto/**`, `**/*.go`), and `*.md` matches only root files. The command prints each violation with its path, lines and commit, exits 2 when any rule is broken (1 on an error such as a missing or invalid policy, 0 when it passes), and writes `--json` or SARIF 2.1.0 (`--format sarif`) for code scanning. In CI, pass `--approved` when the pull request has an approving review. The [`actions/pull-request`](../actions/pull-request/README.md) GitHub Action runs `trace report` and `trace policy check` on pull requests, comments the report and uploads SARIF.
+Globs match repository-relative paths segment by segment; `**` matches any number of segments (`crypto/**`, `**/*.go`), and `*.md` matches only root files. The command prints each violation with its path, lines and commit, exits 2 when any rule is broken (1 on an error such as a missing or invalid policy, 0 when it passes), and writes `--json` or SARIF 2.1.0 (`--format sarif`) for code scanning. In CI, pass `--approved` when the pull request has an approving review. The [`actions/pull-request`](../actions/pull-request/README.md) GitHub Action runs [`trace verify`](#verify-a-change), which includes these rules, on pull requests.
+
+## Verify a change
+
+`trace verify` answers one question: is this change proven ready to review? It joins facts that stay separate, because none of them stands in for another: each required check's result, the `.trace-policy` rules, human approval, open findings, and who wrote each changed line.
+
+```sh
+trace trail eval <trail> --name "unit tests" -- go test ./...
+trace verify                      # since the branch left the main branch
+trace verify --rev origin/main..HEAD --json
+```
+
+A result counts only for the exact commit it ran on. Required checks are the `require-check NAME` rules, read from the base, so a change cannot drop its own. Each has one state:
+
+| State | Meaning |
+|---|---|
+| `passed` | The latest run on this commit passed |
+| `failed` | The latest run on this commit failed |
+| `running`, `pending` | A run on this commit has not finished |
+| `skipped`, `cancelled` | It was reported on this commit but did not run to the end |
+| `stale` | It ran, but only on other commits |
+| `missing` | It never ran |
+| `unverifiable` | A result exists that cannot be tied to the commit: files were modified, files changed during the run, or GitHub's answer could not be read |
+
+`readiness` is `ready`, `pending`, `blocked` (a check failed, a rule is broken or a reviewer asked for changes), or `unverified`: no check is required, so nothing was proven. Checks that passed but are not required are listed and do not count. The exit status is 0 when ready, 2 when not, and 1 on an error.
+
+Without `--github`, results come from `trace trail eval` on this machine. With it, they come from GitHub's API responses saved in a directory, as the [pull request action](../actions/pull-request/README.md) does; Trace itself makes no request. Reports hold paths, line numbers, agent and model names, turn references and results. They never hold prompts, code or review text.
+
+A passing check does not show that it exercised a particular line, and a signature or an attribution says nothing about tests.
 
 ## Turn intent
 
@@ -508,6 +539,16 @@ head; it returns the command's exit status after recording. `--optional`
 keeps a result out of the gate. `trail gate` exits 2 while the latest required
 result for an eval name is failing or was recorded at another head, and
 `trail evals` prints the timeline.
+
+A trail without required evals passes that gate, which only says that nothing
+failed. `trail gate --strict` asks for proof: at least one required check, and a
+pass for each on exactly the current commit. It also requires the
+`require-check` rules of `.trace-policy`, read from the commit the branch
+started from. `trail eval` records whether the files matched the commit, and
+a strict gate refuses a pass from a modified working tree or one whose files
+changed during the run. `trail eval --isolated` runs the command in a temporary
+checkout of the commit instead; ignored files such as installed packages are
+not in it. The [states](#verify-a-change) are the same as in `trace verify`.
 
 `trail stats` reports finding acceptance across trails: accepted means
 `addressed` or `resolved`, rejected means `dismissed`, and `open` is pending.

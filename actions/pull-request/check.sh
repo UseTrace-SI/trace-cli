@@ -1,6 +1,8 @@
 #!/bin/sh
-# Reports a pull request's attribution and checks its policy. Run by
-# actions/pull-request/action.yml on pull_request events.
+# Reports whether a pull request is ready to review: its required checks,
+# policy, approval, open conversations and who wrote the lines. Run by
+# actions/pull-request/action.yml. It reads the pull request's commits and
+# never runs code from them.
 set -eu
 
 TRACE=${TRACE:-trace}
@@ -16,6 +18,7 @@ note() { printf 'trace pull request: %s\n' "$*"; }
 valid_sha() { printf '%s' "$1" | grep -Eqx '[0-9a-f]{40}|[0-9a-f]{64}'; }
 if ! valid_sha "$base" || ! valid_sha "$head"; then note "invalid base or head commit"; exit 1; fi
 case $number in *[!0-9]*|'') note "invalid pull request number '$number'"; exit 1 ;; esac
+case $repo in */*/*|/*|*/|*[!A-Za-z0-9._/-]*) note "invalid repository '$repo'"; exit 1 ;; */*) ;; *) note "invalid repository '$repo'"; exit 1 ;; esac
 
 if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
   git fetch --quiet --no-tags --unshallow "$remote"
@@ -26,74 +29,92 @@ done
 "$TRACE" notes fetch "$remote" >/dev/null || note "no Trace notes on $remote"
 
 mkdir -p "$out"
-report="$out/trace-report.md" sarif="$out/trace-policy.sarif" summary="$out/trace-policy.txt"
-"$TRACE" report --rev "$base..$head" --trust-rev "$base" --format markdown > "$report"
+report="$out/trace-report.md" sarif="$out/trace-policy.sarif" json="$out/trace-verify.json" evidence="$out/trace-github"
+rm -rf "$evidence"
+mkdir -p "$evidence"
 
-policy_status=skipped
-if git cat-file -e "$base:.trace-policy" 2>/dev/null; then
-  set -- policy check --rev "$base..$head"
-  if [ "${PR_APPROVED:-auto}" = auto ]; then
-    # Evaluate each reviewer's latest deciding state across all paginated
-    # review pages: require zero active CHANGES_REQUESTED and at least one
-    # active APPROVED review targeting the current pull request head commit.
-    reviews=$(gh api "repos/$repo/pulls/$number/reviews" --paginate --slurp)
-    approved=$(printf '%s' "$reviews" | jq -r --arg head "$head" '
-      (if (type == "array" and length > 0 and (.[0] | type) == "array") then flatten(1) else . end)
-      | map(select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED"))
-      | group_by(.user.id // .user.login // "")
-      | map(sort_by(.id // 0) | last)
-      | ((any(.[]; .state == "CHANGES_REQUESTED") | not)
-         and any(.[]; .state == "APPROVED" and (.commit_id == $head)))
-    ')
-    [ "$approved" = true ] && set -- "$@" --approved
-  elif [ "${PR_APPROVED:-}" = true ]; then
-    set -- "$@" --approved
+# Save GitHub's answers. A failed request leaves no file, and the report then
+# says the answer is missing instead of guessing.
+save() {
+  file=$1
+  shift
+  if gh api "$@" > "$evidence/$file.part" 2>/dev/null; then
+    mv "$evidence/$file.part" "$evidence/$file"
+  else
+    rm -f "$evidence/$file.part"
+    note "could not read $file"
   fi
+}
+# The head, and the few commits before it, to say where a check last passed.
+for c in $(git rev-list --first-parent --max-count=5 "$base..$head"); do
+  save "check-runs-$c.json" "repos/$repo/commits/$c/check-runs?filter=all&per_page=100" --paginate --slurp
+  save "statuses-$c.json" "repos/$repo/commits/$c/statuses?per_page=100" --paginate --slurp
+  save "workflow-runs-$c.json" "repos/$repo/actions/runs?head_sha=$c&per_page=100" --paginate --slurp
+done
+save reviews.json "repos/$repo/pulls/$number/reviews?per_page=100" --paginate --slurp
+# shellcheck disable=SC2016 # GraphQL variables, not shell ones
+save threads.json graphql --paginate --slurp -f owner="${repo%%/*}" -f name="${repo#*/}" -F number="$number" -f query='
+  query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
+    repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+      reviewThreads(first: 100, after: $endCursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes { isResolved isOutdated path line }
+      } } } }'
+
+# `approved: auto` lets reviews decide; true and false are the workflow's own answer.
+set --
+case ${PR_APPROVED:-auto} in
+  auto) ;;
+  true) set -- --approved ;;
+  *) echo '[]' > "$evidence/reviews.json" ;;
+esac
+if [ -n "${PR_SELF_CHECK:-}" ]; then set -- "$@" --self-check "$PR_SELF_CHECK"; fi
+
+run_verify() {
   code=0
-  "$TRACE" "$@" > "$summary" || code=$?
-  if [ "$code" -gt 2 ] || [ "$code" -eq 1 ]; then
-    cat "$summary"; note "the policy check failed to run"; exit 1
-  fi
-  "$TRACE" "$@" --format sarif > "$sarif" || [ $? -eq 2 ]
-  policy_status=passed
-  [ "$code" -eq 2 ] && policy_status=failed
-  cat "$summary"
-else
-  note "no .trace-policy at the base; the policy check is skipped"
+  "$TRACE" verify --rev "$base..$head" --github "$evidence" "$@" || code=$?
+  if [ "$code" -ne 0 ] && [ "$code" -ne 2 ]; then note "the verification failed to run" >&2; exit 1; fi
+}
+run_verify "$@" --format json > "$json"
+run_verify "$@" --format markdown > "$report"
+readiness=$(jq -r .readiness "$json")
+policy_status=$(jq -r 'if .policy_status == "none" then "skipped" else .policy_status end' "$json")
+
+if [ "$policy_status" != skipped ]; then run_verify "$@" --format sarif > "$sarif"; fi
+run_verify "$@"
+
+if [ -n "${GITHUB_OUTPUT:-}" ]; then
+  {
+    echo "report=$report"
+    echo "json=$json"
+    echo "readiness=$readiness"
+    echo "policy=$policy_status"
+    if [ "$policy_status" != skipped ]; then echo "sarif=$sarif"; fi
+  } >> "$GITHUB_OUTPUT"
 fi
-[ -n "${GITHUB_OUTPUT:-}" ] && {
-  echo "report=$report"
-  echo "policy=$policy_status"
-  [ "$policy_status" = skipped ] || echo "sarif=$sarif"
-} >> "$GITHUB_OUTPUT"
+# The job summary works for pull requests from forks too, whose token cannot comment.
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then cat "$report" >> "$GITHUB_STEP_SUMMARY"; fi
 
 if [ "${PR_COMMENT:-true}" = true ]; then
   body="$out/trace-comment.md"
-  {
-    echo "$marker"
-    cat "$report"
-    if [ "$policy_status" != skipped ]; then
-      echo
-      echo "**Policy:** $policy_status"
-      echo
-      echo '```text'
-      sed 's/```/'"'''"'/g' "$summary"
-      echo '```'
-    fi
-  } > "$body"
+  { echo "$marker"; cat "$report"; } > "$body"
   jq -Rs '{body: .}' < "$body" > "$body.json"
   existing=$(gh api "repos/$repo/issues/$number/comments" --paginate \
     --jq "map(select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\")))) | .[0].id // empty" | head -n 1)
   if [ -n "$existing" ]; then
     gh api --method PATCH "repos/$repo/issues/comments/$existing" --input "$body.json" >/dev/null ||
-      echo "::warning::Could not update the pull request comment (a pull request from a fork has a read-only token)."
+      echo "::warning::Could not update the pull request comment (a pull request from a fork has a read-only token). The report is in the job summary."
   else
     gh api --method POST "repos/$repo/issues/$number/comments" --input "$body.json" >/dev/null ||
-      echo "::warning::Could not comment on the pull request (a pull request from a fork has a read-only token)."
+      echo "::warning::Could not comment on the pull request (a pull request from a fork has a read-only token). The report is in the job summary."
   fi
 fi
 
 if [ "$policy_status" = failed ] && [ "${PR_FAIL_ON_POLICY:-true}" = true ]; then
   note "the pull request breaks .trace-policy"
+  exit 1
+fi
+if [ "$readiness" != ready ] && [ "${PR_REQUIRE_VERIFIED:-false}" = true ]; then
+  note "the pull request is not verified ($readiness)"
   exit 1
 fi

@@ -18,16 +18,41 @@ flags and file formats.
   `trace trail finding list|show` and `trace labs`. The flat commands keep
   working, and the TUI offers the new ones too. `trace session attach` adds a
   Claude Code session that ran without Trace, redacted and undoable.
+- **`trace verify`** says whether a change is proven ready to review. It joins
+  required checks, `.trace-policy` rules, approval, open findings and who wrote
+  each changed line. A result counts only for the exact commit it ran on, so an
+  old, skipped, missing or unrelated pass is never shown as verified.
+- **`require-check NAME`** in `.trace-policy` names a check that must pass on
+  the last commit. It is read from the base, so a change cannot drop it.
+- **`trace trail gate --strict`** passes only with proof, and `trace trail eval`
+  records whether the files matched the commit. `--isolated` runs a check in a
+  temporary checkout.
+- **One reference for a turn everywhere.** `why`, `blame`, `show`, `verify` and
+  pull request reports name the turn as `trace://turn/ID` (`turn_id` in JSON).
+  Unlike a step number it is the same in every clone. `trace show`, `anchor` and
+  `checkpoint explain|tokens` accept it.
 - **`trace --help` is grouped** by what a command is for, and every command has
   a description.
 
 ### Changed
 
+- **The cost in `trace report` is the cost of the change.** It used to add up
+  every turn from a week before the first commit, including other work.
+  `usd_per_commit` and `usd_per_ai_line` now divide the cost of the turns that
+  wrote the lines. The old total stays in `total_usd` and is labelled as the
+  period's. Unpriced turns are counted, and estimates are called estimates.
+- **The pull request action reports readiness.** It reads existing check runs,
+  statuses, reviews and conversations, and writes the job summary too, which
+  works for forks. It needs `checks: read`, `statuses: read` and, to tell reruns
+  apart, `actions: read`. It also works before a repository has Trace notes.
+- `trace trail gate` says so when nothing was verified. Its result is unchanged.
 - `trace sessions` prints start times as dates instead of milliseconds. `--json`
   is unchanged.
 
 ### Fixed
 
+- The pull request action no longer accepts an approval from someone without a
+  role in the repository. On a public repository anyone can leave one.
 - **Undoing a rewind on Windows.** With history recorded on a Mac or Linux
   computer, `trace undo` refused because Windows cannot keep the recorded file
   permissions. It now compares only what Windows can store.

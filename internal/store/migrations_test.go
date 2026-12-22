@@ -72,7 +72,7 @@ func TestTrailFindingsMigration(t *testing.T) {
 				t.Fatalf("trail_findings is missing %s: %v", name, columns)
 			}
 		}
-		if err := db.QueryRow("SELECT COUNT(*) FROM pragma_table_info('trail_evals')").Scan(&n); err != nil || n != 11 {
+		if err := db.QueryRow("SELECT COUNT(*) FROM pragma_table_info('trail_evals')").Scan(&n); err != nil || n != 12 {
 			t.Fatalf("trail_evals table: %d, %v", n, err)
 		}
 	}

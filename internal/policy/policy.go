@@ -17,6 +17,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/interop"
 	"github.com/UseTrace-SI/trace-cli/internal/notesig"
 	"github.com/UseTrace-SI/trace-cli/internal/report"
+	"github.com/UseTrace-SI/trace-cli/internal/verify"
 )
 
 // File is the policy file at the repository root.
@@ -35,6 +36,9 @@ const (
 	MaxUnreviewedAICallers = "max-unreviewed-ai-callers"
 	RequireTestsOnAIImpact = "require-tests-on-ai-impact"
 	ProtectAgentConfigs    = "protect-agent-configs"
+	// RequireCheck names a check that must have passed on the range's last
+	// commit.
+	RequireCheck = "require-check"
 )
 
 // GraphImpactSymbol describes the transitive caller blast radius of one
@@ -81,7 +85,8 @@ type Rule struct {
 	Percent float64 `json:"percent,omitempty"`
 	// Count is max-unreviewed-ai-callers's transitive caller threshold.
 	Count int `json:"count,omitempty"`
-	// Name is forbid-agent's agent or forbid-model's model pattern.
+	// Name is forbid-agent's agent, forbid-model's model pattern or
+	// require-check's check.
 	Name string `json:"name,omitempty"`
 }
 
@@ -92,7 +97,7 @@ func (r Rule) String() string {
 		parts = append(parts, strconv.FormatFloat(r.Percent, 'f', -1, 64)+"%")
 	case MaxUnreviewedAICallers:
 		parts = append(parts, strconv.Itoa(r.Count))
-	case ForbidAgent, ForbidModel:
+	case ForbidAgent, ForbidModel, RequireCheck:
 		parts = append(parts, r.Name)
 	}
 	if r.Glob != "" {
@@ -108,6 +113,7 @@ func (r Rule) String() string {
 //	forbid-agent AGENT [GLOB]
 //	forbid-model MODEL-PATTERN [GLOB]
 //	require-review GLOB
+//	require-check NAME (the rest of the line; names may contain spaces)
 func Parse(data []byte) ([]Rule, error) {
 	if len(data) > MaxBytes {
 		return nil, fmt.Errorf("%s is larger than %d bytes", File, MaxBytes)
@@ -174,6 +180,11 @@ func Parse(data []byte) ([]Rule, error) {
 			if len(args) != 0 {
 				return nil, bad("%s takes no arguments", r.Kind)
 			}
+		case RequireCheck:
+			if len(args) == 0 {
+				return nil, bad("use: %s NAME", r.Kind)
+			}
+			r.Name, args = strings.Join(args, " "), nil
 		default:
 			return nil, bad("unknown rule %q", r.Kind)
 		}
@@ -281,6 +292,17 @@ func Load(root, rev string) ([]Rule, error) {
 	return Parse([]byte(data))
 }
 
+// RequiredChecks lists the checks require-check rules name, in file order.
+func RequiredChecks(rules []Rule) []string {
+	var names []string
+	for _, r := range rules {
+		if r.Kind == RequireCheck {
+			names = append(names, r.Name)
+		}
+	}
+	return names
+}
+
 // Violation is one rule a range broke.
 type Violation struct {
 	Rule       string `json:"rule"`
@@ -312,6 +334,11 @@ type Input struct {
 	// trace-graph or --graph-impact) used by max-unreviewed-ai-callers.
 	GraphImpact       []GraphImpactSymbol
 	GraphImpactLoaded bool
+	// Checks are the recorded check runs require-check rules are judged by.
+	// ChecksLoaded is false when nobody supplied any.
+	Checks       []verify.Run
+	ChecksLoaded bool
+	CheckOptions verify.Options
 }
 
 // Result is the outcome of a check.
@@ -523,6 +550,18 @@ func Check(rules []Rule, in Input) (Result, error) {
 				x.Path = first[0].Path
 				x.StartLine = first[0].Line
 				x.EndLine = first[len(first)-1].Line
+				res.Violations = append(res.Violations, x)
+			}
+		case RequireCheck:
+			// An approval is not a test result, so Approved does not count.
+			if !in.ChecksLoaded {
+				res.Violations = append(res.Violations, v("no check results were given (pass --checks FILE)"))
+				continue
+			}
+			check := verify.Evaluate([]string{rule.Name}, in.Checks, in.Tip, in.CheckOptions).Checks[0]
+			if check.State != verify.Passed {
+				x := v(string(check.State) + ": " + check.Reason)
+				x.Commit = in.Tip
 				res.Violations = append(res.Violations, x)
 			}
 		case ProtectAgentConfigs:

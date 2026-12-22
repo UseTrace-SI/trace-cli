@@ -63,6 +63,13 @@ func openAttributionWith(ctx context.Context, repoFlag string, warn io.Writer, t
 			return nil, err
 		}
 	}
+	return openSource(ctx, root, trust, warn, false)
+}
+
+// openSource opens root's history. With allowEmpty, a checkout that has
+// neither local history nor notes opens too, and explains nothing.
+func openSource(ctx context.Context, root string, trust notesig.Trust, warn io.Writer, allowEmpty bool) (*attributionSource, error) {
+	var err error
 	s := &attributionSource{root: root}
 	if _, statErr := os.Stat(filepath.Join(root, ".trace", "trace.db")); statErr == nil {
 		if s.engine, err = engine.Open(root); err != nil {
@@ -70,7 +77,7 @@ func openAttributionWith(ctx context.Context, repoFlag string, warn io.Writer, t
 		}
 	} else {
 		has, err := gitx.HasNotes(root)
-		if err != nil || !has {
+		if !allowEmpty && (err != nil || !has) {
 			return nil, fmt.Errorf("trace is not initialized: %w (run `trace init`, or fetch Trace notes: git fetch origin %s:%s)",
 				statErr, gitx.NotesRef, gitx.NotesRef)
 		}

@@ -225,8 +225,10 @@ after the row is recorded, so a failing eval is still evidence.
 `--optional` records the row without letting it gate. `trace trail gate
 <trail>` reads the latest required row for each name and fails (exit 2) while
 one is failing or was recorded at a different Git head than the current one;
-a trail with no required evals passes. `trace trail evals <trail>` prints the
-timeline. Evals are local and deterministic: they are not uploaded, and a
+a trail with no required evals passes, and says that nothing was verified.
+`--strict` requires proof (see `docs/cli.md`). Schema v32 adds `input_state` to
+each row: `clean`, `dirty`, `changed` (files changed during the run) or empty
+for rows written before it. `trace trail evals <trail>` prints the timeline. Evals are local and deterministic: they are not uploaded, and a
 stale row is never silently treated as current.
 
 ## Acceptance statistics

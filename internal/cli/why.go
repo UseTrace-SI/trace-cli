@@ -20,8 +20,10 @@ import (
 )
 
 type whyResult struct {
-	Revision  string `json:"revision,omitempty"`
-	Step      int64  `json:"step,omitempty"`
+	Revision string `json:"revision,omitempty"`
+	Step     int64  `json:"step,omitempty"`
+	// TurnID names the turn in every checkout; Step only in this one.
+	TurnID    string `json:"turn_id,omitempty"`
 	Agent     string `json:"agent"`
 	Model     string `json:"model,omitempty"`
 	Time      int64  `json:"time"`
@@ -44,7 +46,7 @@ type whyResult struct {
 }
 
 func newWhyResult(origin attribution.Origin) whyResult {
-	return whyResult{Step: origin.Step, Agent: origin.Agent, Model: origin.Model, Time: origin.Time, Prompt: origin.Prompt,
+	return whyResult{Step: origin.Step, TurnID: origin.Turn(), Agent: origin.Agent, Model: origin.Model, Time: origin.Time, Prompt: origin.Prompt,
 		Intent: origin.Intent(), Reasoning: origin.Reasoning, Commit: origin.Commit, OriginCommit: origin.OriginCommit, Symbol: origin.Symbol,
 		Message: origin.Message, Confidence: string(origin.Confidence), RewriteChain: origin.Rewrites, Imported: origin.Imported}
 }
@@ -270,6 +272,11 @@ func whyMessages(e *engine.Engine, step int64) ([]whyMessage, bool, error) {
 func printProvenance(out io.Writer, r whyResult) error {
 	if r.Model != "" {
 		if _, err := fmt.Fprintf(out, "Model: %s\n", r.Model); err != nil {
+			return err
+		}
+	}
+	if r.TurnID != "" {
+		if _, err := fmt.Fprintf(out, "Turn: %s\n", attribution.TurnURL(r.TurnID)); err != nil {
 			return err
 		}
 	}

@@ -169,11 +169,7 @@ func unifiedDiff(path, before, after string) string {
 }
 
 func showCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
-	return &cobra.Command{Use: "show <step>", Short: "Show a step's prompt, reasoning, tools and file changes", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
-		seq, err := strconv.ParseInt(args[0], 10, 64)
-		if err != nil {
-			return fmt.Errorf("invalid step: %w", err)
-		}
+	return &cobra.Command{Use: "show <step|turn>", Short: "Show a step's prompt, reasoning, tools and file changes", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
 			return err
@@ -183,6 +179,10 @@ func showCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return err
 		}
 		defer e.Close()
+		seq, err := stepArg(c.Context(), e, args[0])
+		if err != nil {
+			return err
+		}
 		var prompt, reasoning, tools, agent, model, pricingSource, sessionID, turnID string
 		var tokensIn, tokensOut, cacheRead, cacheWrite, reasoningTokens int64
 		var costUSD float64
@@ -252,7 +252,7 @@ func showCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}
 		result := map[string]any{"step": seq, "tag": tag, "agent": agent, "prompt": prompt, "reasoning": reasoning, "tool_calls": tools, "tokens_in": tokensIn, "tokens_out": tokensOut, "files": files, "symbols": symbols, "diff": diffText, "truncated": truncated}
 		if anchor := turnAnchor(sessionID, turnID, seq); anchor != "" {
-			result["anchor"] = anchor
+			result["anchor"], result["turn_id"] = anchor, turnID
 		}
 		if model != "" {
 			result["model"] = model

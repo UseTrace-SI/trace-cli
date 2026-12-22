@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -53,6 +54,15 @@ set -eu
 case "$*" in
   *"/reviews"*)
     cat "` + reviewsJSON + `"
+    ;;
+  *"/check-runs?"*)
+    printf '[{"total_count":1,"check_runs":[{"id":9,"name":"unit tests","head_sha":"%s","status":"completed","conclusion":"success","check_suite":{"id":1}}]}]' "$CHECKED"
+    ;;
+  *"/statuses?"*)
+    printf '[]'
+    ;;
+  *"graphql"*)
+    printf '[{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}]'
     ;;
   *"/commits/"*"/pulls"*)
     cat "` + pullsLine + `"
@@ -106,7 +116,7 @@ esac
 	if err := os.WriteFile(filepath.Join(work, ".trace-keys"), []byte(trustLine+"\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(work, ".trace-policy"), []byte("require-signed-notes\nprotect-agent-configs\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(work, ".trace-policy"), []byte("require-signed-notes\nprotect-agent-configs\nrequire-check unit tests\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(work, "app.go"), []byte("package app\n"), 0644); err != nil {
@@ -147,6 +157,10 @@ esac
 	if res, err := notes.Write(e.DB, e.Blobs, work, headSHA, true, false); err != nil || res.Status != notes.Written {
 		t.Fatalf("notes.Write: %+v %v", res, err)
 	}
+	var turnID string
+	if err := e.DB.QueryRow("SELECT id FROM turns").Scan(&turnID); err != nil {
+		t.Fatal(err)
+	}
 	e.Close()
 	gitCmd(work, "push", "-q", "origin", "feat/ai-change")
 	gitCmd(work, "push", "-q", "origin", "refs/notes/trace:refs/notes/trace")
@@ -173,6 +187,9 @@ esac
 		"GITHUB_REPOSITORY=UseTrace-SI/demo",
 		"PR_OUTPUT_DIR="+outDir,
 		"GITHUB_OUTPUT="+ghOut,
+		"GITHUB_STEP_SUMMARY="+filepath.Join(outDir, "summary.md"),
+		"CHECKED="+headSHA,
+		"PR_REQUIRE_VERIFIED=true",
 	)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("actions/pull-request/check.sh failed: %v\n%s", err, out)
@@ -181,8 +198,23 @@ esac
 	if err != nil {
 		t.Fatalf("expected PR comment to be posted: %v", err)
 	}
-	if !strings.Contains(string(commentBody), "<!-- trace-pull-request-report -->") || !strings.Contains(string(commentBody), "**Policy:** passed") {
-		t.Fatalf("unexpected PR comment body:\n%s", string(commentBody))
+	for _, want := range []string{"<!-- trace-pull-request-report -->", "**Policy:** passed", "Trace: Ready", "| unit tests | passed |", "signed note", turnID} {
+		if !strings.Contains(string(commentBody), want) {
+			t.Fatalf("missing %q in the PR comment:\n%s", want, commentBody)
+		}
+	}
+	if summary, err := os.ReadFile(filepath.Join(outDir, "summary.md")); err != nil || !strings.Contains(string(summary), "Trace: Ready") {
+		t.Fatalf("job summary = %q, %v", summary, err)
+	}
+	if outputs, err := os.ReadFile(ghOut); err != nil || !strings.Contains(string(outputs), "readiness=ready\n") || !strings.Contains(string(outputs), "policy=passed\n") {
+		t.Fatalf("outputs = %q, %v", outputs, err)
+	}
+	// The same pull request whose check never ran on this commit.
+	unproven := exec.Command("sh", actionScript)
+	unproven.Dir = ciDir
+	unproven.Env = append(slices.Clone(cmd.Env), "CHECKED="+baseSHA, "PR_FAIL_ON_POLICY=false")
+	if out, err := unproven.CombinedOutput(); err == nil || !strings.Contains(string(out), "not verified (pending)") {
+		t.Fatalf("an unproven pull request passed: %v\n%s", err, out)
 	}
 	if _, err := os.Stat(filepath.Join(outDir, "trace-policy.sarif")); err != nil {
 		t.Fatalf("expected SARIF output file: %v", err)
@@ -229,6 +261,10 @@ esac
 	blameOut, err := blame.CombinedOutput()
 	if err != nil {
 		t.Fatalf("trace blame after squash carry: %v\n%s", err, blameOut)
+	}
+	// The turn has the ID its author's machine gave it, two clones and a squash later.
+	if !strings.Contains(string(blameOut), `"turn_id":"`+turnID+`"`) {
+		t.Fatalf("blame does not name turn %s:\n%s", turnID, blameOut)
 	}
 	if !strings.Contains(string(blameOut), `"tool":"claude-code"`) || !strings.Contains(string(blameOut), `"signature":"valid"`) || !strings.Contains(string(blameOut), `"carried_from":"`+headSHA+`"`) {
 		t.Fatalf("expected valid carried claude-code attribution after squash merge, got:\n%s", string(blameOut))

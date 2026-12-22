@@ -14,6 +14,7 @@ import (
 
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
 	"github.com/UseTrace-SI/trace-cli/internal/notesig"
+	"github.com/UseTrace-SI/trace-cli/internal/verify"
 )
 
 func TestPolicyCheck(t *testing.T) {
@@ -371,19 +372,12 @@ func TestPullRequestActionReviewApprovalLogic(t *testing.T) {
 	head := git("rev-parse", "HEAD")
 
 	binDir := t.TempDir()
-	fakeTrace := filepath.Join(binDir, "trace")
-	traceArgsFile := filepath.Join(binDir, "policy-args.txt")
-	if err := os.WriteFile(fakeTrace, []byte("#!/bin/sh\n"+
-		"if [ \"$1\" = policy ] && [ \"$2\" = check ]; then\n"+
-		"  printf '%s\\n' \"$*\" > \"$TRACE_ARGS_FILE\"\n"+
-		"  echo 'policy passed'\n"+
-		"  exit 0\n"+
-		"fi\n"+
-		"exit 0\n"), 0755); err != nil {
-		t.Fatal(err)
+	traceBin := filepath.Join(binDir, "trace")
+	if out, err := exec.Command("go", "build", "-o", traceBin, "../../cmd/trace").CombinedOutput(); err != nil {
+		t.Fatalf("go build trace: %v\n%s", err, out)
 	}
 	fakeGH := filepath.Join(binDir, "gh")
-	if err := os.WriteFile(fakeGH, []byte("#!/bin/sh\ncat \"$FAKE_REVIEWS_JSON\"\n"), 0755); err != nil {
+	if err := os.WriteFile(fakeGH, []byte("#!/bin/sh\ncase \"$*\" in *\"/reviews?\"*) cat \"$FAKE_REVIEWS_JSON\" ;; *) exit 1 ;; esac\n"), 0755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -394,78 +388,76 @@ func TestPullRequestActionReviewApprovalLogic(t *testing.T) {
 	}{
 		{
 			name:         "approved on current head",
-			reviewsJSON:  `[[{"id":1,"user":{"id":10,"login":"alice"},"state":"APPROVED","commit_id":"` + head + `"}]]`,
+			reviewsJSON:  `[[{"id":1,"user":{"id":10,"login":"alice"},"author_association":"MEMBER","state":"APPROVED","commit_id":"` + head + `"}]]`,
 			wantApproved: true,
 		},
 		{
 			name:         "approved on head then comment",
-			reviewsJSON:  `[[{"id":1,"user":{"id":10,"login":"alice"},"state":"APPROVED","commit_id":"` + head + `"},{"id":2,"user":{"id":10,"login":"alice"},"state":"COMMENTED","commit_id":"` + head + `"}]]`,
+			reviewsJSON:  `[[{"id":1,"user":{"id":10,"login":"alice"},"author_association":"MEMBER","state":"APPROVED","commit_id":"` + head + `"},{"id":2,"user":{"id":10,"login":"alice"},"author_association":"MEMBER","state":"COMMENTED","commit_id":"` + head + `"}]]`,
 			wantApproved: true,
 		},
 		{
 			name:         "approved then dismissed",
-			reviewsJSON:  `[[{"id":1,"user":{"id":10,"login":"alice"},"state":"APPROVED","commit_id":"` + head + `"},{"id":2,"user":{"id":10,"login":"alice"},"state":"DISMISSED","commit_id":"` + head + `"}]]`,
+			reviewsJSON:  `[[{"id":1,"user":{"id":10,"login":"alice"},"author_association":"MEMBER","state":"APPROVED","commit_id":"` + head + `"},{"id":2,"user":{"id":10,"login":"alice"},"author_association":"MEMBER","state":"DISMISSED","commit_id":"` + head + `"}]]`,
 			wantApproved: false,
 		},
 		{
 			name:         "approved then same reviewer requested changes",
-			reviewsJSON:  `[[{"id":1,"user":{"id":10,"login":"alice"},"state":"APPROVED","commit_id":"` + head + `"},{"id":2,"user":{"id":10,"login":"alice"},"state":"CHANGES_REQUESTED","commit_id":"` + head + `"}]]`,
+			reviewsJSON:  `[[{"id":1,"user":{"id":10,"login":"alice"},"author_association":"MEMBER","state":"APPROVED","commit_id":"` + head + `"},{"id":2,"user":{"id":10,"login":"alice"},"author_association":"MEMBER","state":"CHANGES_REQUESTED","commit_id":"` + head + `"}]]`,
 			wantApproved: false,
 		},
 		{
 			name:         "alice approved but bob requested changes",
-			reviewsJSON:  `[[{"id":1,"user":{"id":10,"login":"alice"},"state":"APPROVED","commit_id":"` + head + `"},{"id":2,"user":{"id":20,"login":"bob"},"state":"CHANGES_REQUESTED","commit_id":"` + head + `"}]]`,
+			reviewsJSON:  `[[{"id":1,"user":{"id":10,"login":"alice"},"author_association":"MEMBER","state":"APPROVED","commit_id":"` + head + `"},{"id":2,"user":{"id":20,"login":"bob"},"author_association":"MEMBER","state":"CHANGES_REQUESTED","commit_id":"` + head + `"}]]`,
 			wantApproved: false,
 		},
 		{
 			name:         "approved on stale earlier commit",
-			reviewsJSON:  `[[{"id":1,"user":{"id":10,"login":"alice"},"state":"APPROVED","commit_id":"` + base + `"}]]`,
+			reviewsJSON:  `[[{"id":1,"user":{"id":10,"login":"alice"},"author_association":"MEMBER","state":"APPROVED","commit_id":"` + base + `"}]]`,
 			wantApproved: false,
 		},
 		{
 			name:         "paginated approval on page 1 overridden by changes requested on page 2",
-			reviewsJSON:  `[[{"id":1,"user":{"id":10,"login":"alice"},"state":"APPROVED","commit_id":"` + head + `"}],[{"id":2,"user":{"id":10,"login":"alice"},"state":"CHANGES_REQUESTED","commit_id":"` + head + `"}]]`,
+			reviewsJSON:  `[[{"id":1,"user":{"id":10,"login":"alice"},"author_association":"MEMBER","state":"APPROVED","commit_id":"` + head + `"}],[{"id":2,"user":{"id":10,"login":"alice"},"author_association":"MEMBER","state":"CHANGES_REQUESTED","commit_id":"` + head + `"}]]`,
 			wantApproved: false,
 		},
 		{
 			name:         "changes requested later superseded by approval on head",
-			reviewsJSON:  `[[{"id":1,"user":{"id":20,"login":"bob"},"state":"CHANGES_REQUESTED","commit_id":"` + base + `"}],[{"id":2,"user":{"id":20,"login":"bob"},"state":"APPROVED","commit_id":"` + head + `"}]]`,
+			reviewsJSON:  `[[{"id":1,"user":{"id":20,"login":"bob"},"author_association":"MEMBER","state":"CHANGES_REQUESTED","commit_id":"` + base + `"}],[{"id":2,"user":{"id":20,"login":"bob"},"author_association":"MEMBER","state":"APPROVED","commit_id":"` + head + `"}]]`,
 			wantApproved: true,
+		},
+		{
+			name:         "approved by someone without a role in the repository",
+			reviewsJSON:  `[[{"id":1,"user":{"id":30,"login":"eve"},"author_association":"NONE","state":"APPROVED","commit_id":"` + head + `"}]]`,
+			wantApproved: false,
 		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			revFile := filepath.Join(t.TempDir(), "reviews.json")
-			if err := os.WriteFile(revFile, []byte(tc.reviewsJSON), 0600); err != nil {
+			outDir := t.TempDir()
+			reviewsFile := filepath.Join(outDir, "reviews.json")
+			if err := os.WriteFile(reviewsFile, []byte(tc.reviewsJSON), 0600); err != nil {
 				t.Fatal(err)
 			}
-			_ = os.Remove(traceArgsFile)
 			cmd := exec.Command("sh", checkScript)
 			cmd.Dir = root
-			cmd.Env = append(os.Environ(),
-				"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
-				"TRACE="+fakeTrace,
-				"TRACE_ARGS_FILE="+traceArgsFile,
-				"FAKE_REVIEWS_JSON="+revFile,
-				"PR_BASE="+base,
-				"PR_HEAD="+head,
-				"PR_NUMBER=42",
-				"GITHUB_REPOSITORY=UseTrace-SI/trace-cli",
-				"PR_COMMENT=false",
-				"PR_APPROVED=auto",
-				"PR_OUTPUT_DIR="+t.TempDir(),
-			)
+			cmd.Env = append(os.Environ(), "PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"), "TRACE="+traceBin, "TRACE_HOME="+t.TempDir(),
+				"FAKE_REVIEWS_JSON="+reviewsFile, "PR_BASE="+base, "PR_HEAD="+head, "PR_NUMBER=1", "GITHUB_REPOSITORY=o/r",
+				"GITHUB_OUTPUT=", "GITHUB_STEP_SUMMARY=", "PR_OUTPUT_DIR="+outDir, "PR_COMMENT=false")
 			if out, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("check.sh failed: %v\n%s", err, out)
+				t.Fatalf("check.sh: %v\n%s", err, out)
 			}
-			argsBytes, err := os.ReadFile(traceArgsFile)
+			b, err := os.ReadFile(filepath.Join(outDir, "trace-verify.json"))
 			if err != nil {
-				t.Fatalf("reading captured policy args: %v", err)
+				t.Fatal(err)
 			}
-			gotApproved := strings.Contains(string(argsBytes), "--approved")
-			if gotApproved != tc.wantApproved {
-				t.Fatalf("approved=%v (args: %q), want %v", gotApproved, strings.TrimSpace(string(argsBytes)), tc.wantApproved)
+			var r verifyReport
+			if err := json.Unmarshal(b, &r); err != nil {
+				t.Fatal(err)
+			}
+			if got := r.Approval.State == verify.Approved; got != tc.wantApproved {
+				t.Fatalf("approval = %+v, want approved=%t", r.Approval, tc.wantApproved)
 			}
 		})
 	}

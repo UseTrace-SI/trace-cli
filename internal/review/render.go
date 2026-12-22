@@ -388,6 +388,10 @@ func mdInline(s string) string {
 	return mdEscaper.Replace(oneLine(s))
 }
 
+// MarkdownInline makes untrusted text safe on one line of a Markdown comment:
+// it cannot add markup, links or mentions.
+func MarkdownInline(s string) string { return mdInline(s) }
+
 var htmlEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", "[", "&#91;", "]", "&#93;",
 	"@", "@\u200d", "://", "://\u200d", "www.", "www\u200d.", "#", "#\u200d")
 

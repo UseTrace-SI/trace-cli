@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/UseTrace-SI/trace-cli/internal/attribution"
 )
 
 // SpecVersion is the Agent Trace specification version written in records.
@@ -110,7 +112,7 @@ func contributorType(l Line) string {
 }
 
 // TurnURL is the conversation URL of a recorded turn.
-func TurnURL(turnID string) string { return "trace://turn/" + turnID }
+func TurnURL(turnID string) string { return attribution.TurnURL(turnID) }
 
 type convKey struct{ kind, turn, model, imported string }
 

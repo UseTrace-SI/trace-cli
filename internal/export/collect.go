@@ -116,7 +116,53 @@ func Exportable(root, path string) bool { return exportable(root, path) }
 // addedLines lists the lines of newPath that sha added or changed against its
 // first parent.
 func addedLines(root, sha, oldPath, newPath string) ([]int, error) {
-	args := []string{"diff-tree", "-p", "-U0", "-M", "--root", "--no-commit-id", "--no-color", "--no-ext-diff", sha, "--", newPath}
+	return diffLines(root, oldPath, newPath, "diff-tree", "-p", "-U0", "-M", "--root", "--no-commit-id", "--no-color", "--no-ext-diff", sha)
+}
+
+// FileLines are the lines of one file a range added or changed.
+type FileLines struct {
+	Path  string
+	Lines []int
+}
+
+// RangeLines lists what is different at head compared with base: the lines
+// that survive, not every line a commit in between once added. It reads at
+// most limit files and says when there were more.
+func RangeLines(root, base, head string, limit int) (files []FileLines, truncated bool, err error) {
+	out, err := git(root, "diff", "--name-status", "-z", "-M", "--no-ext-diff", base, head, "--")
+	if err != nil {
+		return nil, false, err
+	}
+	fields := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+	for i := 0; i+1 < len(fields); i += 2 {
+		status, oldPath, newPath := fields[i], fields[i+1], fields[i+1]
+		if strings.HasPrefix(status, "R") || strings.HasPrefix(status, "C") {
+			if i+2 >= len(fields) {
+				return nil, false, errors.New("reading changed files: incomplete rename")
+			}
+			newPath = fields[i+2]
+			i++
+		}
+		if strings.HasPrefix(status, "D") || !exportable(root, newPath) {
+			continue
+		}
+		if len(files) == limit {
+			return files, true, nil
+		}
+		lines, err := diffLines(root, oldPath, newPath, "diff", "-U0", "-M", "--no-color", "--no-ext-diff", "--no-textconv", base, head)
+		if err != nil {
+			return nil, false, err
+		}
+		if len(lines) > 0 {
+			files = append(files, FileLines{Path: newPath, Lines: lines})
+		}
+	}
+	return files, false, nil
+}
+
+// diffLines runs a -U0 diff command for one file and lists its added lines.
+func diffLines(root, oldPath, newPath string, args ...string) ([]int, error) {
+	args = append(args, "--", newPath)
 	if oldPath != newPath {
 		args = append(args, oldPath)
 	}

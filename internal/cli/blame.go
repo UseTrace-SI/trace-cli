@@ -20,6 +20,7 @@ type blameLine struct {
 	Agent        string                      `json:"agent"`
 	Model        string                      `json:"model,omitempty"`
 	Step         int64                       `json:"step,omitempty"`
+	TurnID       string                      `json:"turn_id,omitempty"`
 	Intent       string                      `json:"intent,omitempty"`
 	Time         int64                       `json:"time,omitempty"`
 	Commit       string                      `json:"commit,omitempty"`
@@ -87,7 +88,7 @@ func blameCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		report := blameReport{File: file, Lines: make([]blameLine, 0, len(lines)), Summary: map[string]int{}}
 		for i, line := range origins {
 			origin := src.origin(line[len(line)-1])
-			report.Lines = append(report.Lines, blameLine{Line: i + 1, Agent: origin.Agent, Model: origin.Model, Step: origin.Step, Time: origin.Time,
+			report.Lines = append(report.Lines, blameLine{Line: i + 1, Agent: origin.Agent, Model: origin.Model, Step: origin.Step, TurnID: origin.Turn(), Time: origin.Time,
 				Intent: origin.Intent(), Commit: origin.Commit, OriginCommit: origin.OriginCommit, Confidence: string(origin.Confidence),
 				RewriteChain: origin.Rewrites, Message: origin.Message, Imported: origin.Imported})
 			report.Summary[origin.Agent]++
