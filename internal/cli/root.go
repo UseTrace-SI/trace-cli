@@ -52,6 +52,7 @@ func newRootCommand(repoPath *string, jsonOutput *bool, version, commit, date st
 	root.Version = versionLine(version, commit, date)
 	root.SetVersionTemplate("{{.Version}}\n")
 	root.InitDefaultVersionFlag()
+	useShortSwitchHelp(root)
 	root.PersistentFlags().BoolVar(jsonOutput, "json", false, "machine-readable output")
 	root.PersistentFlags().StringVar(repoPath, "repo", "", "repository root")
 	root.AddCommand(versionCommand(version, commit, date, jsonOutput))
