@@ -156,7 +156,7 @@ func TestDoctorHookExecutableMissingAndFix(t *testing.T) {
 		t.Fatalf("--fix did not repair: %+v", c)
 	}
 	b, err = os.ReadFile(settings)
-	if err != nil || strings.Contains(string(b), gone) || !strings.Contains(string(b), current+" hook claude-code Stop") {
+	if err != nil || strings.Contains(string(b), inJSON(gone)) || !strings.Contains(string(b), inJSON(current)+" hook claude-code Stop") {
 		t.Fatalf("settings after --fix: %s %v", b, err)
 	}
 }

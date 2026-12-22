@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -165,15 +164,7 @@ func TestReviewRunnerAdapterServesAsReviewer(t *testing.T) {
 
 func TestReviewUnavailableReviewer(t *testing.T) {
 	root := reviewFixture(t)
-	gitPath, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	bin := t.TempDir()
-	if err := os.Symlink(gitPath, filepath.Join(bin, "git")); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin)
+	t.Setenv("PATH", fakebin.GitPath(t, t.TempDir()))
 	if _, err := runReview(t, root, false, "--agent", "claude-code"); err == nil || !strings.Contains(err.Error(), `reviewer "claude-code" is not installed`) {
 		t.Fatalf("unavailable reviewer: %v", err)
 	}
