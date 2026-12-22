@@ -95,8 +95,10 @@ Default capture budgets are 64 MiB per file, 512 MiB per scan/batch, and 64 MiB 
 free disk reserved beyond the source size. Positive byte-count environment
 variables `TRACE_MAX_FILE_BYTES`, `TRACE_MAX_CAPTURE_BYTES` and
 `TRACE_MIN_FREE_BYTES` override them. Propagate these variables to the daemon
-process and restart it after changing them. Limit failures preserve the previous
-keyframe and surface as capture errors; hooks remain nonblocking.
+process and restart it after changing them. A file above the per-file limit is
+left out of the history and reported as not recorded. When a capture would
+exceed one of the other two limits, the previous keyframe is kept and the event
+fails, which `trace status` and `trace doctor` report; hooks remain nonblocking.
 
 The daemon garbage-collects history older than 30 days, as `trace gc` does, at
 most once a day, and hourly while `.trace` exceeds `TRACE_MAX_STORE_BYTES`

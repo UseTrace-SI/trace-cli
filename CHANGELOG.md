@@ -41,6 +41,17 @@ flags and file formats.
   change in a separate worktree or on a new branch, refuses when later edits
   overlap, and will not apply a preview that is out of date.
 - **`trace resume --preview`** shows the plan and the handoff and changes nothing.
+- **How a line's author is known.** `trace why`, `blame`, `verify`, commit notes
+  and the MCP tools now carry the evidence: a tool call named the file, or the
+  file only changed while a command or the turn was running (`inferred`). When
+  the recording does not show who made a change, the line says `unknown` and
+  lists the turns that could have. See [attribution and its
+  limits](docs/attribution-limits.md#who-changed-a-file).
+- **What the recording is missing.** `trace status` and `trace doctor` count
+  lost prompts, files that changed while Trace was not running, files too large
+  to store, and events that were dropped or failed. `trace show` names the files
+  that changed during a turn without being credited to it.
+- **`original_path`** in `why` and `blame` names a renamed file's earlier name.
 - **`trace --help` is grouped** by what a command is for, and every command has
   a description.
 
@@ -57,9 +68,20 @@ flags and file formats.
   apart, `actions: read`. It also works before a repository has Trace notes.
 - **`trace resume SESSION` keeps work done after the session's last step** and
   tells the next agent about it. It used to rewind over it; `--rewind` still does.
-  Naming a step rewinds to it as before.
-- The handoff includes recorded checks, the last response, whether the last turn
-  was interrupted, and which instruction files the project has.
+  Naming a step rewinds to it as before. `--fork` copies the files as they are.
+- **The handoff says more.** It includes recorded checks, the last response, a
+  last request that never finished, who changed files since, files that are not
+  recorded, and which instruction files the project has. When the session itself
+  continued an earlier one, it keeps the original goal and all turns.
+- **A person's change during a turn is no longer the agent's.** Every file that
+  changed while a turn ran used to be credited to it. Now a change needs a tool
+  call that names the file or a command that was running.
+- **More Claude Code and Cursor hooks**, for failed commands, MCP tools,
+  subagents and interruptions. Run `trace init` or `trace setup` again to
+  install them; until then those events are found in Claude Code's transcript or,
+  for Cursor, missing.
+- One file that is too large or not readable no longer stops the recording of a
+  turn. The turn is recorded without it, and says so.
 - `trace trail gate` says so when nothing was verified. Its result is unchanged.
 - `trace sessions` prints start times as dates instead of milliseconds. `--json`
   is unchanged.
@@ -71,6 +93,24 @@ flags and file formats.
   edits were credited to the first. The unfinished turn is now saved as
   `interrupted`. A session that ends mid-turn is closed the same way, so later
   edits by you are no longer credited to it. `trace status` lists open turns.
+- **Tokens and cost of Claude Code turns were 2.1 to 2.5 times too high.** Claude
+  Code repeats a model request's usage in each record of its reply, and Trace
+  added up all of them. Each request now counts once. Turns recorded by 0.0.3 and
+  older keep the old numbers.
+- **Codex turns have a model, tokens and a cost again.** Codex 0.174 changed the
+  record that names the model, so it was never read, and tokens were lost when
+  the daemon read a turn in several parts. Subagents no longer replay the
+  parent's history, and a follow-up message joins the running turn.
+- **Lost hooks and killed agents.** A turn whose prompt or stop hook never came,
+  or whose agent was killed, is now closed at the right time and keeps its
+  prompt, tokens and edits. Before, it stayed open and took the next edits.
+- **Changes made while Trace was not running** are recorded as such instead of
+  being credited to the next turn. Changes found by a restarted daemon are
+  recorded once.
+- `trace session stop` no longer credits later edits to the session it ends.
+- `trace why` and `trace blame` follow a file that was renamed without a commit.
+- With `TRACE_AUTO_CLEANUP_WORKTREES=1`, only the end of a main session cleans up
+  its worktree, not the end of a subagent.
 - The pull request action no longer accepts an approval from someone without a
   role in the repository. On a public repository anyone can leave one.
 - **Undoing a rewind on Windows.** With history recorded on a Mac or Linux
