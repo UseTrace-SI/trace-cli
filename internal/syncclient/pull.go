@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
 	"github.com/UseTrace-SI/trace-cli/internal/event"
@@ -114,7 +115,51 @@ func applyDownloadedUpdate(db historyWriter, row Row, plain []byte) error {
 	return nil
 }
 
+const (
+	downloadAttempts = 4
+	maxRetryWait     = 30 * time.Second
+)
+
+// get downloads one response and tries again after temporary failures.
 func (c *Client) get(ctx context.Context, path string, query url.Values, output any) error {
+	wait := c.retryDelay
+	if wait == 0 {
+		wait = time.Second
+	}
+	for attempt := 1; ; attempt++ {
+		err := c.getOnce(ctx, path, query, output)
+		if err == nil || attempt == downloadAttempts || ctx.Err() != nil || !temporary(err) {
+			return err
+		}
+		pause := wait << (attempt - 1)
+		var remote *RemoteError
+		if errors.As(err, &remote) && remote.RetryAfter > pause {
+			pause = remote.RetryAfter
+		}
+		if pause > maxRetryWait {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(pause):
+		}
+	}
+}
+
+// temporary reports whether a download may succeed when tried again: the
+// connection failed, or the server was busy.
+func temporary(err error) bool {
+	var remote *RemoteError
+	if errors.As(err, &remote) {
+		return remote.StatusCode == http.StatusTooManyRequests ||
+			remote.StatusCode >= 500 && remote.Code != "blob_unavailable"
+	}
+	var transport *url.Error
+	return errors.As(err, &transport) || errors.Is(err, io.ErrUnexpectedEOF)
+}
+
+func (c *Client) getOnce(ctx context.Context, path string, query url.Values, output any) error {
 	u := strings.TrimRight(c.Config.Endpoint, "/") + path + "?" + query.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
@@ -320,6 +365,36 @@ func (c *Client) pullRows(ctx context.Context, db *sql.DB, passphrase string, ci
 	return total, nil
 }
 
+// readable reports whether bs holds a complete, intact copy of h.
+func readable(bs *blob.Store, h blob.Hash) bool {
+	r, err := bs.Get(h)
+	if err != nil {
+		return false
+	}
+	_, err = io.Copy(io.Discard, r)
+	return errors.Join(err, r.Close()) == nil
+}
+
+// resumePath separates projects, so objects kept from one are never mixed
+// into the history of another.
+func (c *Client) resumePath() string {
+	if c.ResumeDir == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(c.Config.Endpoint + "\n" + c.Config.Mode + "\n" + c.Config.Remote))
+	return filepath.Join(c.ResumeDir, hex.EncodeToString(sum[:8]))
+}
+
+// keepObjects moves the downloaded objects where the next Pull finds them.
+// It is best effort: without them that Pull only downloads more.
+func (c *Client) keepObjects(objects string) {
+	kept := c.resumePath()
+	if kept == "" || os.MkdirAll(c.ResumeDir, 0700) != nil {
+		return
+	}
+	_ = os.Rename(objects, kept)
+}
+
 func (c *Client) pullBlobs(ctx context.Context, bs *blob.Store, passphrase string, ciphers map[string]*Cipher) (int, error) {
 	after := ""
 	total := 0
@@ -339,6 +414,11 @@ func (c *Client) pullBlobs(ctx context.Context, bs *blob.Store, passphrase strin
 		for _, hash := range page.Hashes {
 			if !downloadHash.MatchString(hash) || hash <= after {
 				return total, errors.New("sync server returned an invalid blob cursor")
+			}
+			if readable(bs, blob.Hash(hash)) {
+				after = hash
+				total++
+				continue
 			}
 			query := c.downloadValues()
 			query.Set("hash", hash)
@@ -394,7 +474,7 @@ func (c *Client) pullBlobs(ctx context.Context, bs *blob.Store, passphrase strin
 
 // Pull creates a new Trace history in an existing Git checkout. It never replaces
 // an existing .trace directory or changes working-tree files.
-func (c *Client) Pull(ctx context.Context, traceDir, passphrase string) (int, int, error) {
+func (c *Client) Pull(ctx context.Context, traceDir, passphrase string) (blobs, rows int, err error) {
 	if err := c.Config.Validate(); err != nil {
 		return 0, 0, err
 	}
@@ -407,32 +487,45 @@ func (c *Client) Pull(ctx context.Context, traceDir, passphrase string) (int, in
 	if err := os.Mkdir(traceDir, 0700); err != nil {
 		return 0, 0, fmt.Errorf("creating recovery directory: %w", err)
 	}
+	stage := filepath.Join(traceDir, "staging")
+	objects := filepath.Join(stage, "objects")
 	success := false
 	defer func() {
-		if !success {
-			_ = os.RemoveAll(traceDir)
+		if success {
+			return
 		}
+		// Only an interruption is worth resuming. After any other failure the
+		// objects may be what is wrong.
+		if ctx.Err() != nil || temporary(err) {
+			c.keepObjects(objects)
+		}
+		_ = os.RemoveAll(traceDir)
 	}()
-	stage := filepath.Join(traceDir, "staging")
 	if err := os.Mkdir(stage, 0700); err != nil {
 		return 0, 0, err
+	}
+	if kept := c.resumePath(); kept != "" {
+		if err := os.Rename(kept, objects); err != nil {
+			// Nothing was kept, or it is on another volume and cannot be used.
+			_ = os.RemoveAll(kept)
+		}
 	}
 	db, err := store.Open(filepath.Join(stage, "trace.db"))
 	if err != nil {
 		return 0, 0, err
 	}
-	bs, err := blob.Open(filepath.Join(stage, "objects"))
+	bs, err := blob.Open(objects)
 	if err != nil {
 		db.Close()
 		return 0, 0, err
 	}
 	ciphers := map[string]*Cipher{}
-	rows, err := c.pullRows(ctx, db.DB, passphrase, ciphers)
+	rows, err = c.pullRows(ctx, db.DB, passphrase, ciphers)
 	if err != nil {
 		db.Close()
 		return 0, 0, err
 	}
-	blobs, err := c.pullBlobs(ctx, bs, passphrase, ciphers)
+	blobs, err = c.pullBlobs(ctx, bs, passphrase, ciphers)
 	if err != nil {
 		db.Close()
 		return 0, 0, err

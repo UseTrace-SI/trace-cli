@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/UseTrace-SI/trace-cli/internal/event"
 )
@@ -126,5 +127,21 @@ func TestAssistantMessageFailureDoesNotFinishTurn(t *testing.T) {
 	var count int
 	if err := e.DB.QueryRow("SELECT COUNT(*) FROM messages WHERE role='assistant'").Scan(&count); err != nil || count != 1 {
 		t.Fatalf("assistant messages: %d, %v", count, err)
+	}
+}
+
+func TestLongTurnContextKeepsItsStartAndEnd(t *testing.T) {
+	text := ""
+	for i := range 40 {
+		text = boundContext(text + strings.Repeat("é", 10_000) + "|" + string(rune('A'+i%26)))
+		if len(text) > maxTurnContext || !utf8.ValidString(text) {
+			t.Fatalf("step %d: %d bytes, valid UTF-8 %v", i, len(text), utf8.ValidString(text))
+		}
+	}
+	if !strings.HasPrefix(text, "éé") || !strings.HasSuffix(text, "|N") || strings.Count(text, "earlier text omitted") != 1 {
+		t.Fatalf("start %q, end %q, markers %d", text[:4], text[len(text)-4:], strings.Count(text, "earlier text omitted"))
+	}
+	if short := boundContext("short"); short != "short" {
+		t.Fatalf("short text changed to %q", short)
 	}
 }

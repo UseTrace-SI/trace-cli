@@ -37,6 +37,15 @@ Changes after the 0.0.2 source (`234cb99`, pinned in the platform's
   file watcher missed a file written in the moment between listing a new
   directory and watching it, so the change was only found by a later full
   scan. New directories are now listed again once they are watched.
+- **`trace sync pull` survives a poor connection.** Temporary failures are
+  tried again, and an interrupted download continues from the objects it
+  already has the next time the command runs.
+- **Very long turns no longer slow recording down.** The text kept per turn is
+  limited to 256 KiB; the start and the end are kept.
+- **Clear sync messages when the daily upload limit is reached**, for the
+  account or for the whole service.
+- **Failures while saving a session's parent or span are reported** instead of
+  being ignored.
 
 ### Changed
 
