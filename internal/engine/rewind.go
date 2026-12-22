@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -139,15 +141,34 @@ func (e *Engine) UndoRewindApproved(step int64, dryRun bool, approval *RewindApp
 	return undo, safety, changed, err
 }
 
+// keepsPermissions says whether files here keep the permission bits they are
+// given. Windows keeps only whether a file can be written.
+var keepsPermissions = runtime.GOOS != "windows"
+
+// storedEntry returns entry as this computer's file system can hold it, so
+// history recorded elsewhere compares equal to the files restored from it.
+func storedEntry(entry manifest.Entry) manifest.Entry {
+	if keepsPermissions || entry == (manifest.Entry{}) {
+		return entry
+	}
+	mode := fs.FileMode(0444)
+	if entry.Mode&0200 != 0 {
+		mode = 0666
+	}
+	entry.Mode = entry.Mode&^0777 | mode
+	return entry
+}
+
 func undoRewindPaths(current, before, after manifest.Manifest) (manifest.Manifest, []string, error) {
 	next := maps.Clone(current)
 	var changed, conflicts []string
 	for _, file := range restore.Plan(before, after) {
 		old, exists := before[file]
-		switch current[file] {
-		case old:
+		now := storedEntry(current[file])
+		switch now {
+		case storedEntry(old):
 			continue // already restored, or the rewind never reached this path
-		case after[file]:
+		case storedEntry(after[file]):
 			if exists {
 				next[file] = old
 			} else {

@@ -883,11 +883,6 @@ func ExplainLines(db Querier, blobs *blob.Store, root, file, current string, lin
 	return explainWithEdits(db, blobs, root, file, current, lines, all, 0)
 }
 
-// ExplainLinesWithImported adds Git note evidence for eligible working lines.
-func ExplainLinesWithImported(db Querier, blobs *blob.Store, root, file, current string, lines []int, all bool) ([][]Origin, error) {
-	return explainWithEdits(db, blobs, root, file, current, lines, all, GitAINotes)
-}
-
 // ExplainLinesFrom is ExplainLines with evidence from the selected notes for
 // lines Trace has no record of.
 func ExplainLinesFrom(db Querier, blobs *blob.Store, root, file, current string, lines []int, all bool, notes Notes) ([][]Origin, error) {
@@ -993,11 +988,6 @@ func explainLines(db Querier, blobs *blob.Store, root, file, current string, lin
 // following the commit's record, git blame and recorded rewrites.
 func ExplainCommitLines(db Querier, blobs *blob.Store, root, sha, path string, lines []int) ([]Origin, error) {
 	return explainCommitLines(db, blobs, root, sha, path, lines, 0)
-}
-
-// ExplainCommitLinesWithImported adds Git note evidence for eligible lines at a revision.
-func ExplainCommitLinesWithImported(db Querier, blobs *blob.Store, root, sha, path string, lines []int) ([]Origin, error) {
-	return explainCommitLines(db, blobs, root, sha, path, lines, GitAINotes)
 }
 
 // ExplainCommitLinesFrom is ExplainCommitLines with evidence from the

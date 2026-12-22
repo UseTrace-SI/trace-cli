@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
@@ -784,8 +783,4 @@ func DecodePublicKey(data []byte) (ed25519.PublicKey, error) {
 		return nil, fmt.Errorf("publisher key must use Ed25519")
 	}
 	return key, nil
-}
-func PublicFingerprint(key ed25519.PublicKey) string {
-	sum := sha256.Sum256(key)
-	return hex.EncodeToString(sum[:])
 }

@@ -197,10 +197,6 @@ func walkCreatedSubtree(root, dir string) (dirs []string, files []string) {
 	return dirs, files
 }
 
-func Run(ctx context.Context, root string, onDirty func([]string)) error {
-	return RunWithOptions(ctx, root, onDirty, Options{})
-}
-
 func RunWithOptions(ctx context.Context, root string, onDirty func([]string), opts Options) error {
 	w, err := fsnotify.NewWatcher()
 	if err != nil {

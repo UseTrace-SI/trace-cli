@@ -113,10 +113,6 @@ func decodeCredentials(value string) (Credentials, error) {
 	return credentials, nil
 }
 
-func SaveToken(remote, token string) error {
-	return SaveCredentials(remote, Credentials{AccessToken: token})
-}
-
 func fallbackCredentialsPath() (string, error) {
 	return userstate.Path("credentials.json")
 }
@@ -284,14 +280,6 @@ func credentialSaveCommandContext(ctx context.Context, goos, remote, value strin
 		return nil, errors.New("OS credential store is not supported")
 	}
 	return cmd, nil
-}
-
-func LoadToken(remote string) (string, error) {
-	credentials, err := LoadCredentials(remote)
-	if err != nil {
-		return "", err
-	}
-	return credentials.AccessToken, nil
 }
 
 func LoadCredentials(remote string) (Credentials, error) {

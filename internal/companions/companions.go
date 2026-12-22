@@ -352,12 +352,8 @@ type Worker struct {
 	once   sync.Once
 }
 
-func Start(ctx context.Context, refresh func(context.Context)) *Worker {
-	return start(ctx, refresh, 250*time.Millisecond, 0)
-}
-
-// StartDelayed is like Start but waits initialDelay before the first refresh,
-// letting callers finish setup work without contending on companion databases.
+// StartDelayed runs refresh after each Notify. It waits initialDelay before the
+// first refresh, letting callers finish setup work without contending on companion databases.
 func StartDelayed(ctx context.Context, refresh func(context.Context), initialDelay time.Duration) *Worker {
 	return start(ctx, refresh, 250*time.Millisecond, initialDelay)
 }

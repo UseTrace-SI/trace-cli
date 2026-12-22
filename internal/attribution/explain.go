@@ -94,19 +94,6 @@ func ExplainFile(db Querier, blobs *blob.Store, root, file string, line int, all
 	return ExplainCommitted(db, blobs, root, file, current, line, all)
 }
 
-// Explain maps a line of current, the working text of file, back through the
-// recorded file states. The working file may have changed since the latest
-// capture, so it is aligned with each recorded state before stored line ranges
-// are used; an uncaptured line is never attributed to an agent.
-func Explain(db Querier, blobs *blob.Store, file, current string, line int, all bool) ([]Origin, error) {
-	w := newWalker(db, blobs)
-	verdicts, err := w.walk(file, current, []int{line}, 0, all)
-	if err != nil {
-		return nil, err
-	}
-	return w.origins(verdicts[0], all)
-}
-
 // ExplainCommitted explains a line of the working copy of file in a Git
 // repository, following committed lines through `git blame` and recorded
 // rewrites (see ExplainLines).

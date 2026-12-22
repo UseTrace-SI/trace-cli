@@ -26,6 +26,17 @@ flags and file formats.
 - `trace sessions` prints start times as dates instead of milliseconds. `--json`
   is unchanged.
 
+### Fixed
+
+- **Undoing a rewind on Windows.** With history recorded on a Mac or Linux
+  computer, `trace undo` refused because Windows cannot keep the recorded file
+  permissions. It now compares only what Windows can store.
+
+### Removed
+
+- Unused internal code, including an external agent interface that no command
+  used, and a generated report that was committed by mistake.
+
 ## [0.0.3] - 2026-12-22
 
 Built from `0811a60`. Changes after the 0.0.2 source (`234cb99`).
