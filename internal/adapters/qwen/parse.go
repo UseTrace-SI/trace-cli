@@ -85,7 +85,7 @@ func Parse(name string, body []byte, root string) ([]event.Event, error) {
 		// A failed turn may leave tool edits without a completed tool event.
 		ev.Kind = event.ToolEdit
 		end := ev
-		end.Kind = event.TurnEnd
+		end.Kind, end.Interrupted = event.TurnEnd, true
 		return []event.Event{ev.Sanitized(), end.Sanitized()}, nil
 	case "SessionEnd":
 		scan := ev

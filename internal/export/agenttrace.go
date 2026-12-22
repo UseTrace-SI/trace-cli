@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/attribution"
+	"github.com/UseTrace-SI/trace-cli/internal/interop"
 )
 
 // SpecVersion is the Agent Trace specification version written in records.
@@ -95,6 +96,8 @@ type Line struct {
 	// Imported, when set, is the URI naming the imported conversation
 	// (for git-ai, urn:git-ai:session:<key>).
 	Imported string
+	// Evidence is set for a line tied to its turn only by when it changed.
+	Evidence string
 }
 
 // contributorType maps a Trace origin to an Agent Trace contributor type.
@@ -114,7 +117,7 @@ func contributorType(l Line) string {
 // TurnURL is the conversation URL of a recorded turn.
 func TurnURL(turnID string) string { return attribution.TurnURL(turnID) }
 
-type convKey struct{ kind, turn, model, imported string }
+type convKey struct{ kind, turn, model, imported, evidence string }
 
 // FileRecord groups one file's per-line origins (index 0 is line first) into
 // conversations of contiguous ranges. It returns the file and turn details for
@@ -123,15 +126,18 @@ func FileRecord(path string, first int, lines []Line, turns map[string]map[strin
 	f := File{Path: path}
 	index := map[convKey]int{}
 	for i, l := range lines {
-		k := convKey{contributorType(l), l.TurnID, l.ModelID, l.Imported}
+		k := convKey{contributorType(l), l.TurnID, l.ModelID, l.Imported, l.Evidence}
 		if k.kind != "ai" {
-			k.turn = ""
+			k.turn, k.evidence = "", ""
 		}
 		at, ok := index[k]
 		if !ok {
 			c := Conversation{Contributor: &Contributor{Type: k.kind, ModelID: k.model}}
 			if k.imported != "" {
 				c.Related = []Related{{Type: "git-ai.session", URL: k.imported}}
+			}
+			if k.evidence != "" {
+				c.Related = append(c.Related, Related{Type: interop.EvidenceType, URL: interop.EvidencePrefix + k.evidence})
 			}
 			if k.turn != "" {
 				c.URL = TurnURL(k.turn)

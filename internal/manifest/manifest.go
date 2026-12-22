@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -126,6 +127,25 @@ func Portable(rel string) bool {
 		!strings.ContainsAny(rel, "\\\x00") && rel == filepath.ToSlash(filepath.Clean(rel)) && !protectedFolded(foldPath(rel))
 }
 
+// LeftOut returns the paths that snapshots leave out by choice: those Trace
+// always excludes and those .traceignore or Git ignores.
+func LeftOut(root string, paths []string) (map[string]bool, error) {
+	policy, err := loadPolicy(root)
+	if err != nil {
+		return nil, err
+	}
+	out, err := gitIgnored(root, paths)
+	if err != nil {
+		return nil, err
+	}
+	for _, path := range paths {
+		if excluded(path) || policy.excluded(path) {
+			out[path] = true
+		}
+	}
+	return out, nil
+}
+
 func gitIgnored(root string, paths []string) (map[string]bool, error) {
 	out := map[string]bool{}
 	if len(paths) == 0 {
@@ -195,16 +215,24 @@ func symlinkedParent(root, rel string, checked map[string]bool) (bool, error) {
 	return false, nil
 }
 
+// Scan stores every file of the working tree that Git does not ignore. Like an
+// ignored file, one it cannot store is left out; ScanSkipping names those.
 func Scan(root string, ig Ignorer, bs *blob.Store) (Manifest, error) {
+	m, _, err := ScanSkipping(root, ig, bs)
+	return m, err
+}
+
+// ScanSkipping is Scan that also returns the files it could not store.
+func ScanSkipping(root string, ig Ignorer, bs *blob.Store) (Manifest, []Skipped, error) {
 	paths, err := listRepoFiles(root)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	policy, err := loadPolicy(root)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var total int64
+	store := fileStore{root: root, policy: policy, blobs: bs}
 	m := Manifest{}
 	checked := map[string]bool{}
 	for _, rel := range paths {
@@ -213,50 +241,41 @@ func Scan(root string, ig Ignorer, bs *blob.Store) (Manifest, error) {
 		}
 		linked, err := symlinkedParent(root, rel, checked)
 		if err != nil {
-			return nil, fmt.Errorf("statting %s: %w", rel, err)
+			return nil, nil, fmt.Errorf("statting %s: %w", rel, err)
 		}
 		if linked {
 			continue
 		}
-		p := filepath.Join(root, filepath.FromSlash(rel))
-		info, err := os.Lstat(p)
+		info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel)))
 		if os.IsNotExist(err) {
 			continue
 		}
 		if err != nil {
-			return nil, fmt.Errorf("statting %s: %w", rel, err)
+			return nil, nil, fmt.Errorf("statting %s: %w", rel, err)
 		}
 		if !info.Mode().IsRegular() {
 			continue
 		}
-		if err := policy.check(root, rel, info.Size(), total); err != nil {
-			return nil, err
+		if err := store.put(m, rel, info); err != nil {
+			return nil, nil, err
 		}
-		f, err := os.Open(p)
-		if err != nil {
-			return nil, fmt.Errorf("opening %s: %w", rel, err)
-		}
-		reader := &boundedFile{Reader: f, remaining: min(policy.fileBytes, policy.totalBytes-total)}
-		h, putErr := bs.Put(reader)
-		total += reader.read
-		closeErr := f.Close()
-		if putErr != nil {
-			return nil, fmt.Errorf("storing %s: %w", rel, putErr)
-		}
-		if closeErr != nil {
-			return nil, fmt.Errorf("closing %s: %w", rel, closeErr)
-		}
-		m[rel] = Entry{Hash: h, Mode: info.Mode().Perm()}
 	}
-	return m, nil
+	return m, store.skipped, nil
 }
 
+// Update is Scan for the dirty paths only, on top of prev.
 func Update(prev Manifest, root string, dirty []string, ig Ignorer, bs *blob.Store) (Manifest, error) {
+	m, _, err := UpdateSkipping(prev, root, dirty, ig, bs)
+	return m, err
+}
+
+// UpdateSkipping is Update that also returns the files it could not store.
+func UpdateSkipping(prev Manifest, root string, dirty []string, ig Ignorer, bs *blob.Store) (Manifest, []Skipped, error) {
 	policy, err := loadPolicy(root)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var total int64
+	store := fileStore{root: root, policy: policy, blobs: bs}
 	m := clone(prev)
 	// Old checkpoints may contain state written before an exclusion existed.
 	// Drop it from new snapshots without modifying historical checkpoints.
@@ -266,7 +285,7 @@ func Update(prev Manifest, root string, dirty []string, ig Ignorer, bs *blob.Sto
 		}
 	}
 	if len(dirty) == 0 {
-		return m, nil
+		return m, nil, nil
 	}
 	var rels []string
 	seen := map[string]bool{}
@@ -276,12 +295,12 @@ func Update(prev Manifest, root string, dirty []string, ig Ignorer, bs *blob.Sto
 			var err error
 			rel, err = filepath.Rel(root, path)
 			if err != nil {
-				return nil, fmt.Errorf("relativizing dirty path %q: %w", path, err)
+				return nil, nil, fmt.Errorf("relativizing dirty path %q: %w", path, err)
 			}
 		}
 		rel = filepath.ToSlash(filepath.Clean(rel))
 		if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || filepath.IsAbs(rel) {
-			return nil, fmt.Errorf("invalid dirty path %q", path)
+			return nil, nil, fmt.Errorf("invalid dirty path %q", path)
 		}
 		if excluded(rel) || policy.excluded(rel) || (ig != nil && ig.Ignored(rel, false)) || seen[rel] {
 			continue
@@ -291,7 +310,7 @@ func Update(prev Manifest, root string, dirty []string, ig Ignorer, bs *blob.Sto
 	}
 	ignored, err := gitIgnored(root, rels)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	checked := map[string]bool{}
 	for _, rel := range rels {
@@ -301,48 +320,97 @@ func Update(prev Manifest, root string, dirty []string, ig Ignorer, bs *blob.Sto
 		}
 		linked, err := symlinkedParent(root, rel, checked)
 		if err != nil {
-			return nil, fmt.Errorf("statting %s: %w", rel, err)
+			return nil, nil, fmt.Errorf("statting %s: %w", rel, err)
 		}
 		if linked {
 			delete(m, rel)
 			continue
 		}
-		p := filepath.Join(root, filepath.FromSlash(rel))
-		info, err := os.Lstat(p)
+		info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel)))
 		if os.IsNotExist(err) {
+			if _, known := m[rel]; !known {
+				// A directory that was moved away is reported once, without
+				// the files in it.
+				for file := range m {
+					if strings.HasPrefix(file, rel+"/") {
+						delete(m, file)
+					}
+				}
+			}
 			delete(m, rel)
 			continue
 		}
 		if err != nil {
-			return nil, fmt.Errorf("statting %s: %w", rel, err)
+			return nil, nil, fmt.Errorf("statting %s: %w", rel, err)
 		}
 		if info.IsDir() {
-			return Scan(root, ig, bs)
+			return ScanSkipping(root, ig, bs)
 		}
+		delete(m, rel)
 		if !info.Mode().IsRegular() {
-			delete(m, rel)
 			continue
 		}
-		if err := policy.check(root, rel, info.Size(), total); err != nil {
-			return nil, err
+		if err := store.put(m, rel, info); err != nil {
+			return nil, nil, err
 		}
-		f, err := os.Open(p)
-		if err != nil {
-			return nil, fmt.Errorf("opening %s: %w", rel, err)
-		}
-		reader := &boundedFile{Reader: f, remaining: min(policy.fileBytes, policy.totalBytes-total)}
-		h, putErr := bs.Put(reader)
-		total += reader.read
-		closeErr := f.Close()
-		if putErr != nil {
-			return nil, fmt.Errorf("storing %s: %w", rel, putErr)
-		}
-		if closeErr != nil {
-			return nil, fmt.Errorf("closing %s: %w", rel, closeErr)
-		}
-		m[rel] = Entry{Hash: h, Mode: info.Mode().Perm()}
 	}
-	return m, nil
+	return m, store.skipped, nil
+}
+
+// Skipped is a file that belongs in a snapshot but could not be stored.
+type Skipped struct {
+	Path string
+	// Reason is TooLarge or Unreadable.
+	Reason string
+}
+
+const (
+	// TooLarge is a file above TRACE_MAX_FILE_BYTES.
+	TooLarge = "too_large"
+	// Unreadable is a file that this user may not read.
+	Unreadable = "unreadable"
+)
+
+// fileStore stores the files of one snapshot within the limits of its policy.
+type fileStore struct {
+	root    string
+	policy  capturePolicy
+	blobs   *blob.Store
+	total   int64
+	skipped []Skipped
+}
+
+// put stores a file and enters it in m, or notes why it was skipped.
+func (s *fileStore) put(m Manifest, rel string, info fs.FileInfo) error {
+	if info.Size() > s.policy.fileBytes {
+		s.skipped = append(s.skipped, Skipped{rel, TooLarge})
+		return nil
+	}
+	if err := s.policy.check(s.root, info.Size(), s.total); err != nil {
+		return err
+	}
+	f, err := os.Open(filepath.Join(s.root, filepath.FromSlash(rel)))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil // deleted meanwhile
+	case errors.Is(err, fs.ErrPermission):
+		s.skipped = append(s.skipped, Skipped{rel, Unreadable})
+		return nil
+	case err != nil:
+		return fmt.Errorf("opening %s: %w", rel, err)
+	}
+	reader := &boundedFile{Reader: f, remaining: min(s.policy.fileBytes, s.policy.totalBytes-s.total)}
+	h, err := s.blobs.Put(reader)
+	s.total += reader.read
+	if err := errors.Join(err, f.Close()); err != nil {
+		if errors.Is(err, errGrew) && reader.read > s.policy.fileBytes {
+			s.skipped = append(s.skipped, Skipped{rel, TooLarge})
+			return nil
+		}
+		return fmt.Errorf("storing %s: %w", rel, err)
+	}
+	m[rel] = Entry{Hash: h, Mode: info.Mode().Perm()}
+	return nil
 }
 
 func clone(m Manifest) Manifest {

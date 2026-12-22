@@ -591,8 +591,14 @@ func readRows(db *sql.DB, bs *blob.Store, table, after string, limit int) ([]Row
 	query := "SELECT * FROM " + table + " WHERE id > ? ORDER BY id LIMIT ?"
 	args := []any{after, limit}
 	if table == "commits" {
-		query = "SELECT * FROM commits ORDER BY at, sha LIMIT ?"
-		args = []any{limit}
+		// The authorship of a commit made during a turn is corrected when the
+		// turn ends, and an uploaded commit is never sent again. So wait for
+		// the turn, but at most a day: some turns never report their end.
+		const settled = `at<COALESCE((SELECT MIN(t.started_at) FROM sessions s JOIN turns t ON t.session_id=s.id
+			WHERE s.ended_at IS NULL AND t.ended_at IS NULL AND t.started_at>?),at+1)`
+		dayAgo := time.Now().Add(-24 * time.Hour).UnixMilli()
+		query = "SELECT * FROM commits WHERE " + settled + " ORDER BY at, sha LIMIT ?"
+		args = []any{dayAgo, limit}
 		if after != "" {
 			at, sha, ok := strings.Cut(after, ":")
 			if !ok || len(at) != 20 || sha == "" {
@@ -602,8 +608,8 @@ func readRows(db *sql.DB, bs *blob.Store, table, after string, limit int) ([]Row
 			if err != nil {
 				return nil, nil, fmt.Errorf("invalid commit sync cursor: %w", err)
 			}
-			query = "SELECT * FROM commits WHERE (at, sha) > (?, ?) ORDER BY at, sha LIMIT ?"
-			args = []any{millis, sha, limit}
+			query = "SELECT * FROM commits WHERE " + settled + " AND (at, sha) > (?, ?) ORDER BY at, sha LIMIT ?"
+			args = []any{dayAgo, millis, sha, limit}
 		}
 	}
 	result, err := db.Query(query, args...)

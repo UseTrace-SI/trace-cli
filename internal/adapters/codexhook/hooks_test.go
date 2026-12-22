@@ -3,6 +3,7 @@ package codexhook
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -35,8 +36,29 @@ func TestParse(t *testing.T) {
 		t.Fatalf("Stop without response = %+v, %v", got, err)
 	}
 	got, err = Parse("Interrupt", []byte(`{"session_id":"s"}`), "/repo")
-	if err != nil || len(got) != 2 || got[0].Kind != event.ToolEdit || got[1].Kind != event.TurnEnd {
+	if err != nil || len(got) != 2 || got[0].Kind != event.ToolEdit || got[1].Kind != event.TurnEnd || !got[1].Interrupted {
 		t.Fatalf("Interrupt = %+v, %v", got, err)
+	}
+}
+
+func TestPatchNamesItsFiles(t *testing.T) {
+	patch := `*** Begin Patch\n*** Add File: new.go\n+package a\n+*** Add File: text.go\n*** Update File: old.go\n*** Move to: sub/moved.go\n@@\n-a\n+b\n*** Delete File: /repo/gone.go\n*** End Patch`
+	for body, want := range map[string][]string{
+		`{"session_id":"s","cwd":"/repo/dir","tool_name":"apply_patch","tool_input":{"command":"` + patch + `"}}`:    {"/repo/dir/new.go", "/repo/dir/old.go", "/repo/dir/sub/moved.go", "/repo/gone.go"},
+		`{"session_id":"s","tool_name":"apply_patch","tool_input":{"command":"*** Update File: a.go\r\n"}}`:          {"/repo/a.go"},
+		`{"session_id":"s","cwd":"/repo","tool_name":"Bash","tool_input":{"command":"echo '\n*** Add File: a.go'"}}`: nil,
+		`{"session_id":"s","cwd":"/repo","tool_name":"apply_patch","tool_input":{"command":["odd"]}}`:                nil,
+	} {
+		got, err := Parse("PostToolUse", []byte(body), "/repo")
+		if err != nil || len(got) != 1 || got[0].Kind != event.ToolEdit {
+			t.Fatalf("%s: %+v, %v", body, got, err)
+		}
+		for i := range want {
+			want[i] = filepath.FromSlash(want[i])
+		}
+		if !slices.Equal(got[0].Paths, want) {
+			t.Errorf("paths = %q, want %q", got[0].Paths, want)
+		}
 	}
 }
 
@@ -91,6 +113,26 @@ func TestSelectedCodexHome(t *testing.T) {
 		t.Setenv("CODEX_HOME", invalid)
 		if err := Install(home); err == nil {
 			t.Fatalf("accepted invalid home %q", invalid)
+		}
+	}
+}
+
+func TestToolCalls(t *testing.T) {
+	for tool, want := range map[string]event.Kind{
+		"Bash": event.ToolEdit, "write_stdin": event.ToolEdit, "mcp__files__write": event.ToolEdit, "Read": event.FileRead, "update_plan": "",
+	} {
+		got, err := Parse("PostToolUse", []byte(`{"session_id":"s","turn_id":"t","model":"m","tool_use_id":"c","tool_name":"`+tool+`","tool_input":{"path":"a"}}`), "/repo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want == "" {
+			if len(got) != 0 {
+				t.Errorf("%s: %+v, want nothing", tool, got)
+			}
+			continue
+		}
+		if len(got) != 1 || got[0].Kind != want || got[0].AgentTurnID != "t" || got[0].Model != "m" || got[0].ToolUseID != "c" {
+			t.Errorf("%s: %+v, want %s", tool, got, want)
 		}
 	}
 }

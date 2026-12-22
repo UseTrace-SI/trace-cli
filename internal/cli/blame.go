@@ -25,7 +25,10 @@ type blameLine struct {
 	Time         int64                       `json:"time,omitempty"`
 	Commit       string                      `json:"commit,omitempty"`
 	OriginCommit string                      `json:"origin_commit,omitempty"`
+	OriginalPath string                      `json:"original_path,omitempty"`
 	Confidence   string                      `json:"confidence"`
+	Evidence     attribution.Evidence        `json:"evidence,omitempty"`
+	Candidates   []attribution.Candidate     `json:"candidates,omitempty"`
 	RewriteChain []attribution.Rewrite       `json:"rewrite_chain,omitempty"`
 	Message      string                      `json:"message,omitempty"`
 	Imported     *attribution.ImportedOrigin `json:"imported,omitempty"`
@@ -89,8 +92,8 @@ func blameCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		for i, line := range origins {
 			origin := src.origin(line[len(line)-1])
 			report.Lines = append(report.Lines, blameLine{Line: i + 1, Agent: origin.Agent, Model: origin.Model, Step: origin.Step, TurnID: origin.Turn(), Time: origin.Time,
-				Intent: origin.Intent(), Commit: origin.Commit, OriginCommit: origin.OriginCommit, Confidence: string(origin.Confidence),
-				RewriteChain: origin.Rewrites, Message: origin.Message, Imported: origin.Imported})
+				Intent: origin.Intent(), Commit: origin.Commit, OriginCommit: origin.OriginCommit, OriginalPath: origin.Path, Confidence: string(origin.Confidence),
+				Evidence: origin.Evidence, Candidates: origin.Candidates, RewriteChain: origin.Rewrites, Message: origin.Message, Imported: origin.Imported})
 			report.Summary[origin.Agent]++
 		}
 		if *jsonOutput {
@@ -116,6 +119,9 @@ func blameCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 					if line.Imported.CarriedFrom != "" {
 						evidence = "carried"
 					}
+					if line.Imported.Evidence != "" {
+						evidence = "inferred"
+					}
 					if line.Imported.Signature != "valid" {
 						evidence = "unverified"
 					}
@@ -129,6 +135,9 @@ func blameCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				}
 				if line.Imported.CarriedFrom != "" {
 					spokenEvidence += ", carried from commit " + shortSHA(line.Imported.CarriedFrom)
+				}
+				if line.Imported.Evidence != "" {
+					spokenEvidence += ", inferred"
 				}
 			}
 			commit := "working"

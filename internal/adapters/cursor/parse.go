@@ -23,6 +23,7 @@ type usagePayload struct {
 
 type payload struct {
 	ConversationID       string        `json:"conversation_id"`
+	GenerationID         string        `json:"generation_id"` // changes with every message of the user
 	SessionID            string        `json:"session_id"`
 	ParentSessionID      string        `json:"parent_session_id"`
 	ParentConversationID string        `json:"parent_conversation_id"`
@@ -32,8 +33,13 @@ type payload struct {
 	Prompt               string        `json:"prompt"`
 	Text                 string        `json:"text"`
 	Summary              string        `json:"summary"`
+	Status               string        `json:"status"`
 	FilePath             string        `json:"file_path"`
 	TranscriptPath       string        `json:"transcript_path"`
+	// Duration is how long a shell command or MCP tool ran, and DurationMS how
+	// long a subagent did, in milliseconds.
+	Duration   float64 `json:"duration"`
+	DurationMS float64 `json:"duration_ms"`
 }
 
 func applyUsage(ev *event.Event, model string, u *usagePayload) {
@@ -88,7 +94,7 @@ func Parse(name string, body []byte, root string) ([]event.Event, error) {
 	if parentSID == "" {
 		parentSID = p.ParentSessionID
 	}
-	ev := event.Event{Agent: "cursor", AgentSessionID: sid, ParentSessionID: parentSID, Worktree: root, At: time.Now().UnixMilli(), TranscriptPath: p.TranscriptPath}
+	ev := event.Event{Agent: "cursor", AgentSessionID: sid, ParentSessionID: parentSID, Worktree: root, At: time.Now().UnixMilli(), TranscriptPath: p.TranscriptPath, AgentTurnID: p.GenerationID}
 	applyUsage(&ev, p.Model, p.Usage)
 	switch name {
 	case "sessionStart":
@@ -105,11 +111,17 @@ func Parse(name string, body []byte, root string) ([]event.Event, error) {
 	case "afterShellExecution":
 		ev.Kind = event.ToolEdit
 		ev.ToolName = "Shell"
+		ev.DurationMS = int64(p.Duration)
+	case "afterMCPExecution":
+		ev.Kind = event.ToolEdit
+		ev.ToolName = "MCP"
+		ev.DurationMS = int64(p.Duration)
 	case "subagentStop":
 		// Parallel subagents can operate on another branch or worktree, so
 		// request a full scan at turn end instead of trusting their paths.
 		ev.Kind = event.ToolEdit
 		ev.ToolName = "Subagent"
+		ev.DurationMS = int64(p.DurationMS)
 		if p.Summary != "" {
 			context := ev
 			context.Kind, context.ContextType, context.ToolName = event.TurnContext, "output", ""
@@ -136,6 +148,7 @@ func Parse(name string, body []byte, root string) ([]event.Event, error) {
 		scan := ev
 		scan.Kind = event.ToolEdit
 		ev.Kind = event.TurnEnd
+		ev.Interrupted = p.Status == "aborted" || p.Status == "error"
 		return []event.Event{scan.Sanitized(), ev.Sanitized()}, nil
 	case "sessionEnd":
 		scan := ev

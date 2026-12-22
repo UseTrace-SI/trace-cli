@@ -36,22 +36,34 @@ type LineRange struct {
 	End   int `json:"end"`
 }
 type Event struct {
-	Kind            Kind       `json:"kind"`
-	Agent           string     `json:"agent"`
-	AgentSessionID  string     `json:"agent_session_id,omitempty"`
-	ParentSessionID string     `json:"parent_session_id,omitempty"`
-	SubagentID      string     `json:"subagent_id,omitempty"`
-	Traceparent     string     `json:"traceparent,omitempty"`
-	Worktree        string     `json:"worktree"`
-	At              int64      `json:"at"`
-	Prompt          string     `json:"prompt,omitempty"`
-	InitialTurnOnly bool       `json:"initial_turn_only,omitempty"`
-	ToolName        string     `json:"tool_name,omitempty"`
-	ContextType     string     `json:"context_type,omitempty"`
-	Text            string     `json:"text,omitempty"`
-	Paths           []string   `json:"paths,omitempty"`
-	Lines           *LineRange `json:"lines,omitempty"`
-	TranscriptPath  string     `json:"transcript_path,omitempty"`
+	Kind            Kind   `json:"kind"`
+	Agent           string `json:"agent"`
+	AgentSessionID  string `json:"agent_session_id,omitempty"`
+	ParentSessionID string `json:"parent_session_id,omitempty"`
+	SubagentID      string `json:"subagent_id,omitempty"`
+	Traceparent     string `json:"traceparent,omitempty"`
+	Worktree        string `json:"worktree"`
+	At              int64  `json:"at"`
+	Prompt          string `json:"prompt,omitempty"`
+	InitialTurnOnly bool   `json:"initial_turn_only,omitempty"`
+	// AgentTurnID is the agent's own ID of the turn. Two prompts with the same
+	// one belong to one turn: the second was sent while the agent worked.
+	AgentTurnID string `json:"agent_turn_id,omitempty"`
+	ToolName    string `json:"tool_name,omitempty"`
+	// DurationMS is how long the tool call that ended at At took, when the
+	// agent reports it.
+	DurationMS  int64      `json:"duration_ms,omitempty"`
+	ContextType string     `json:"context_type,omitempty"`
+	Text        string     `json:"text,omitempty"`
+	Paths       []string   `json:"paths,omitempty"`
+	Lines       *LineRange `json:"lines,omitempty"`
+	// Interrupted marks a TurnEnd the agent did not reach by finishing: the
+	// user cancelled the turn, it failed, or the session ended first.
+	Interrupted bool `json:"interrupted,omitempty"`
+	// AllCalls marks a TurnEnd whose agent has reported every tool call of the
+	// turn that could change files, with the time it took.
+	AllCalls       bool   `json:"all_calls,omitempty"`
+	TranscriptPath string `json:"transcript_path,omitempty"`
 	// Model is the model the agent reported for the turn, when it reports
 	// one. It is never inferred.
 	Model string `json:"model,omitempty"`
@@ -144,6 +156,9 @@ func (e Event) Sanitized() Event {
 	e.ToolName = r.Text(e.ToolName)
 	if r.Text(e.ToolUseID) != e.ToolUseID {
 		e.ToolUseID = ""
+	}
+	if r.Text(e.AgentTurnID) != e.AgentTurnID {
+		e.AgentTurnID = ""
 	}
 	e.Text = r.Text(e.Text)
 	e.Model = CleanModel(e.Model)

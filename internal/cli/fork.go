@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/UseTrace-SI/trace-cli/internal/adapters"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
+	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	"github.com/UseTrace-SI/trace-cli/internal/restore"
 	"github.com/spf13/cobra"
 )
@@ -76,7 +78,7 @@ func forkCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return err
 		}
 		defer e.Close()
-		forkRoot, keep, err := createFork(e, root, args[0], step, agent, name)
+		forkRoot, unstored, keep, err := createFork(e, root, args[0], step, nil, agent, name)
 		if err != nil {
 			return err
 		}
@@ -90,11 +92,18 @@ func forkCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return err
 		}
 		if *jsonOutput {
-			if err := json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"path": forkRoot, "step": step, "agent": agent}); err != nil {
+			result := map[string]any{"path": forkRoot, "step": step, "agent": agent}
+			if len(unstored) > 0 {
+				result["files_not_stored"] = unstored
+			}
+			if err := json.NewEncoder(c.OutOrStdout()).Encode(result); err != nil {
 				return err
 			}
 		} else {
 			if _, err := fmt.Fprintln(c.OutOrStdout(), forkRoot); err != nil {
+				return err
+			}
+			if err := warnNotRestored(c.ErrOrStderr(), step, unstored); err != nil {
 				return err
 			}
 		}
@@ -110,37 +119,47 @@ func forkCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	return cmd
 }
 
-// createFork adds a detached worktree beside root at step, restores the
-// step's files into it and initializes Trace there for agent. Call keep with
-// true to keep the worktree; with false it is removed.
-func createFork(e *engine.Engine, root, label string, step int64, agent, name string) (string, func(bool), error) {
-	forkRoot, remove, err := prepareFork(e, root, label, step, agent, name)
+// warnNotRestored names files that existed at a step but whose content Trace
+// could not record then.
+func warnNotRestored(w io.Writer, step int64, files []engine.Unstored) error {
+	if len(files) == 0 {
+		return nil
+	}
+	_, err := fmt.Fprintf(w, "Not restored, because Trace has no copy from step %d: %s\n", step, unstoredText(files))
+	return err
+}
+
+// createFork adds a detached worktree beside root, puts the files of step or,
+// when it is given, those of tree into it and initializes Trace there for
+// agent. It returns the files it has no content for. Call keep with true to
+// keep the worktree; with false it is removed.
+func createFork(e *engine.Engine, root, label string, step int64, tree *engine.Tree, agent, name string) (string, []engine.Unstored, func(bool), error) {
+	forkRoot, unstored, remove, err := prepareFork(e, root, label, step, tree, agent, name)
 	if err != nil {
 		if remove != nil {
 			remove()
 		}
-		return "", nil, err
+		return "", nil, nil, err
 	}
-	return forkRoot, func(keep bool) {
+	return forkRoot, unstored, func(keep bool) {
 		if !keep {
 			remove()
 		}
 	}, nil
 }
 
-func prepareFork(e *engine.Engine, root, label string, step int64, agent, name string) (string, func(), error) {
+func prepareFork(e *engine.Engine, root, label string, step int64, tree *engine.Tree, agent, name string) (string, []engine.Unstored, func(), error) {
 	var head string
 	var origin string
 	if err := e.DB.QueryRow(`SELECT COALESCE(k.git_head,''),COALESCE(t.session_id,'')
 			FROM keyframes k LEFT JOIN turns t ON t.id=k.turn_id WHERE k.seq=?`, step).Scan(&head, &origin); err != nil {
-		return "", nil, fmt.Errorf("finding fork step: %w", err)
+		return "", nil, nil, fmt.Errorf("finding fork step: %w", err)
+	}
+	if tree != nil {
+		head = "HEAD"
 	}
 	if head == "" {
-		return "", nil, fmt.Errorf("step %d has no git HEAD to fork", step)
-	}
-	target, err := e.ManifestAt(step)
-	if err != nil {
-		return "", nil, err
+		return "", nil, nil, fmt.Errorf("step %d has no git HEAD to fork", step)
 	}
 	base := filepath.Base(root) + "-fork-" + label
 	if name != "" {
@@ -148,13 +167,13 @@ func prepareFork(e *engine.Engine, root, label string, step int64, agent, name s
 	}
 	forkRoot := filepath.Join(filepath.Dir(root), base)
 	if _, err := os.Stat(forkRoot); err == nil {
-		return "", nil, fmt.Errorf("fork path already exists: %s", forkRoot)
+		return "", nil, nil, fmt.Errorf("fork path already exists: %s", forkRoot)
 	} else if !os.IsNotExist(err) {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	out, err := exec.Command("git", "-C", root, "worktree", "add", "--detach", forkRoot, head).CombinedOutput()
 	if err != nil {
-		return "", nil, fmt.Errorf("creating worktree: %s: %w", out, err)
+		return "", nil, nil, fmt.Errorf("creating worktree: %s: %w", out, err)
 	}
 	// Any failure after this point would otherwise leave an orphaned
 	// worktree registered in the source repository. Keep it only once the
@@ -164,19 +183,30 @@ func prepareFork(e *engine.Engine, root, label string, step int64, agent, name s
 			fmt.Fprintf(os.Stderr, "trace: removing failed fork worktree: %s: %v\n", strings.TrimSpace(string(out)), err)
 		}
 	}
-	if _, err := restore.Apply(target, forkRoot, nil, e.Blobs); err != nil {
-		return "", remove, err
+	committed, err := manifest.Scan(forkRoot, nil, e.Blobs)
+	if err != nil {
+		return "", nil, remove, err
+	}
+	var files manifest.Manifest
+	var unstored []engine.Unstored
+	if tree != nil {
+		files, unstored = tree.Over(committed), tree.Unstored
+	} else if files, unstored, err = e.RestorableAt(step, committed); err != nil {
+		return "", nil, remove, err
+	}
+	if _, err := restore.ApplyPlanned(files, forkRoot, restore.Plan(committed, files), e.Blobs); err != nil {
+		return "", nil, remove, err
 	}
 	self, err := os.Executable()
 	if err != nil {
-		return "", remove, fmt.Errorf("finding Trace executable: %w", err)
+		return "", nil, remove, fmt.Errorf("finding Trace executable: %w", err)
 	}
 	init := exec.Command(self, "--repo", forkRoot, "init", "--agent", agent)
 	if out, err := init.CombinedOutput(); err != nil {
-		return "", remove, fmt.Errorf("initializing fork: %s: %w", out, err)
+		return "", nil, remove, fmt.Errorf("initializing fork: %s: %w", out, err)
 	}
 	if err := os.WriteFile(filepath.Join(forkRoot, ".trace", "forked-from"), []byte(fmt.Sprintf("%s:%d\n", origin, step)), 0600); err != nil {
-		return "", remove, fmt.Errorf("recording fork origin: %w", err)
+		return "", nil, remove, fmt.Errorf("recording fork origin: %w", err)
 	}
-	return forkRoot, remove, nil
+	return forkRoot, unstored, remove, nil
 }

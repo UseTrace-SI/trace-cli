@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -16,13 +18,18 @@ import (
 )
 
 func TestRunHeadlessRecordsAndPreservesExit(t *testing.T) {
-	for _, tc := range []struct{ agent, binary, argsCheck string }{
-		{"continue", "cn", `[ "$1" = '-p' ] && [ "$2" = 'Change main ghp_abcdefghijklmnopqrstuvwxyz' ]`},
-		{"vibe", "vibe", `[ "$1" = '-p' ] && [ "$2" = 'Change main ghp_abcdefghijklmnopqrstuvwxyz' ]`},
-		{"crush", "crush", `[ "$1" = 'run' ] && [ "$2" = '--' ] && [ "$3" = 'Change main ghp_abcdefghijklmnopqrstuvwxyz' ]`},
-		{"aider", "aider", `[ "$1" = '--no-auto-commits' ] && [ "$2" = '--no-dirty-commits' ] && [ "$3" = '--message=Change main ghp_abcdefghijklmnopqrstuvwxyz' ]`},
+	for _, tc := range []struct {
+		agent, binary, argsCheck string
+		exit                     int
+		tag                      string // an agent that fails did not finish its turn
+	}{
+		{"continue", "cn", `[ "$1" = '-p' ] && [ "$2" = 'Change main ghp_abcdefghijklmnopqrstuvwxyz' ]`, 0, "turn"},
+		{"continue", "cn", `[ "$1" = '-p' ] && [ "$2" = 'Change main ghp_abcdefghijklmnopqrstuvwxyz' ]`, 7, "interrupted"},
+		{"vibe", "vibe", `[ "$1" = '-p' ] && [ "$2" = 'Change main ghp_abcdefghijklmnopqrstuvwxyz' ]`, 7, "interrupted"},
+		{"crush", "crush", `[ "$1" = 'run' ] && [ "$2" = '--' ] && [ "$3" = 'Change main ghp_abcdefghijklmnopqrstuvwxyz' ]`, 7, "interrupted"},
+		{"aider", "aider", `[ "$1" = '--no-auto-commits' ] && [ "$2" = '--no-dirty-commits' ] && [ "$3" = '--message=Change main ghp_abcdefghijklmnopqrstuvwxyz' ]`, 7, "interrupted"},
 	} {
-		t.Run(tc.agent, func(t *testing.T) {
+		t.Run(fmt.Sprint(tc.agent, "/exit ", tc.exit), func(t *testing.T) {
 			root := t.TempDir()
 			if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
 				t.Fatalf("git init: %v: %s", err, out)
@@ -35,7 +42,7 @@ func TestRunHeadlessRecordsAndPreservesExit(t *testing.T) {
 			if tc.agent == "vibe" {
 				agentOutput += " ghp_abcdefghijklmnopqrstuvwxyz"
 			}
-			script := "#!/bin/sh\n" + tc.argsCheck + " || exit 9\nprintf '" + agentOutput + "'\nprintf 'after\\n' > main.txt\nexit 7\n"
+			script := "#!/bin/sh\n" + tc.argsCheck + " || exit 9\nprintf '" + agentOutput + "'\nprintf 'after\\n' > main.txt\nexit " + strconv.Itoa(tc.exit) + "\n"
 			fakebin.Script(t, bin, tc.binary, script)
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 			cmd := runCommand(&root)
@@ -46,7 +53,7 @@ func TestRunHeadlessRecordsAndPreservesExit(t *testing.T) {
 			cmd.SetArgs([]string{tc.agent, "--prompt", "Change main ghp_abcdefghijklmnopqrstuvwxyz"})
 			err := cmd.Execute()
 			var exit agentExit
-			if !errors.As(err, &exit) || exit.code != 7 {
+			if tc.exit == 0 && err != nil || tc.exit != 0 && (!errors.As(err, &exit) || exit.code != tc.exit) {
 				t.Fatalf("exit = %v", err)
 			}
 			if output.String() != agentOutput {
@@ -71,7 +78,7 @@ func TestRunHeadlessRecordsAndPreservesExit(t *testing.T) {
 				}
 			}
 			var count int
-			if err := e.DB.QueryRow(`SELECT COUNT(*) FROM keyframes WHERE seq=1 AND tag='turn'`).Scan(&count); err != nil || count != 1 {
+			if err := e.DB.QueryRow(`SELECT COUNT(*) FROM keyframes WHERE seq=1 AND tag=?`, tc.tag).Scan(&count); err != nil || count != 1 {
 				t.Fatalf("keyframe: %d, %v", count, err)
 			}
 			var before, after string

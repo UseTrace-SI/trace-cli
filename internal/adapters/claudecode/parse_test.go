@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -94,6 +95,13 @@ func TestLifecycleBoundaries(t *testing.T) {
 		want       []event.Kind
 	}{
 		{"StopFailure", `{"session_id":"s","hook_event_name":"StopFailure"}`, []event.Kind{event.ToolEdit, event.TurnEnd}},
+		{"Interrupt", `{"session_id":"s","hook_event_name":"Interrupt","source":"user","reason":"stop"}`, []event.Kind{event.ToolEdit, event.TurnEnd}},
+		{"SubagentStart", `{"session_id":"s","agent_id":"child","agent_type":"Explore"}`, []event.Kind{event.SessionStart}},
+		{"SubagentStop", `{"session_id":"s","agent_id":"child"}`, []event.Kind{event.ToolEdit, event.TurnEnd, event.SessionEnd}},
+		{"PostToolUseFailure", `{"session_id":"s","tool_name":"Bash"}`, []event.Kind{event.ToolEdit}},
+		{"PostToolUseFailure", `{"session_id":"s","tool_name":"Edit"}`, nil},
+		{"PostToolUse", `{"session_id":"s","tool_name":"mcp__files__write"}`, []event.Kind{event.ToolEdit}},
+		{"PostToolUse", `{"session_id":"s","tool_name":"Read"}`, nil},
 		{"SessionEnd", `{"session_id":"s"}`, []event.Kind{event.ToolEdit, event.TurnEnd, event.SessionEnd}},
 		{"StopFailure", `{"session_id":"s","agent_id":"child"}`, nil},
 		{"Stop", `{"session_id":"s","agent_id":"child"}`, nil},
@@ -110,7 +118,7 @@ func TestLifecycleBoundaries(t *testing.T) {
 					t.Fatalf("events: %+v", got)
 				}
 			}
-			if tc.name == "PostToolUse" && (len(got[0].Paths) != 1 || got[0].Paths[0] != testpath.Abs("/repo/sub/a.go")) {
+			if strings.Contains(tc.body, "a.go") && (len(got[0].Paths) != 1 || got[0].Paths[0] != testpath.Abs("/repo/sub/a.go")) {
 				t.Fatalf("relative path: %+v", got)
 			}
 		})
@@ -150,7 +158,7 @@ func TestInstallPreservesHookFieldsAndSubsequentEdits(t *testing.T) {
 		t.Fatalf("lost existing fields: %s", b)
 	}
 	traceGroup := hooks["PostToolUse"].([]any)[1].(map[string]any)
-	if traceGroup["matcher"] != "Edit|Write|MultiEdit|NotebookEdit|Bash" {
+	if traceGroup["matcher"] != matchers["PostToolUse"] {
 		t.Fatalf("Trace tool matcher changed: %s", b)
 	}
 	cfg["later"] = "keep"
@@ -235,4 +243,105 @@ func TestParseKeepsToolUseIDForDedupe(t *testing.T) {
 	if err != nil || len(events) != 1 || events[0].ToolUseID != "" {
 		t.Fatalf("Stop carries a tool call ID: %+v %v", events, err)
 	}
+}
+
+func TestParseTurnEnds(t *testing.T) {
+	for _, tc := range []struct {
+		name, body  string
+		interrupted bool
+	}{
+		{"Stop", `{"session_id":"s"}`, false},
+		{"StopFailure", `{"session_id":"s"}`, true},
+		{"Interrupt", `{"session_id":"s"}`, true},
+		{"SessionEnd", `{"session_id":"s"}`, true}, // the turn is still open: no Stop came
+		{"SubagentStop", `{"session_id":"s","agent_id":"child"}`, false},
+	} {
+		got, err := ParseEvents(tc.name, []byte(tc.body), testpath.Abs("/repo"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(got, func(ev event.Event) bool { return ev.Kind == event.TurnEnd })
+		if i < 0 || got[i].Interrupted != tc.interrupted {
+			t.Errorf("%s: interrupted turn end = %+v, want %v", tc.name, got, tc.interrupted)
+		}
+	}
+}
+
+func TestParseSubagents(t *testing.T) {
+	const body = `{"session_id":"s","agent_id":"child","transcript_path":"main.jsonl","agent_transcript_path":"child.jsonl",
+		"last_assistant_message":"done","tool_name":"Bash","tool_use_id":"t1","duration_ms":1500}`
+	for name, want := range map[string]event.Event{
+		"SubagentStart": {Kind: event.SessionStart, AgentSessionID: "s:child", ParentSessionID: "s", SubagentID: "child", TranscriptPath: "main.jsonl"},
+		"SubagentStop":  {Kind: event.SessionEnd, AgentSessionID: "s:child", ParentSessionID: "s", SubagentID: "child", TranscriptPath: "child.jsonl", Text: "done"},
+		// Its tool calls name the main session; the engine finds the turn.
+		"PostToolUse": {Kind: event.ToolEdit, AgentSessionID: "s", SubagentID: "child", TranscriptPath: "main.jsonl", ToolName: "Bash", ToolUseID: "t1", DurationMS: 1500},
+	} {
+		got, err := Parse(name, []byte(body), testpath.Abs("/repo"))
+		if err != nil || len(got) != 1 {
+			t.Fatalf("%s: %+v, %v", name, got, err)
+		}
+		want.Agent, want.Worktree, want.At, want.Paths = "claude-code", testpath.Abs("/repo"), got[0].At, got[0].Paths
+		if len(got[0].Paths) != 0 || !reflect.DeepEqual(got[0], want) {
+			t.Errorf("%s:\n got %+v\nwant %+v", name, got[0], want)
+		}
+	}
+}
+
+func TestInterruptHookNeedsANewEnoughVersion(t *testing.T) {
+	for version, want := range map[string]bool{
+		"2.1.335 (Claude Code)\n": true, "2.1.336": true, "2.2.0": true, "3.0.0-beta.1": true,
+		"2.1.334 (Claude Code)\n": false, "2.0.400": false, "1.9.999": false, "": false, "unknown": false, "2.1": false,
+	} {
+		if got := slices.Contains(hookEvents(version), "Interrupt"); got != want {
+			t.Errorf("Interrupt hook for version %q = %v, want %v", version, got, want)
+		}
+	}
+	if slices.Contains(events, "Interrupt") {
+		t.Error("the version check changed the common event list")
+	}
+}
+
+// An older release's hook gets the current matcher; the user's own is kept.
+func TestInstallUpdatesSupersededMatchers(t *testing.T) {
+	setVersion(t, "2.1.335")
+	for _, tc := range []struct{ installed, want string }{
+		{`"matcher":"Edit|Write|MultiEdit|NotebookEdit|Bash",`, matchers["PostToolUse"]},
+		{"", matchers["PostToolUse"]},
+		{`"matcher":"Edit",`, "Edit"},
+	} {
+		root := t.TempDir()
+		p := settingsPath(root)
+		if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+			t.Fatal(err)
+		}
+		old := `{"hooks":{"PostToolUse":[{` + tc.installed + `"hooks":[{"type":"command","command":"/old/trace hook claude-code PostToolUse"}]}]}}`
+		if err := os.WriteFile(p, []byte(old), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := Install(root); err != nil {
+			t.Fatal(err)
+		}
+		var settings struct {
+			Hooks map[string][]struct {
+				Matcher string `json:"matcher"`
+			} `json:"hooks"`
+		}
+		b, err := os.ReadFile(p)
+		if err != nil || json.Unmarshal(b, &settings) != nil {
+			t.Fatalf("reading settings: %v\n%s", err, b)
+		}
+		if groups := settings.Hooks["PostToolUse"]; len(groups) != 1 || groups[0].Matcher != tc.want {
+			t.Errorf("installed over %q: %+v, want matcher %q", tc.installed, groups, tc.want)
+		}
+		if len(settings.Hooks["Interrupt"]) != 1 || len(settings.Hooks["SubagentStart"]) != 1 {
+			t.Errorf("hooks = %+v", settings.Hooks)
+		}
+	}
+}
+
+func setVersion(t *testing.T, version string) {
+	t.Helper()
+	previous := installedVersion
+	installedVersion = func() string { return version }
+	t.Cleanup(func() { installedVersion = previous })
 }

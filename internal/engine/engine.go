@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -36,6 +37,12 @@ type Engine struct {
 	DB       *store.DB
 	Blobs    *blob.Store
 	Redactor redact.Redactor
+	// startedBy is the turn each running subagent works for, by session.
+	startedBy map[string]string
+	// watched is set once the caller reports every file change as it happens.
+	watched bool
+	// redescribed are commits whose recorded authorship changed.
+	redescribed []string
 }
 
 func Open(root string) (*Engine, error) {
@@ -82,7 +89,7 @@ func (e *Engine) Baseline() error {
 	if n > 0 {
 		return nil
 	}
-	m, err := manifest.Scan(e.Root, nil, e.Blobs)
+	m, skipped, err := manifest.ScanSkipping(e.Root, nil, e.Blobs)
 	if err != nil {
 		return err
 	}
@@ -94,9 +101,24 @@ func (e *Engine) Baseline() error {
 	if err != nil {
 		return err
 	}
-	_, err = e.DB.Exec("INSERT INTO keyframes(id,seq,manifest_hash,git_head,tag,created_at) VALUES(?,0,?,?,?,?)", keyID, h, e.head(), "baseline", time.Now().UnixMilli())
+	head, now := e.head(), time.Now().UnixMilli()
+	tx, err := e.DB.Begin()
 	if err != nil {
+		return fmt.Errorf("starting baseline: %w", err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec("INSERT INTO keyframes(id,seq,manifest_hash,git_head,tag,created_at) VALUES(?,0,?,?,?,?)", keyID, h, head, "baseline", now); err != nil {
 		return fmt.Errorf("saving baseline: %w", err)
+	}
+	missing := make([]preparedFileChange, 0, len(skipped))
+	for _, file := range skipped {
+		missing = append(missing, preparedFileChange{path: file.Path, unrecorded: true, unstored: file.Reason, at: now})
+	}
+	if _, _, err := e.writeChanges(tx, missing, turnWindow{}, ""); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("committing baseline: %w", err)
 	}
 	e.current = m
 	return nil
@@ -116,7 +138,10 @@ func (e *Engine) Process(ev event.Event) error {
 	ev = ev.Sanitized()
 	switch ev.Kind {
 	case event.SessionStart:
-		_, err := e.session(ev)
+		sid, err := e.session(ev)
+		if err == nil && ev.SubagentID != "" {
+			return e.subagentStarted(sid, ev)
+		}
 		return err
 	case event.TurnStart:
 		return e.turnStart(ev)
@@ -161,14 +186,8 @@ func (e *Engine) EndSessions(ctx context.Context, id string, at int64) ([]string
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	for _, id := range ids {
-		ev := event.Event{Kind: event.SessionEnd, At: at}
-		if err := e.DB.QueryRowContext(ctx, "SELECT agent,COALESCE(agent_sid,'') FROM sessions WHERE id=?", id).Scan(&ev.Agent, &ev.AgentSessionID); err != nil {
-			return nil, fmt.Errorf("reading session %s: %w", id, err)
-		}
-		if err := e.finishTurn(ev, TagInterrupted); err != nil {
-			return nil, err
-		}
+	if err := e.endTurnsHere(ctx, ids, at); err != nil {
+		return nil, err
 	}
 	tx, err := e.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -189,6 +208,18 @@ func (e *Engine) EndSessions(ctx context.Context, id string, at int64) ([]string
 func (e *Engine) endSession(ev event.Event) error {
 	if err := e.finishTurn(ev, TagInterrupted); err != nil { // does nothing without an open turn
 		return err
+	}
+	if ev.SubagentID == "" && ev.AgentSessionID != "" {
+		// Its background subagents stop with it.
+		children, err := e.openSubagents(ev)
+		if err != nil {
+			return err
+		}
+		for _, child := range children {
+			if err := e.endSession(child); err != nil {
+				return err
+			}
+		}
 	}
 	tx, err := e.DB.Begin()
 	if err != nil {
@@ -221,8 +252,11 @@ func (e *Engine) endSession(ev event.Event) error {
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("committing session end: %w", err)
 	}
+	for _, id := range ids {
+		delete(e.startedBy, id)
+	}
 	// Opt-in auto-cleanup of Trace-created worktrees on session end.
-	if os.Getenv("TRACE_AUTO_CLEANUP_WORKTREES") == "1" {
+	if os.Getenv("TRACE_AUTO_CLEANUP_WORKTREES") == "1" && ev.SubagentID == "" {
 		if _, err := os.Stat(filepath.Join(repo.TraceDir(e.Root), "forked-from")); err == nil {
 			if gitx.IsClean(e.Root) {
 				if main, err := gitx.MainRepoRoot(e.Root); err == nil && main != e.Root {
@@ -332,19 +366,32 @@ func (e *Engine) turnStart(ev event.Event) error {
 			return nil
 		}
 	}
+	if err := e.endAbandonedTurns(ev.At); err != nil {
+		return err
+	}
 	sid, err := e.session(ev)
 	if err != nil {
 		return err
 	}
-	var openPrompt string
+	var openID, openPrompt string
 	var openedAt int64
-	err = e.DB.QueryRow("SELECT COALESCE(prompt,''),started_at FROM turns WHERE session_id=? AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1", sid).Scan(&openPrompt, &openedAt)
+	var working bool
+	err = e.DB.QueryRow(`SELECT id,COALESCE(prompt,''),started_at,EXISTS(SELECT 1 FROM ops WHERE turn_id=turns.id AND source='`+attribution.SourceTool+`')
+		FROM turns WHERE session_id=? AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1`, sid).Scan(&openID, &openPrompt, &openedAt, &working)
 	if err != nil && err != sql.ErrNoRows {
 		return fmt.Errorf("checking open turn: %w", err)
 	}
 	if err == nil {
+		if openPrompt == "" && ev.Prompt != "" && !working && ev.At-openedAt <= sameReport {
+			return e.setPrompt(sid, openID, ev.Prompt, openedAt)
+		}
 		if !isNextPrompt(openPrompt, openedAt, e.Redactor.Text(ev.Prompt), ev.At) {
 			return nil
+		}
+		if same, err := e.isAgentTurn(openID, ev.AgentTurnID); err != nil {
+			return err
+		} else if same {
+			return e.addMessage(sid, openID, ev)
 		}
 		// The agent was stopped, or was given a new prompt, before it
 		// reported the end of the turn. Without this the new prompt would be
@@ -353,51 +400,40 @@ func (e *Engine) turnStart(ev event.Event) error {
 			return err
 		}
 	}
-	tid, err := id.New()
-	if err != nil {
-		return err
-	}
 	prompt := ev.Prompt
 	transcript, hasTranscript := transcriptReader(ev)
 	var transcriptOffset int64
 	if hasTranscript {
 		var latest string
-		latest, transcriptOffset = transcript.TranscriptStart(ev.TranscriptPath)
+		from, err := e.transcriptOffset(sid, ev.TranscriptPath)
+		if err != nil {
+			return err
+		}
+		latest, transcriptOffset = transcript.TranscriptStart(ev.TranscriptPath, from, ev.At)
 		if latest != "" {
 			prompt = latest
 		}
 	}
-	_, err = e.DB.Exec("INSERT INTO turns(id,session_id,seq,prompt,started_at) VALUES(?,?,(SELECT COALESCE(MAX(seq),0)+1 FROM turns),?,?)", tid, sid, e.Redactor.Text(prompt), ev.At)
-	if err != nil {
-		return fmt.Errorf("creating turn: %w", err)
-	}
-	if err := e.startTurnSpan(sid, tid, ev.Agent, ev.Traceparent, ev.At); err != nil {
+	if _, err := e.newTurn(sid, ev, prompt, ev.At); err != nil {
 		return err
 	}
-	if prompt != "" {
-		if err := e.recordMessage(sid, tid, "user", prompt, ev.At); err != nil {
-			return fmt.Errorf("recording user message: %w", err)
-		}
-	}
 	if hasTranscript {
-		if _, err := e.DB.Exec(`INSERT INTO transcript_offsets(session_id,path,offset,last_entry_id) VALUES(?,?,?,'')
-			ON CONFLICT(session_id) DO UPDATE SET path=excluded.path,offset=excluded.offset,
-			last_entry_id=CASE WHEN transcript_offsets.path=excluded.path THEN transcript_offsets.last_entry_id ELSE '' END`, sid, ev.TranscriptPath, transcriptOffset); err != nil {
-			return fmt.Errorf("recording Claude transcript offset: %w", err)
-		}
+		return e.startTranscript(sid, ev.TranscriptPath, transcriptOffset)
 	}
 	return nil
 }
+
+// sameReport is how far apart two reports of one prompt can be.
+const sameReport = 10_000 // milliseconds
 
 // isNextPrompt tells a new prompt from a second report of the open turn's own
 // prompt, which some agents send through two hooks or a hook and a transcript.
 func isNextPrompt(open string, openedAt int64, next string, at int64) bool {
 	open, next = strings.Join(strings.Fields(open), " "), strings.Join(strings.Fields(next), " ")
-	if open == "" || next == "" || open == next || at <= openedAt {
+	if next == "" || open == next || at <= openedAt {
 		return false
 	}
-	const sameReport = 10_000 // milliseconds
-	return at-openedAt > sameReport || !strings.Contains(open, next) && !strings.Contains(next, open)
+	return open == "" || at-openedAt > sameReport || !strings.Contains(open, next) && !strings.Contains(next, open)
 }
 
 // transcriptReader returns the adapter that reads the transcript of the
@@ -430,7 +466,7 @@ func (e *Engine) openTurn(ev event.Event) (string, error) {
 }
 
 func (e *Engine) toolEdit(ev event.Event) error {
-	tid, err := e.openTurn(ev)
+	tid, err := e.toolTurn(ev)
 	if err == sql.ErrNoRows {
 		return nil
 	}
@@ -461,21 +497,11 @@ func (e *Engine) toolEdit(ev event.Event) error {
 		if err != nil {
 			return err
 		}
-		kind := "edit"
-		if p != "" {
-			contested, err := e.contested(p, sessionID, ev.At)
-			if err != nil {
-				return err
-			}
-			if contested {
-				kind = "contested"
-			}
-		}
 		actor := ev.Agent
 		if actor == "" {
 			actor = "agent"
 		}
-		_, err = e.DB.Exec("INSERT INTO ops(id,turn_id,session_id,path,kind,source,actor,at) VALUES(?,?,?,?,?,?,?,?)", opID, tid, sessionID, p, kind, "tool", actor, ev.At)
+		_, err = e.DB.Exec("INSERT INTO ops(id,turn_id,session_id,path,kind,source,actor,at) VALUES(?,?,?,?,?,?,?,?)", opID, tid, sessionID, p, "edit", attribution.SourceTool, actor, ev.At)
 		if err != nil {
 			return fmt.Errorf("recording tool edit: %w", err)
 		}
@@ -484,7 +510,7 @@ func (e *Engine) toolEdit(ev event.Event) error {
 		if err := e.appendToolCall(tid, ev.ToolName, firstPath); err != nil {
 			return err
 		}
-		if err := e.recordToolSpan(sessionID, tid, ev.ToolName, ev.SubagentID, "edit", len(ev.Paths), ev.At); err != nil {
+		if err := e.recordToolSpan(sessionID, tid, ev.ToolName, ev.SubagentID, "edit", len(ev.Paths), ev.At-max(ev.DurationMS, 0), ev.At); err != nil {
 			return err
 		}
 	}
@@ -550,6 +576,13 @@ func droppedToolCalls(calls []toolCallSummary) int {
 
 func (e *Engine) fileRead(ev event.Event) error {
 	tid, err := e.openTurn(ev)
+	if err == sql.ErrNoRows && ev.SubagentID != "" {
+		var a subagent
+		if a, err = e.findSubagent(ev); err == nil && !a.open {
+			err = sql.ErrNoRows
+		}
+		tid = a.turn
+	}
 	if err == sql.ErrNoRows {
 		return nil
 	}
@@ -597,7 +630,7 @@ func (e *Engine) fileRead(ev event.Event) error {
 	if ev.ToolName != "" {
 		var sessionID string
 		if err := e.DB.QueryRow("SELECT session_id FROM turns WHERE id=?", tid).Scan(&sessionID); err == nil {
-			if err := e.recordToolSpan(sessionID, tid, ev.ToolName, ev.SubagentID, "read", len(ev.Paths), ev.At); err != nil {
+			if err := e.recordToolSpan(sessionID, tid, ev.ToolName, ev.SubagentID, "read", len(ev.Paths), ev.At, ev.At); err != nil {
 				return err
 			}
 		}
@@ -667,26 +700,37 @@ func (e *Engine) turnContext(ev event.Event) error {
 	return nil
 }
 
-func (e *Engine) contested(path, sessionID string, at int64) (bool, error) {
-	var count int
-	err := e.DB.QueryRow(`SELECT COUNT(*) FROM ops WHERE path=? AND session_id IS NOT NULL
-		AND session_id<>? AND at>=? AND at<=?`, path, sessionID, at-2000, at).Scan(&count)
-	if err != nil {
-		return false, fmt.Errorf("checking concurrent edits: %w", err)
-	}
-	return count > 0, nil
-}
-
-// Keyframe tags of a turn. An interrupted turn has no end reported by its
-// agent: a new prompt came first, or the session ended. Its files are saved,
-// but the agent may not have finished the work.
+// Keyframe tags of a turn. An interrupted turn was cancelled, failed, or has no
+// end reported by its agent because a new prompt or the end of the session came
+// first. Its files are saved, but the agent may not have finished the work.
 const (
 	TagTurn        = "turn"
 	TagInterrupted = "interrupted"
 )
 
-func (e *Engine) turnEnd(ev event.Event) error { return e.finishTurn(ev, TagTurn) }
+func (e *Engine) turnEnd(ev event.Event) error {
+	if ev.SubagentID != "" {
+		if done, err := e.subagentEnd(ev); done || err != nil {
+			return err
+		}
+	} else if tid, err := e.openTurn(ev); err == sql.ErrNoRows {
+		if found, err := e.recoverFinishedTurn(ev); !found || err != nil {
+			return err
+		}
+	} else if err != nil {
+		return fmt.Errorf("finding open turn: %w", err)
+	} else if earlier, err := e.endsEarlierTurn(tid, ev); earlier || err != nil {
+		return err // reported again, after the next turn began
+	}
+	if ev.Interrupted {
+		return e.finishTurn(ev, TagInterrupted)
+	}
+	return e.finishTurn(ev, TagTurn)
+}
 
+// finishTurn ends the open turn of a session, if it has one. An event other
+// than TurnEnd means that nobody reported the end. It was at the event's time
+// at the latest, and the agent's transcript can say more.
 func (e *Engine) finishTurn(ev event.Event, tag string) error {
 	tid, err := e.openTurn(ev)
 	if err == sql.ErrNoRows {
@@ -695,14 +739,20 @@ func (e *Engine) finishTurn(ev event.Event, tag string) error {
 	if err != nil {
 		return fmt.Errorf("finding open turn: %w", err)
 	}
+	reported, until := ev.Kind == event.TurnEnd, ev.At
+	if ev.Kind == event.TurnStart {
+		until -= sameReport // the next request can be in the transcript already
+	}
 	var startedAt int64
 	var sessionID, recordedContext, recordedPrompt, existingModel string
 	if err := e.DB.QueryRow("SELECT started_at,session_id,COALESCE(reasoning,''),COALESCE(prompt,''),COALESCE(model,'') FROM turns WHERE id=?", tid).Scan(&startedAt, &sessionID, &recordedContext, &recordedPrompt, &existingModel); err != nil {
 		return fmt.Errorf("finding turn timestamps: %w", err)
 	}
+	recordedStart := startedAt
 	var reasoning, toolCalls, filesRead, transcriptPrompt string
 	var writtenPaths []string
-	var hasCommand bool
+	var calls []adapters.ToolCall
+	var hasCommand, allCalls bool
 	var transcriptOffset int64
 	var transcriptPath, lastEntryID string
 	tokensIn, tokensOut := ev.TokensIn, ev.TokensOut
@@ -728,12 +778,32 @@ func (e *Engine) finishTurn(ev event.Event, tag string) error {
 		}
 		var turn adapters.TranscriptTurn
 		if cursorReader, ok := transcript.(adapters.CursorTranscriptReader); ok {
-			turn, transcriptOffset, lastEntryID = cursorReader.ReadTranscriptCursor(transcriptPath, transcriptOffset, lastEntryID, e.Root)
+			turn, transcriptOffset, lastEntryID = cursorReader.ReadTranscriptCursor(transcriptPath, transcriptOffset, until, lastEntryID, e.Root)
 		} else {
-			turn, transcriptOffset = transcript.ReadTranscript(transcriptPath, transcriptOffset, e.Root)
+			turn, transcriptOffset = transcript.ReadTranscript(transcriptPath, transcriptOffset, until, e.Root)
+		}
+		if !reported && turn.LastAt > 0 {
+			heard, err := e.lastSign(tid)
+			if err != nil {
+				return err
+			}
+			heard = max(heard, turn.LastAt)
+			for i := range turn.Calls {
+				turn.Calls[i].To = min(turn.Calls[i].To, heard)
+			}
+			if !turn.Running {
+				ev.At = heard // else a command can have gone on after that
+			}
+			if turn.Finished {
+				tag = TagTurn // only the report was lost
+			}
 		}
 		reasoning, toolCalls, filesRead, transcriptPrompt = turn.Reasoning, turn.ToolCalls, turn.FilesRead, turn.Prompt
-		writtenPaths, hasCommand = turn.WrittenPaths, turn.HasCommand
+		writtenPaths, hasCommand, calls, allCalls = turn.WrittenPaths, turn.HasCommand, turn.Calls, turn.AllCalls
+		if recordedPrompt == "" && turn.PromptAt > 0 {
+			// Only a tool call or the end of this turn was reported.
+			startedAt = min(startedAt, turn.PromptAt)
+		}
 		tokensIn += turn.TokensIn
 		tokensOut += turn.TokensOut
 		cacheRead += turn.CacheReadTokens
@@ -780,7 +850,13 @@ func (e *Engine) finishTurn(ev event.Event, tag string) error {
 			return fmt.Errorf("checking Antigravity tool edit: %w", err)
 		}
 		if exists == 0 {
-			if err := e.toolEdit(event.Event{Agent: ev.Agent, AgentSessionID: ev.AgentSessionID, Paths: []string{filepath.Join(e.Root, path)}, At: ev.At}); err != nil {
+			at := ev.At
+			for _, call := range calls {
+				if call.Path == path && call.To < at {
+					at = call.To
+				}
+			}
+			if err := e.toolEdit(event.Event{Agent: ev.Agent, AgentSessionID: ev.AgentSessionID, Paths: []string{filepath.Join(e.Root, path)}, At: at}); err != nil {
 				return err
 			}
 		}
@@ -821,6 +897,7 @@ func (e *Engine) finishTurn(ev event.Event, tag string) error {
 	if err != nil {
 		return err
 	}
+	earlier, changes, later := e.dateChanges(changes, startedAt, ev.At)
 	h, err := m.Save(e.Blobs)
 	if err != nil {
 		return err
@@ -841,28 +918,23 @@ func (e *Engine) finishTurn(ev event.Event, tag string) error {
 	if err := tx.QueryRow("SELECT COALESCE(MAX(seq),0)+1 FROM keyframes").Scan(&seq); err != nil {
 		return fmt.Errorf("finding keyframe sequence: %w", err)
 	}
-	if err := e.writePreparedChanges(tx, changes, tid, sessionID, ev.Agent); err != nil {
+	ending := turnEnding{turnWindow: turnWindow{id: tid, session: sessionID, agent: ev.Agent, start: startedAt, end: ev.At},
+		calls: calls, allCalls: allCalls || ev.AllCalls, cutShort: ev.Kind == event.TurnEnd && ev.Interrupted}
+	if err := e.writeSeenChanges(tx, earlier, attribution.SourceUnwatched); err != nil {
 		return err
 	}
-	attributed, err := tx.Query(`UPDATE ops SET turn_id=?,session_id=? WHERE turn_id IS NULL
-		AND source='watcher' AND at>=? AND at<=? RETURNING id`, tid, sessionID, startedAt, ev.At)
+	if ending.found, ending.undated, err = e.writeChanges(tx, changes, ending.turnWindow, ""); err != nil {
+		return err
+	}
+	settled, err := e.creditChanges(tx, ending)
 	if err != nil {
-		return fmt.Errorf("attributing queued file changes: %w", err)
+		return err
 	}
-	var attributedIDs []string
-	for attributed.Next() {
-		var opID string
-		if err := attributed.Scan(&opID); err != nil {
-			attributed.Close()
-			return fmt.Errorf("reading attributed file change: %w", err)
+	if startedAt != recordedStart {
+		if _, err := tx.Exec("UPDATE turns SET started_at=? WHERE id=?", startedAt, tid); err != nil {
+			return fmt.Errorf("saving the start of the turn: %w", err)
 		}
-		attributedIDs = append(attributedIDs, opID)
 	}
-	if err := attributed.Err(); err != nil {
-		attributed.Close()
-		return fmt.Errorf("reading attributed file changes: %w", err)
-	}
-	attributed.Close()
 	if _, err := tx.Exec(`UPDATE turns SET ended_at=?,prompt=CASE WHEN COALESCE(prompt,'')='' THEN ? ELSE prompt END,
 		reasoning=COALESCE(NULLIF(?,''),reasoning),tool_calls=COALESCE(NULLIF(?,''),tool_calls),
 		files_read=COALESCE(NULLIF(?,''),files_read),
@@ -877,6 +949,16 @@ func (e *Engine) finishTurn(ev event.Event, tag string) error {
 		ev.At, e.Redactor.Text(transcriptPrompt), reasoning, toolCalls, filesRead,
 		tokensIn, tokensOut, cacheRead, cacheWrite, reasoningTokens, costUSD, pricingSource, model, tid); err != nil {
 		return fmt.Errorf("finishing turn: %w", err)
+	}
+	released, err := e.releaseChanges(tx, ending.turnWindow)
+	if err != nil {
+		return err
+	}
+	for _, path := range released {
+		settled[path] = true
+	}
+	if err := e.writeSeenChanges(tx, later, attribution.SourceWatcher); err != nil {
+		return err
 	}
 	if transcriptPath != "" {
 		if _, err := tx.Exec(`INSERT INTO transcript_offsets(session_id,path,offset,last_entry_id) VALUES(?,?,?,?)
@@ -927,15 +1009,13 @@ func (e *Engine) finishTurn(ev event.Event, tag string) error {
 	if err := store.RecordUpdate(tx, "turns", tid); err != nil {
 		return fmt.Errorf("recording completed turn: %w", err)
 	}
-	for _, opID := range attributedIDs {
-		if err := store.RecordUpdate(tx, "ops", opID); err != nil {
-			return fmt.Errorf("recording attributed file change: %w", err)
-		}
-	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("committing keyframe: %w", err)
 	}
 	e.current = m
+	if err := e.describeCommitsAgain(startedAt, settled); err != nil {
+		return err
+	}
 	if forceErr == nil {
 		if err := os.Remove(forcePath); err != nil && !os.IsNotExist(err) {
 			return fmt.Errorf("clearing full-scan marker: %w", err)
@@ -944,14 +1024,33 @@ func (e *Engine) finishTurn(ev event.Event, tag string) error {
 	return nil
 }
 
+// mergeTurnContext joins what was reported during a turn with what the agent's
+// transcript has, which is in the right order and usually has all of it.
 func mergeTurnContext(recorded, transcript string) string {
-	if recorded == "" || strings.Contains(transcript, recorded) {
-		return transcript
-	}
 	if transcript == "" || strings.Contains(recorded, transcript) {
 		return recorded
 	}
-	return recorded + "\n\n" + transcript
+	merged := transcript
+	for _, note := range contextNotes(recorded) {
+		if !strings.Contains(transcript, note) {
+			merged += "\n\n" + note
+		}
+	}
+	return merged
+}
+
+// contextNotes splits the text of a turn into its messages and thoughts.
+func contextNotes(text string) []string {
+	var notes []string
+	for part := range strings.SplitSeq(text, "\n\n") {
+		label, _, _ := strings.Cut(part, ": ")
+		if len(notes) == 0 || label == "Assistant response" || label == "Thinking" || label == "Agent output" {
+			notes = append(notes, part)
+		} else {
+			notes[len(notes)-1] += "\n\n" + part
+		}
+	}
+	return notes
 }
 
 func (e *Engine) dirtyForTurn(turnID string) ([]string, bool, error) {
@@ -983,14 +1082,51 @@ func (e *Engine) gitCommit(ev event.Event) error {
 	if ev.GitSHA == "" {
 		return nil
 	}
+	if err := e.recordCommittedEdits(ev); err != nil {
+		return err
+	}
+	if err := e.creditRunningTurns(ev.At); err != nil {
+		return err
+	}
 	return e.recordCommit(attribution.CommitEvent{SHA: ev.GitSHA, Previous: ev.GitPrevious, Action: ev.GitAction,
 		Sources: ev.GitSources, At: ev.At})
 }
 
+// recordCommittedEdits records the files of a commit that changed so shortly
+// before it that the watcher has not reported them. Git itself writes the
+// files when it copies a commit, so those say nothing about who edits here.
+func (e *Engine) recordCommittedEdits(ev event.Event) error {
+	switch ev.GitAction {
+	case "commit", "commit (initial)", "commit (amend)":
+	default:
+		return nil
+	}
+	if e.current == nil {
+		return nil
+	}
+	outside := attribution.SourceWatcher
+	if !e.watched {
+		outside = attribution.SourceUnwatched
+	}
+	paths, err := gitx.ChangedPaths(e.Root, ev.GitSHA)
+	if err != nil {
+		return nil // the commit can be gone already
+	}
+	changed := map[string]time.Time{}
+	for _, ch := range paths {
+		for _, p := range []string{ch.Path, ch.OldPath} {
+			if p != "" && !manifest.Excluded(p) {
+				changed[filepath.Join(e.Root, filepath.FromSlash(p))] = time.UnixMilli(ev.At)
+			}
+		}
+	}
+	return e.recordChangesAt(changed, outside)
+}
+
 // recordCommit links a commit to the latest keyframe and stores what Trace
 // knows about it now: its patch ID, the commits it rewrote and who wrote the
-// lines it introduced. The row is immutable once written, so it is only
-// described the first time the commit is seen.
+// lines it introduced. It is described the first time the commit is seen, and
+// again when a turn that was running then ends.
 func (e *Engine) recordCommit(commit attribution.CommitEvent) error {
 	var exists int
 	if err := e.DB.QueryRow("SELECT COUNT(*) FROM commits WHERE sha=?", commit.SHA).Scan(&exists); err != nil {
@@ -1015,6 +1151,51 @@ func (e *Engine) recordCommit(commit attribution.CommitEvent) error {
 		return fmt.Errorf("linking commit: %w", err)
 	}
 	return nil
+}
+
+// describeCommitsAgain corrects who wrote the lines of the commits made since
+// a turn started, now that its changes are settled.
+func (e *Engine) describeCommitsAgain(since int64, settled map[string]bool) error {
+	if len(settled) == 0 {
+		return nil
+	}
+	rows, err := e.DB.Query("SELECT sha,COALESCE(attribution,'') FROM commits WHERE at>=? ORDER BY at,sha", since)
+	if err != nil {
+		return fmt.Errorf("finding the turn's commits: %w", err)
+	}
+	defer rows.Close()
+	var shas, records []string
+	for rows.Next() {
+		var sha, record string
+		if err := rows.Scan(&sha, &record); err != nil {
+			return fmt.Errorf("reading the turn's commits: %w", err)
+		}
+		shas, records = append(shas, sha), append(records, record)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return fmt.Errorf("reading the turn's commits: %w", err)
+	}
+	for i, sha := range shas {
+		record, err := attribution.DescribeAgain(e.DB, e.Blobs, e.Root, sha, records[i], settled)
+		if err != nil || record == records[i] {
+			continue // best effort, as when the commit was recorded
+		}
+		if _, err := e.DB.Exec("UPDATE commits SET attribution=? WHERE sha=?", nullable(record), sha); err != nil {
+			return fmt.Errorf("correcting a commit: %w", err)
+		}
+		e.redescribed = append(e.redescribed, sha)
+	}
+	return nil
+}
+
+// RedescribedCommits returns the commits whose recorded authorship changed
+// since the last call.
+func (e *Engine) RedescribedCommits() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	shas := e.redescribed
+	e.redescribed = nil
+	return shas
 }
 
 func nullable(s string) any {
@@ -1088,14 +1269,11 @@ func (e *Engine) RewindApproved(seq int64, glob string, dryRun bool, approval *R
 		}
 		defer lock.Close()
 	}
-	target, err := e.ManifestAt(seq)
+	current, err := manifest.Scan(e.Root, nil, e.Blobs)
 	if err != nil {
 		return 0, nil, err
 	}
-	// The restored tree is recorded as the latest keyframe; it must not claim
-	// a since-excluded file that the restore leaves alone.
-	target = target.WithoutExcluded()
-	current, err := manifest.Scan(e.Root, nil, e.Blobs)
+	target, _, err := e.RestorableAt(seq, current)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -1123,7 +1301,7 @@ func (e *Engine) RewindApproved(seq int64, glob string, dryRun bool, approval *R
 	// current becomes the safety keyframe; replacing anything it lacks would
 	// make the rewind impossible to undo.
 	if unsaved := uncapturedTargets(e.Root, current, changed); len(unsaved) > 0 {
-		return 0, nil, fmt.Errorf("rewind would replace %s, which the undo step could not restore (ignored, excluded or not a regular file); move it aside or limit the restore with trace rewind --files", strings.Join(unsaved, ", "))
+		return 0, nil, fmt.Errorf("rewind would replace %s, which the undo step could not restore (ignored, excluded, too large or not a regular file); move it aside or limit the restore with trace rewind --files", strings.Join(unsaved, ", "))
 	}
 	var ref string
 	if approval != nil {
@@ -1145,8 +1323,8 @@ func (e *Engine) RewindApproved(seq int64, glob string, dryRun bool, approval *R
 }
 
 // uncapturedTargets lists planned paths where the tree holds a file that
-// current does not contain: a Git-ignored or .traceignore'd file, a symlink or
-// another non-regular file. Directories are left to the restore, which only
+// current does not contain: a Git-ignored or .traceignore'd file, one that is
+// too large to store, a symlink or another non-regular file. Directories are left to the restore, which only
 // replaces a directory once it is empty. When Lstat fails, nothing reachable
 // is there to replace.
 func uncapturedTargets(root string, current manifest.Manifest, changed []string) []string {

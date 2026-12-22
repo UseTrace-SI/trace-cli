@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/UseTrace-SI/trace-cli/internal/attribution"
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	"github.com/UseTrace-SI/trace-cli/internal/repo"
@@ -42,7 +43,7 @@ type RevertFile struct {
 
 // RevertEditor made a later edit to a file of the turn.
 type RevertEditor struct {
-	TurnID string `json:"turn_id,omitempty"` // empty for a person
+	TurnID string `json:"turn_id,omitempty"` // empty outside every recorded turn
 	Agent  string `json:"agent,omitempty"`
 }
 
@@ -63,6 +64,9 @@ type RevertPlan struct {
 	EndedAt   int64            `json:"ended_at"`
 	Files     []RevertFile     `json:"files"`
 	Conflicts []RevertConflict `json:"conflicts"`
+	// NotReported are files that changed while the turn ran without a tool
+	// call of its agent to account for it. Those changes are left alone.
+	NotReported []string `json:"not_reported,omitempty"`
 	// ID changes with the commit, the branch or any affected file. It is set
 	// for the working tree only.
 	ID string `json:"plan_id,omitempty"`
@@ -83,17 +87,27 @@ type transition struct {
 }
 
 type revertPlanner struct {
-	e           *Engine
-	plan        *RevertPlan
-	started     manifest.Manifest // before the turn, when known
-	finished    manifest.Manifest
-	reported    map[string]bool
-	contested   map[string]bool
-	changes     map[string][]transition
-	afterRowAt  int64
-	afterRowID  int64
-	notCaptured []string
+	e         *Engine
+	plan      *RevertPlan
+	started   manifest.Manifest // before the turn, when known
+	finished  manifest.Manifest
+	reported  map[string]bool
+	contested map[string]bool
+	changes   map[string][]transition
+	last      map[string]opRow // the turn's last change of each file
+	end       opRow            // and of any file
+	// unknown gives the reason why a file the turn edited cannot be planned.
+	unknown map[string]string
 }
+
+const (
+	notCaptured      = "the agent reported editing this file, but Trace has no copy of the change (ignored, excluded or missed)"
+	notStored        = "it changed while it was too large or not readable, so Trace has no copy of the change"
+	simultaneousEdit = "another session edited it at the same time, so who wrote what is not certain"
+)
+
+// opRow orders recorded changes.
+type opRow struct{ at, id int64 }
 
 // PreviewRevert plans taking a turn out of the working tree. It does not touch
 // the working tree, the index or any branch.
@@ -182,20 +196,26 @@ func (e *Engine) PlanRevert(turnID string, files []string, current manifest.Mani
 	if err := p.load(turnID); err != nil {
 		return nil, err
 	}
-	if len(p.changes) == 0 && len(p.notCaptured) == 0 {
+	if len(p.changes) == 0 && len(p.unknown) == 0 {
+		if len(p.plan.NotReported) > 0 {
+			return nil, fmt.Errorf("turn %s changed no files: %s changed while it ran, but no tool call of the agent accounts for it", turnID, strings.Join(p.plan.NotReported, ", "))
+		}
 		return nil, fmt.Errorf("turn %s changed no files", turnID)
 	}
 	chosen := map[string]bool{}
 	for _, file := range files {
-		if _, ok := p.changes[file]; !ok && !slices.Contains(p.notCaptured, file) {
+		if _, ok := p.changes[file]; !ok && p.unknown[file] == "" {
+			if slices.Contains(p.plan.NotReported, file) {
+				return nil, fmt.Errorf("%s changed while turn %s ran, but no tool call of the agent accounts for it", file, turnID)
+			}
 			return nil, fmt.Errorf("turn %s did not change %s; it changed %s", turnID, file, strings.Join(slices.Sorted(maps.Keys(p.changes)), ", "))
 		}
 		chosen[file] = true
 	}
 	include := func(path string) bool { return len(chosen) == 0 || chosen[path] }
-	for _, path := range p.notCaptured {
+	for _, path := range slices.Sorted(maps.Keys(p.unknown)) {
 		if include(path) {
-			p.plan.refuse(path, "the agent reported editing this file, but Trace has no copy of the change (ignored, excluded or missed)", nil)
+			p.plan.refuse(path, p.unknown[path], nil)
 		}
 	}
 	next := maps.Clone(current)
@@ -236,9 +256,10 @@ func parentPath(path string) (string, bool) {
 
 func (p *revertPlanner) load(turnID string) error {
 	db := p.e.DB
+	var started int64
 	var ended sql.NullInt64
-	err := db.QueryRow(`SELECT t.ended_at,COALESCE(s.agent,''),COALESCE(t.model,'') FROM turns t LEFT JOIN sessions s ON s.id=t.session_id WHERE t.id=?`, turnID).
-		Scan(&ended, &p.plan.Agent, &p.plan.Model)
+	err := db.QueryRow(`SELECT t.started_at,t.ended_at,COALESCE(s.agent,''),COALESCE(t.model,'') FROM turns t LEFT JOIN sessions s ON s.id=t.session_id WHERE t.id=?`, turnID).
+		Scan(&started, &ended, &p.plan.Agent, &p.plan.Model)
 	if errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("turn %s is not in this checkout's history; it can only be taken back where it was recorded", turnID)
 	}
@@ -274,7 +295,8 @@ func (p *revertPlanner) load(turnID string) error {
 		return fmt.Errorf("reading the turn's changes: %w", err)
 	}
 	defer rows.Close()
-	p.reported, p.contested, p.changes = map[string]bool{}, map[string]bool{}, map[string][]transition{}
+	p.reported, p.contested, p.changes, p.last = map[string]bool{}, map[string]bool{}, map[string][]transition{}, map[string]opRow{}
+	p.unknown = map[string]string{}
 	for rows.Next() {
 		var rowID, at int64
 		var path, kind, source, beforeHash, afterHash string
@@ -282,33 +304,75 @@ func (p *revertPlanner) load(turnID string) error {
 		if err := rows.Scan(&rowID, &at, &path, &kind, &source, &beforeHash, &afterHash, &content); err != nil {
 			return fmt.Errorf("reading the turn's changes: %w", err)
 		}
-		p.reported[path] = p.reported[path] || source == "tool"
-		p.contested[path] = p.contested[path] || kind == "contested"
+		p.reported[path] = p.reported[path] || source == attribution.SourceTool
+		if source == attribution.SourceUnrecorded {
+			p.unknown[path] = notStored
+			continue
+		}
 		if !content || beforeHash == afterHash {
 			continue
 		}
-		p.afterRowAt, p.afterRowID = at, rowID
+		p.contested[path] = p.contested[path] || kind == attribution.KindContested
+		p.end = opRow{at, rowID}
+		p.last[path] = p.end
 		next := transition{before: blob.Hash(beforeHash), after: blob.Hash(afterHash)}
 		if steps := p.changes[path]; len(steps) == 0 || steps[len(steps)-1] != next {
 			p.changes[path] = append(p.changes[path], next)
 		}
 	}
-	if err := rows.Err(); err != nil {
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return fmt.Errorf("reading the turn's changes: %w", err)
 	}
-	for _, path := range slices.Sorted(maps.Keys(p.reported)) {
+	if rows, err = db.Query("SELECT DISTINCT path FROM ops WHERE source='"+attribution.SourceUnreported+"' AND at>=? AND at<=? ORDER BY path", started, ended.Int64); err != nil {
+		return fmt.Errorf("reading changes made during the turn: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return fmt.Errorf("reading changes made during the turn: %w", err)
+		}
+		p.plan.NotReported = append(p.plan.NotReported, path)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("reading changes made during the turn: %w", err)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return fmt.Errorf("reading changes made during the turn: %w", err)
+	}
+	// A change that two sessions could have made is recorded in one of them.
+	if rows, err = db.Query("SELECT DISTINCT path FROM ops WHERE kind='"+attribution.KindContested+"' AND at>=? AND at<=? ORDER BY path", started, ended.Int64); err != nil {
+		return fmt.Errorf("reading simultaneous edits: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return fmt.Errorf("reading simultaneous edits: %w", err)
+		}
+		if _, changed := p.changes[path]; p.reported[path] && !changed {
+			p.unknown[path] = simultaneousEdit
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("reading simultaneous edits: %w", err)
+	}
+	for path := range p.unknown {
+		delete(p.changes, path)
+	}
+	for path := range p.reported {
 		_, changed := p.changes[path]
 		_, wasThere := p.started[path]
 		_, isThere := p.finished[path]
-		if p.reported[path] && !changed && !wasThere && !isThere {
-			p.notCaptured = append(p.notCaptured, path)
+		if p.reported[path] && !changed && !wasThere && !isThere && p.unknown[path] == "" {
+			p.unknown[path] = notCaptured
 		}
 	}
 	return nil
 }
 
-func (p *revertPlanner) first(path string) blob.Hash { return p.changes[path][0].before }
-func (p *revertPlanner) last(path string) blob.Hash {
+func (p *revertPlanner) before(path string) blob.Hash { return p.changes[path][0].before }
+func (p *revertPlanner) after(path string) blob.Hash {
 	return p.changes[path][len(p.changes[path])-1].after
 }
 
@@ -317,7 +381,7 @@ func (p *revertPlanner) last(path string) blob.Hash {
 func (p *revertPlanner) renames() map[string]string {
 	var created, deleted []string
 	for path := range p.changes {
-		switch before, after := p.first(path), p.last(path); {
+		switch before, after := p.before(path), p.after(path); {
 		case before == "" && after != "":
 			created = append(created, path)
 		case before != "" && after == "":
@@ -328,11 +392,11 @@ func (p *revertPlanner) renames() map[string]string {
 		return nil
 	}
 	matches := func(from, to string) bool {
-		if p.first(from) == p.last(to) {
+		if p.before(from) == p.after(to) {
 			return true
 		}
-		a, okA, errA := p.text(p.first(from))
-		b, okB, errB := p.text(p.last(to))
+		a, okA, errA := p.text(p.before(from))
+		b, okB, errB := p.text(p.after(to))
 		return okA && okB && errA == nil && errB == nil && revert.Similar(a, b)
 	}
 	uses, out := map[string]int{}, map[string]string{}
@@ -363,13 +427,13 @@ func (p *revertPlanner) file(path, renamedFrom string, current, next manifest.Ma
 		}
 	}
 	if p.contested[path] || p.contested[renamedFrom] {
-		p.plan.refuse(path, "another session edited it at the same time, so who wrote what is not certain", nil)
+		p.plan.refuse(path, simultaneousEdit, nil)
 		return nil
 	}
-	before, after := p.first(path), p.last(path)
+	before, after := p.before(path), p.after(path)
 	original := path
 	if renamedFrom != "" {
-		before, original = p.first(renamedFrom), renamedFrom
+		before, original = p.before(renamedFrom), renamedFrom
 	}
 	if before == after && renamedFrom == "" {
 		return nil
@@ -536,14 +600,14 @@ func (p *revertPlanner) follow(path string, current manifest.Manifest) (now stri
 	}
 	contents := deletedAs
 	if contents == "" {
-		contents = p.last(path)
+		contents = p.after(path)
 		if len(states) > 0 {
 			contents = states[len(states)-1]
 		}
 	}
 	found := map[string]bool{}
 	rows, err := p.e.DB.Query(`SELECT DISTINCT path FROM ops WHERE after_hash=? AND COALESCE(before_hash,'')='' AND path<>? AND (at>? OR (at=? AND rowid>?))`,
-		string(contents), path, p.afterRowAt, p.afterRowAt, p.afterRowID)
+		string(contents), path, p.end.at, p.end.at, p.end.id)
 	if err != nil {
 		return "", nil, nil, fmt.Errorf("looking for the moved file: %w", err)
 	}
@@ -586,10 +650,14 @@ func (p *revertPlanner) follow(path string, current manifest.Manifest) (now stri
 // later reads the recorded contents of path after the turn and who edited it.
 // deletedAs holds the last contents when the file was deleted.
 func (p *revertPlanner) later(path string) (states []blob.Hash, editors []RevertEditor, deletedAs blob.Hash, err error) {
+	from, ok := p.last[path]
+	if !ok {
+		from = p.end
+	}
 	rows, err := p.e.DB.Query(`SELECT COALESCE(o.before_hash,''),COALESCE(o.after_hash,''),COALESCE(o.turn_id,''),COALESCE(s.agent,'')
 		FROM ops o LEFT JOIN turns t ON t.id=o.turn_id LEFT JOIN sessions s ON s.id=t.session_id
 		WHERE o.path=? AND (o.before_hash IS NOT NULL OR o.after_hash IS NOT NULL) AND (o.at>? OR (o.at=? AND o.rowid>?))
-		AND COALESCE(o.turn_id,'')<>? ORDER BY o.at,o.rowid`, path, p.afterRowAt, p.afterRowAt, p.afterRowID, p.plan.TurnID)
+		AND COALESCE(o.turn_id,'')<>? ORDER BY o.at,o.rowid`, path, from.at, from.at, from.id, p.plan.TurnID)
 	if err != nil {
 		return nil, nil, "", fmt.Errorf("reading later changes: %w", err)
 	}

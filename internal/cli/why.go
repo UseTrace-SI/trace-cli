@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -34,11 +35,18 @@ type whyResult struct {
 	// is where it was first committed when Git rewrites moved it since.
 	Commit       string `json:"commit,omitempty"`
 	OriginCommit string `json:"origin_commit,omitempty"`
+	// OriginalPath is the file's name when the line was written, if it has
+	// been renamed since.
+	OriginalPath string `json:"original_path,omitempty"`
 	Symbol       string `json:"symbol,omitempty"`
 	Message      string `json:"message,omitempty"`
 	// Confidence is exact, normalized (matched ignoring formatting),
-	// inferred (matched by content to another commit) or uncertain.
+	// inferred (matched by content to another commit, or by when the line
+	// changed) or uncertain. Evidence says how the change was tied to its
+	// author, and Candidates who else could have made it.
 	Confidence   string                      `json:"confidence"`
+	Evidence     attribution.Evidence        `json:"evidence,omitempty"`
+	Candidates   []attribution.Candidate     `json:"candidates,omitempty"`
 	RewriteChain []attribution.Rewrite       `json:"rewrite_chain,omitempty"`
 	Messages     []whyMessage                `json:"messages,omitempty"`
 	MoreMessages bool                        `json:"more_messages,omitempty"`
@@ -47,8 +55,9 @@ type whyResult struct {
 
 func newWhyResult(origin attribution.Origin) whyResult {
 	return whyResult{Step: origin.Step, TurnID: origin.Turn(), Agent: origin.Agent, Model: origin.Model, Time: origin.Time, Prompt: origin.Prompt,
-		Intent: origin.Intent(), Reasoning: origin.Reasoning, Commit: origin.Commit, OriginCommit: origin.OriginCommit, Symbol: origin.Symbol,
-		Message: origin.Message, Confidence: string(origin.Confidence), RewriteChain: origin.Rewrites, Imported: origin.Imported}
+		Intent: origin.Intent(), Reasoning: origin.Reasoning, Commit: origin.Commit, OriginCommit: origin.OriginCommit, OriginalPath: origin.Path, Symbol: origin.Symbol,
+		Message: origin.Message, Confidence: string(origin.Confidence), Evidence: origin.Evidence, Candidates: origin.Candidates,
+		RewriteChain: origin.Rewrites, Imported: origin.Imported}
 }
 
 type whyMessage struct {
@@ -150,6 +159,9 @@ func whyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				if h.CarriedFrom != "" {
 					name += ", carried from " + shortSHA(h.CarriedFrom) + " (inferred)"
 				}
+				if h.Evidence != "" {
+					name += ", inferred: " + cmp.Or(attribution.Evidence(h.Evidence).Reason(), "the note gives no known reason")
+				}
 				if _, err := fmt.Fprintf(c.OutOrStdout(), "Imported %s: %s · %q:%d at %s · session %s\n",
 					name, importedLabel(h), h.Path, h.Line, shortSHA(h.Commit), h.Session); err != nil {
 					return err
@@ -161,7 +173,7 @@ func whyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				}
 			}
 			if r.Step > 0 {
-				if _, err := fmt.Fprintf(c.OutOrStdout(), "Step %d: %s — %s\n", r.Step, r.Agent, r.Prompt); err != nil {
+				if _, err := fmt.Fprintf(c.OutOrStdout(), "Step %d: %s — %s\n", r.Step, r.Agent, cmp.Or(r.Prompt, noPrompt)); err != nil {
 					return err
 				}
 				for _, message := range r.Messages {
@@ -177,6 +189,11 @@ func whyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			} else {
 				if _, err := fmt.Fprintln(c.OutOrStdout(), r.Message); err != nil {
 					return err
+				}
+				for _, candidate := range r.Candidates {
+					if _, err := fmt.Fprintf(c.OutOrStdout(), "  possibly: %s\n", candidateLabel(candidate)); err != nil {
+						return err
+					}
 				}
 			}
 		}
@@ -293,11 +310,29 @@ func printProvenance(out io.Writer, r whyResult) error {
 			return err
 		}
 	}
+	if r.OriginalPath != "" {
+		if _, err := fmt.Fprintf(out, "Written in: %s (renamed since)\n", r.OriginalPath); err != nil {
+			return err
+		}
+	}
 	if r.Confidence != "" && r.Confidence != string(attribution.Exact) && r.Confidence != string(attribution.Uncertain) {
-		_, err := fmt.Fprintf(out, "Confidence: %s\n", r.Confidence)
+		confidence := r.Confidence
+		if r.Evidence.Inferred() {
+			confidence += " (" + r.Message + ")"
+		}
+		_, err := fmt.Fprintf(out, "Confidence: %s\n", confidence)
 		return err
 	}
 	return nil
+}
+
+// candidateLabel names a turn that could have made a change.
+func candidateLabel(c attribution.Candidate) string {
+	label := cmp.Or(c.Agent, "an agent turn")
+	if c.Step > 0 {
+		label += fmt.Sprintf(" step %d", c.Step)
+	}
+	return label + ", " + attribution.TurnURL(c.TurnID)
 }
 
 func shortSHA(sha string) string {

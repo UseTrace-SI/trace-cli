@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -33,8 +34,9 @@ const (
 	defaultMaxSpoolBytes = 256 << 20
 	maxPendingFrames     = 4096
 	spoolDroppedName     = "spool-dropped"
-	// The drop counter adds one byte per dropped event; it stops growing here.
-	maxDropCounterBytes = 1 << 20
+	eventsFailedName     = "events-failed"
+	// A counter adds one byte per lost event; it stops growing here.
+	maxCounterBytes = 1 << 20
 )
 
 // ErrSpoolFull reports an event dropped because the spool is at its limit.
@@ -50,18 +52,33 @@ func maxSpoolBytes() int64 {
 	return defaultMaxSpoolBytes
 }
 
-// dropFrame counts an event that did not fit. Each drop appends one byte, an
-// atomic O_APPEND write that needs no lock, so concurrent hooks never lose a
-// count or wait for each other.
+// dropFrame counts an event that did not fit.
 func dropFrame(dir string) error {
-	f, err := openStateFile(filepath.Join(dir, spoolDroppedName), os.O_CREATE|os.O_WRONLY|os.O_APPEND)
-	if err == nil {
-		if info, statErr := f.Stat(); statErr == nil && info.Size() < maxDropCounterBytes {
-			_, _ = f.Write([]byte{'x'})
-		}
-		_ = f.Close()
-	}
+	countLoss(dir, spoolDroppedName)
 	return ErrSpoolFull
+}
+
+// countLoss counts a lost event in the file of that name. Each loss appends
+// one byte, an atomic O_APPEND write that needs no lock, so concurrent hooks
+// never lose a count or wait for each other.
+func countLoss(dir, name string) {
+	f, err := openStateFile(filepath.Join(dir, name), os.O_CREATE|os.O_WRONLY|os.O_APPEND)
+	if err != nil {
+		return
+	}
+	if info, err := f.Stat(); err == nil && info.Size() < maxCounterBytes {
+		_, _ = f.Write([]byte{'x'})
+	}
+	_ = f.Close()
+}
+
+// losses reads what countLoss counted and when it last did.
+func losses(dir, name string) (int64, time.Time) {
+	info, err := os.Lstat(filepath.Join(dir, name))
+	if err != nil || !info.Mode().IsRegular() {
+		return 0, time.Time{}
+	}
+	return info.Size(), info.ModTime()
 }
 
 // SpoolHealth describes the hook spool for diagnostics.
@@ -71,10 +88,15 @@ type SpoolHealth struct {
 	Limit        int64     `json:"limit"`
 	Dropped      int64     `json:"dropped"`
 	LastDrop     time.Time `json:"last_drop,omitzero"`
+	// Failed frames reached the daemon, which could not record them. LastError
+	// is empty once the last of them is pruned from quarantine.
+	Failed      int64     `json:"failed"`
+	LastFailure time.Time `json:"last_failure,omitzero"`
+	LastError   string    `json:"last_error,omitempty"`
 }
 
-// ReadSpoolHealth reports the spool size and how many events hooks dropped
-// because it was full.
+// ReadSpoolHealth reports the spool size, how many events hooks dropped
+// because it was full, and how many the daemon could not record.
 func ReadSpoolHealth(dir string) SpoolHealth {
 	h := SpoolHealth{Limit: maxSpoolBytes()}
 	if info, err := os.Lstat(filepath.Join(dir, "spool.jsonl")); err == nil && info.Mode().IsRegular() {
@@ -90,11 +112,32 @@ func ReadSpoolHealth(dir string) SpoolHealth {
 			}
 		}
 	}
-	if info, err := os.Lstat(filepath.Join(dir, spoolDroppedName)); err == nil && info.Mode().IsRegular() {
-		h.Dropped = info.Size()
-		h.LastDrop = info.ModTime()
+	h.Dropped, h.LastDrop = losses(dir, spoolDroppedName)
+	if h.Failed, h.LastFailure = losses(dir, eventsFailedName); h.Failed > 0 {
+		h.LastError = lastFailure(dir)
 	}
 	return h
+}
+
+// lastFailure is the error of the newest quarantined frame.
+func lastFailure(dir string) string {
+	frames, err := filepath.Glob(filepath.Join(dir, "quarantine", "*.frame"))
+	if err != nil || len(frames) == 0 {
+		return ""
+	}
+	// Their names are ULIDs, which sort by time.
+	f, err := os.Open(slices.Max(frames))
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	var failed struct {
+		Error string `json:"error"`
+	}
+	if err := json.NewDecoder(io.LimitReader(f, 8<<20)).Decode(&failed); err != nil || failed.Error == "" {
+		return "the event could not be read"
+	}
+	return failed.Error
 }
 
 func appendSpool(dir string, ev event.Event) error {

@@ -370,6 +370,19 @@ func RefreshRewritten(db attribution.Querier, blobs *blob.Store, root, sha strin
 	return res, nil
 }
 
+// Refresh writes the note of a commit again after its authorship was
+// corrected. It leaves a note that Trace did not write.
+func Refresh(db attribution.Querier, blobs *blob.Store, root, sha string, includeHuman bool) (Result, error) {
+	body, exists, err := gitx.ReadNote(root, sha)
+	if err != nil {
+		return Result{Commit: sha}, err
+	}
+	if exists && !isTraceNote(body) {
+		return Result{Commit: sha, Status: Exists}, nil
+	}
+	return RefreshRewritten(db, blobs, root, sha, includeHuman)
+}
+
 // isTraceNote reports whether body is a JSON Trace note (schema trace.notes/v1).
 func isTraceNote(body []byte) bool {
 	var envelope struct {

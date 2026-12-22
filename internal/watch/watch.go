@@ -19,9 +19,20 @@ import (
 	"github.com/fsnotify/fsnotify"
 )
 
+const (
+	// quiet is how long a path must be left alone before it is reported, so
+	// that a file written in several steps is reported once.
+	quiet = 150 * time.Millisecond
+	// minInterval limits how often a burst of changes is reported.
+	minInterval = 50 * time.Millisecond
+)
+
 // Options configures logging and degraded-watch notifications for RunWithOptions.
 type Options struct {
 	Logger *slog.Logger
+	// Watching is called once every existing directory is watched. Changes
+	// made after that are reported.
+	Watching func()
 	// OnOverflow is called when watcher events may have been missed (such as an
 	// fsnotify queue overflow, OS watch limit like EMFILE/ENOSPC, or a burst of
 	// directory creations exceeding the async watch queue). Callers can schedule
@@ -197,7 +208,9 @@ func walkCreatedSubtree(root, dir string) (dirs []string, files []string) {
 	return dirs, files
 }
 
-func RunWithOptions(ctx context.Context, root string, onDirty func([]string), opts Options) error {
+// RunWithOptions reports the paths that change below root, with the time of the
+// latest event for each, until ctx is done.
+func RunWithOptions(ctx context.Context, root string, onDirty func(map[string]time.Time), opts Options) error {
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
 		return fmt.Errorf("creating watcher: %w", err)
@@ -233,6 +246,9 @@ func RunWithOptions(ctx context.Context, root string, onDirty func([]string), op
 	if skipped > 0 {
 		notifyOverflow(fmt.Errorf("could not watch %d directories: %w", skipped, firstErr))
 	}
+	if opts.Watching != nil {
+		opts.Watching()
+	}
 
 	workerCtx, cancelWorker := context.WithCancel(ctx)
 	dirCh := make(chan string, 256)
@@ -248,42 +264,46 @@ func RunWithOptions(ctx context.Context, root string, onDirty func([]string), op
 		workerWG.Wait()
 	}()
 
-	set := map[string]bool{}
-	var timer *time.Timer
+	// Each path waits for itself: a file that is written all the time must not
+	// hold back the others.
+	pending := map[string]time.Time{}
 	var tick <-chan time.Time
-	resetTimer := func() {
-		if timer == nil {
-			timer = time.NewTimer(150 * time.Millisecond)
-		} else {
-			if !timer.Stop() {
-				select {
-				case <-timer.C:
-				default:
-				}
-			}
-			timer.Reset(150 * time.Millisecond)
+	changed := func(paths ...string) {
+		now := time.Now()
+		for _, p := range paths {
+			pending[p] = now
 		}
-		tick = timer.C
+		if tick == nil && len(pending) > 0 {
+			tick = time.After(quiet)
+		}
 	}
-	flush := func() {
-		if len(set) == 0 {
-			return
+	flush := func(all bool) {
+		tick = nil
+		due := map[string]time.Time{}
+		wait := quiet
+		for p, at := range pending {
+			if left := quiet - time.Since(at); left > 0 && !all {
+				wait = min(wait, left)
+				continue
+			}
+			due[p] = at
+			delete(pending, p)
 		}
-		paths := make([]string, 0, len(set))
-		for p := range set {
-			paths = append(paths, p)
+		if len(due) > 0 {
+			onDirty(due)
 		}
-		set = map[string]bool{}
-		onDirty(paths)
+		if len(pending) > 0 {
+			tick = time.After(max(wait, minInterval))
+		}
 	}
 	for {
 		select {
 		case <-ctx.Done():
-			flush()
+			flush(true)
 			return nil
 		case ev, ok := <-w.Events:
 			if !ok {
-				flush()
+				flush(true)
 				return nil
 			}
 			rel, err := filepath.Rel(root, ev.Name)
@@ -303,21 +323,14 @@ func RunWithOptions(ctx context.Context, root string, onDirty func([]string), op
 					}
 				}
 			}
-			set[ev.Name] = true
-			resetTimer()
+			changed(ev.Name)
 		case paths := <-discoveredCh:
-			for _, p := range paths {
-				set[p] = true
-			}
-			if len(paths) > 0 {
-				resetTimer()
-			}
+			changed(paths...)
 		case <-tick:
-			flush()
-			tick = nil
+			flush(false)
 		case watchErr, ok := <-w.Errors:
 			if !ok {
-				flush()
+				flush(true)
 				return nil
 			}
 			if watchErr != nil {

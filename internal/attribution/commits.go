@@ -63,6 +63,9 @@ type recordOrigin struct {
 	At         int64      `json:"at,omitempty"`
 	Symbol     string     `json:"symbol,omitempty"`
 	Confidence Confidence `json:"confidence"`
+	Evidence   Evidence   `json:"evidence,omitempty"`
+	Candidates []string   `json:"candidates,omitempty"`
+	Path       string     `json:"path,omitempty"` // former name of the file
 	Origin     string     `json:"origin,omitempty"`
 	Rewrites   []Rewrite  `json:"rewrites,omitempty"`
 }
@@ -131,9 +134,11 @@ type resolver struct {
 
 func newResolver(db Querier, blobs *blob.Store, root string, all bool) *resolver {
 	excluded, _ := manifest.PathExclusions(root)
-	return &resolver{w: newWalker(db, blobs), root: root, all: all, infos: map[string]*commitInfo{},
+	r := &resolver{w: newWalker(db, blobs, root), root: root, all: all, infos: map[string]*commitInfo{},
 		contents: map[string]fileContent{}, blames: map[string]blameLines{}, cands: map[string][]string{},
 		ancestors: map[string]map[string]bool{}, excluded: excluded, policies: map[string]func(string) bool{}}
+	r.w.allowed = r.pathAllowed
+	return r
 }
 
 func (r *resolver) pathAllowed(path string) bool {
@@ -295,6 +300,9 @@ func decodeRecord(raw string) *commitRecord {
 		default:
 			return nil
 		}
+		if !origin.Evidence.known() || len(origin.Candidates) > maxCandidateTurns+1 {
+			return nil
+		}
 	}
 	return &record
 }
@@ -310,13 +318,15 @@ func (record *commitRecord) lookup(path string, line int) (recordOrigin, bool) {
 
 func fromRecord(origin recordOrigin) verdict {
 	v := verdict{kind: origin.Kind, turnID: origin.Turn, agent: origin.Agent, at: origin.At, symbol: origin.Symbol,
-		confidence: origin.Confidence, origin: origin.Origin, rewrites: origin.Rewrites}
-	switch v.kind {
-	case "human":
-		v.message = messageHuman
-	case "baseline":
+		confidence: origin.Confidence, evidence: origin.Evidence, candidates: origin.Candidates, path: origin.Path, origin: origin.Origin, rewrites: origin.Rewrites}
+	if v.kind == "human" {
+		v.evidence = ByNoTurn // older records do not say
+	}
+	v.message = evidenceMessages[v.evidence]
+	switch {
+	case v.kind == "baseline":
 		v.message = messageBaseline
-	case "unknown":
+	case v.kind == "unknown" && v.message == "":
 		v.message = messageUnmatched
 	}
 	return v
@@ -391,6 +401,9 @@ func (r *resolver) resolveLines(sha, path string, lines []int, depth int) ([]ver
 		}
 		for i, g := range group {
 			out[g.index] = verdicts[i]
+			if verdicts[i].path == "" && file.path != path {
+				out[g.index].path = file.path
+			}
 		}
 	}
 	if len(own) > 0 {
@@ -460,7 +473,11 @@ func (r *resolver) computeLines(info *commitInfo, path string, lines []int, dept
 		}
 		var weak []int
 		for i, k := range pending {
-			out[k] = verdicts[i]
+			// Git wrote a line that it copied from another commit. That no
+			// agent was at work then does not make a person its author.
+			if verdicts[i].kind != "human" || out[k].kind != "unknown" {
+				out[k] = verdicts[i]
+			}
 			if verdicts[i].kind == "human" || verdicts[i].kind == "unknown" {
 				weak = append(weak, k)
 			}
@@ -491,7 +508,8 @@ func (r *resolver) computeLines(info *commitInfo, path string, lines []int, dept
 
 // transfer maps pending lines of content (path in sha) into src's version
 // and explains them there. Lines it explains are written to out; the rest are
-// returned. Inferred transfers accept only distinctive exact matches and only
+// returned, and those whose author is not known in src are marked so in out.
+// Inferred transfers accept only distinctive exact matches and only
 // replace answers the recorded edits could not settle.
 func (r *resolver) transfer(sha, path, content string, lines, pending []int, out []verdict, src source, depth int, inferred bool) ([]int, error) {
 	if inferred {
@@ -534,6 +552,9 @@ func (r *resolver) transfer(sha, path, content string, lines, pending []int, out
 	for i, k := range mapped {
 		v := verdicts[i]
 		if v.kind == "unknown" || (inferred && v.kind == "human" && out[k].kind == "human") {
+			if !inferred {
+				out[k] = v
+			}
 			rest = append(rest, k)
 			continue
 		}
@@ -753,6 +774,35 @@ func DescribeCommit(db Querier, blobs *blob.Store, root string, ev CommitEvent) 
 	return d, nil
 }
 
+// DescribeAgain works out who wrote the lines of an observed commit again,
+// after the evidence for changes of the given paths became known. It returns
+// recorded when the commit does not touch them.
+func DescribeAgain(db Querier, blobs *blob.Store, root, sha, recorded string, changed map[string]bool) (string, error) {
+	if record := decodeRecord(recorded); record != nil && !record.Partial {
+		touched := false
+		for path := range record.Files {
+			touched = touched || changed[path]
+		}
+		if !touched {
+			return recorded, nil
+		}
+	}
+	commit, err := gitx.ReadCommit(root, sha)
+	if err != nil {
+		return "", err
+	}
+	if len(commit.Parents) > 1 {
+		return recorded, nil
+	}
+	r := newResolver(db, blobs, root, false)
+	info, err := r.info(sha)
+	if err != nil {
+		return "", err
+	}
+	info.record = nil
+	return r.recordCommit(info, commit)
+}
+
 // classify names the commits a new commit rewrote, from what Git recorded
 // while making it.
 func classify(ev CommitEvent, commit gitx.Commit) (string, []string) {
@@ -829,7 +879,7 @@ func (r *resolver) recordCommit(info *commitInfo, commit gitx.Commit) (string, e
 		var runs [][3]int
 		for i, v := range verdicts {
 			origin := recordOrigin{Kind: v.kind, Turn: v.turnID, Agent: v.agent, At: v.at, Symbol: v.symbol,
-				Confidence: v.confidence, Origin: v.origin, Rewrites: v.rewrites}
+				Confidence: v.confidence, Evidence: v.evidence, Candidates: v.candidates, Path: v.path, Origin: v.origin, Rewrites: v.rewrites}
 			if origin.Kind == "turn" && origin.Agent == "" {
 				origin.Agent = r.turnAgent(origin.Turn)
 			}
@@ -906,26 +956,37 @@ func explainWithEdits(db Querier, blobs *blob.Store, root, file, current string,
 func explainLines(db Querier, blobs *blob.Store, root, file, current string, lines []int, all bool, notes Notes) ([]verdict, *resolver, error) {
 	r := newResolver(db, blobs, root, all)
 	r.notes = notes.sources()
+	r.w.follow = r.explainWorking
+	verdicts, err := r.explainWorking(file, current, lines, 0, 0, all)
+	if err != nil {
+		return nil, nil, err
+	}
+	return verdicts, r, nil
+}
+
+// explainWorking explains lines of a file as it is in the working tree now or,
+// with a cutoff, as it was when it was renamed.
+func (r *resolver) explainWorking(file, current string, lines []int, cutoff int64, depth int, all bool) ([]verdict, error) {
 	imported := len(r.notes) > 0
 	out := make([]verdict, len(lines))
 	if !r.pathAllowed(file) {
 		for k := range out {
 			out[k] = unknownVerdict(messageExcludedOrigin)
 		}
-		return out, r, nil
+		return out, nil
 	}
 	var blamed []gitx.BlameLine
 	var err error
-	imported = imported && len(current) <= MaxTextBytes && !strings.ContainsRune(current, 0)
-	if imported {
-		blamed, err = gitx.BlameContents(root, file, current)
+	readable := len(current) <= MaxTextBytes && !strings.ContainsRune(current, 0)
+	imported = imported && readable
+	if imported || cutoff > 0 && readable {
+		blamed, err = gitx.BlameContents(r.root, file, current)
 	} else {
-		blamed, err = gitx.Blame(root, "", file)
+		blamed, err = gitx.Blame(r.root, "", file)
 	}
 	currentLines := splitLines(current)
 	if err != nil || len(blamed) != len(currentLines) {
-		verdicts, err := r.w.walk(file, current, lines, 0, all)
-		return verdicts, r, err
+		return r.w.walkFrom(file, current, lines, cutoff, depth, all)
 	}
 	committed := map[commitFile][]locatedLine{}
 	var working []int
@@ -943,9 +1004,9 @@ func explainLines(db Querier, blobs *blob.Store, root, file, current string, lin
 		for i, k := range working {
 			at[i] = lines[k]
 		}
-		verdicts, err := r.w.walk(file, current, at, 0, all)
+		verdicts, err := r.w.walkFrom(file, current, at, cutoff, depth, all)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		for i, k := range working {
 			out[k] = verdicts[i]
@@ -965,10 +1026,13 @@ func explainLines(db Querier, blobs *blob.Store, root, file, current string, lin
 		}
 		verdicts, err := r.resolveLines(origin.sha, origin.path, at, 0)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		for i, g := range group {
 			v := verdicts[i]
+			if v.path == "" && origin.path != file {
+				v.path = origin.path
+			}
 			v.commit = origin.sha
 			if v.origin == "" && v.kind != "unknown" {
 				v.origin = origin.sha
@@ -978,10 +1042,10 @@ func explainLines(db Querier, blobs *blob.Store, root, file, current string, lin
 	}
 	if imported {
 		if err := r.importedFromBlame(blamed, currentLines, lines, out, nil); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
-	return out, r, nil
+	return out, nil
 }
 
 // ExplainCommitLines explains 1-based lines of path as committed in sha,

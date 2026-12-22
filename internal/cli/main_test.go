@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/UseTrace-SI/trace-cli/internal/adapters"
+	"github.com/UseTrace-SI/trace-cli/internal/daemon"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 )
 
@@ -27,7 +29,32 @@ func TestMain(m *testing.M) {
 		_ = addCommitTrailers("", os.Args[2], source)
 		os.Exit(0)
 	}
+	if len(os.Args) > 3 && os.Args[1] == "--repo" && os.Args[3] == "init" {
+		os.Exit(runTestInit(os.Args[2]))
+	}
 	os.Exit(m.Run())
+}
+
+// runTestInit is `trace --repo ROOT init …`, which prepares a fork. It finds a
+// recorder that seems to run already and starts none.
+func runTestInit(root string) int {
+	dir := filepath.Join(root, ".trace")
+	err := os.MkdirAll(dir, 0700)
+	for name, text := range map[string]string{"spool.ready": "1", "daemon.pid": fmt.Sprint(os.Getppid())} {
+		err = errors.Join(err, os.WriteFile(filepath.Join(dir, name), []byte(text), 0600))
+	}
+	if err == nil {
+		var repo string
+		var jsonOutput bool
+		cmd := newRootCommand(&repo, &jsonOutput, "test", "", "")
+		cmd.SetArgs(os.Args[1:])
+		err = cmd.Execute()
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return 0
 }
 
 func runTestHook(args []string) {
@@ -45,6 +72,12 @@ func runTestHook(args []string) {
 			fmt.Fprintln(f, err)
 			f.Close()
 		}
+	}
+	if os.Getenv("TRACE_TEST_SPOOL") != "" {
+		if err := daemon.SendBatch(filepath.Join(root, ".trace"), adapters.GitHookEvents(args[1], input, root)); err != nil {
+			report(err)
+		}
+		return
 	}
 	e, err := engine.Open(root)
 	if err != nil {

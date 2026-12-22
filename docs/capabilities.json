@@ -71,7 +71,7 @@
           "status": "no_receipt"
         }
       },
-      "limits": "Edits made by subagents are credited to the parent's turn; their start and end are not recorded."
+      "limits": "Files that shell commands write are credited by the time the command ran. Edits made by subagents are credited to the parent's turn."
     },
     {
       "name": "codex",
@@ -116,7 +116,7 @@
           "status": "no_receipt"
         }
       },
-      "limits": "In one repository Trace reads Codex's session file, which names tools but not files, so each turn's files come from a scan. User-level hooks report files. Sessions started with --ephemeral are not recorded."
+      "limits": "Codex names the files of its patches, but not those its shell commands write: these are credited by the time the command ran. Sessions started with --ephemeral are not recorded."
     },
     {
       "name": "cursor",

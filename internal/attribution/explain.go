@@ -35,6 +35,13 @@ type Origin struct {
 	// Model is the model the agent reported for the turn, or "".
 	Model      string
 	Confidence Confidence
+	// Evidence says how the change was tied to its author, when that is known
+	// from recorded edits. Candidates are the turns that could have made the
+	// change when its author is unknown.
+	Evidence   Evidence
+	Candidates []Candidate
+	// Path is the file's name when the line was written, if it had another one.
+	Path string
 	// OriginCommit is the commit in which the line was first committed when it
 	// differs from Commit; Rewrites lead from OriginCommit to Commit.
 	OriginCommit string
@@ -126,8 +133,15 @@ func (w *walker) origins(v verdict, all bool) ([]Origin, error) {
 }
 
 func (w *walker) origin(v verdict) (Origin, error) {
-	o := Origin{Time: v.at, Symbol: v.symbol, Message: v.message, Confidence: v.confidence, TurnID: v.turnID,
-		Commit: v.commit, Rewrites: v.rewrites, Imported: v.imported}
+	o := Origin{Time: v.at, Symbol: v.symbol, Message: v.message, Confidence: v.confidence, TurnID: v.turnID, Evidence: v.evidence,
+		Commit: v.commit, Rewrites: v.rewrites, Imported: v.imported, Path: v.path}
+	for _, id := range v.candidates {
+		t, err := w.turn(id)
+		if err != nil && err != sql.ErrNoRows {
+			return Origin{}, err
+		}
+		o.Candidates = append(o.Candidates, Candidate{TurnID: id, Step: t.step, Agent: t.agent, Model: t.model})
+	}
 	if v.origin != v.commit {
 		o.OriginCommit = v.origin
 	}

@@ -390,7 +390,7 @@ func TestNewlyExcludedPathIsNotRecordedAsDeleted(t *testing.T) {
 	if err := reopened.RecordChanges([]string{"app.txt"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := reopened.recordChanges(nil, true, nil); err != nil {
+	if err := reopened.CatchUp(); err != nil {
 		t.Fatal(err)
 	}
 	var npmrcOps, appOps int

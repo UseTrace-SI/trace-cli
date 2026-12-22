@@ -143,8 +143,8 @@ to another agent with `trace resume`.
 <!-- generated:records -->
 | Agent | Prompt | Tools and files | Files read | Response | Subagents | Tokens | Snapshot per turn | Main limit |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Claude Code | Yes | Yes | Yes | Yes | Partial | Yes | Yes | Edits made by subagents are credited to the parent's turn; their start and end are not recorded. |
-| Codex | Yes | Partial | Partial | Yes | Yes | Yes | Yes | In one repository Trace reads Codex's session file, which names tools but not files, so each turn's files come from a scan. User-level hooks report files. Sessions started with --ephemeral are not recorded. |
+| Claude Code | Yes | Yes | Yes | Yes | Partial | Yes | Yes | Files that shell commands write are credited by the time the command ran. Edits made by subagents are credited to the parent's turn. |
+| Codex | Yes | Partial | Partial | Yes | Yes | Yes | Yes | Codex names the files of its patches, but not those its shell commands write: these are credited by the time the command ran. Sessions started with --ephemeral are not recorded. |
 | Cursor Agent | Yes | Yes | Yes | Yes | Partial | Partial | Yes | Records local workspaces with one folder. Cursor's cloud agents do not run user hooks. |
 | Windsurf Cascade | Yes | Yes | Yes | Yes | No | No | Partial | Cascade sends its response asynchronously, so a turn can close late. |
 | Copilot CLI | Yes | Yes | Yes | No | No | Partial | Yes | Copilot's hooks do not include the final response. |
@@ -192,22 +192,36 @@ Claude Code 2.1.312 ran identical user and project SessionStart commands once
 in an isolated offline startup test, including with different matching groups;
 other lifecycle events and versions remain unverified.
 
-Claude Code hooks scan and close open turns on API failure or session end,
-without treating subagent lifecycle events as the parent turn's end. Refresh
-existing hooks with `trace setup --agent claude-code` or
-`trace agent add claude-code`.
+Trace installs hooks for prompts, tools that can change files (its edit tools,
+`Bash`, `PowerShell`, `REPL` and MCP tools) including failed ones, subagents,
+the end of a turn, API failures and the end of a session, and `Interrupt` with
+Claude Code 2.1.335 or newer, which has it. A subagent's end does not end the
+parent's turn. Releases up to 0.0.3 installed fewer hooks: refresh them with
+`trace setup --agent claude-code` or `trace agent add claude-code`.
 
-The daemon reads newly appended assistant records from the session transcript
-at turn end, and the Stop hook supplies the final assistant message when the
-transcript has not caught up yet.
+The daemon reads newly appended records from the session transcript at turn end:
+messages, tokens (once for each model request) and when each tool call ran. The
+Stop hook supplies the final assistant message when the transcript has not
+caught up yet. The transcript also shows how a turn ended whose Stop hook never
+came.
+
+Limits: a hook names the files Claude's own edit tools change, not those a
+shell command writes, so these are credited by the time the command ran. There
+is no hook when Claude Code is killed, when a running tool is cancelled, or when
+a turn is interrupted by a queued message; the transcript is used instead.
+Edits by a subagent are credited to the parent's turn.
 
 ### Codex
 
 `trace init --agent codex` enables Codex in one repository by reading Codex's
-own session rollout files. Rollout capture distinguishes generated
-AGENTS/environment messages from the actual user prompt and closes
-interrupted turns before recording a resumed request. Codex `--ephemeral`
-sessions do not write a rollout file and are outside this capture mode.
+own session files (rollouts). Trace distinguishes generated AGENTS/environment
+messages from the actual user prompt and closes interrupted turns before
+recording a resumed request. From these files come the model, the tokens, the
+files of each patch and when each command ran; Codex 0.174 to 0.179 list them,
+older versions only name the calls. A subagent's file is recorded as part of
+the parent's work, without the copy of the parent's history that Codex puts at
+its start. Codex `--ephemeral` sessions do not write a session file and are
+outside this capture mode.
 
 `trace setup --agent codex` installs user-level hooks in
 `$CODEX_HOME/hooks.json` when `CODEX_HOME` names an existing directory, or
@@ -225,9 +239,10 @@ The project transcript poller also uses the `CODEX_HOME` inherited by its
 daemon; restart that daemon after switching profiles. While both sources run,
 the daemon favors hook events after observing that event kind for the same
 session and tool name, while retaining transcript context and fallback for
-kinds not yet observed. Context and events that reach the poller first can
-still overlap, and changing hook trust during a session may require a daemon
-restart for transcript fallback. This per-kind preference is kept in daemon
+kinds not yet observed. The end of a turn is always taken from both, because a
+hook can be lost; the second report changes nothing. Context and events that
+reach the poller first can still overlap, and changing hook trust during a
+session may require a daemon restart for transcript fallback. This per-kind preference is kept in daemon
 memory for 24 hours after the session's last hook event, and is cleared by the
 session's end hook or a daemon restart; transcript events after that are
 recorded again. Events that arrive after a session ended, for example rollout
@@ -304,8 +319,8 @@ There is no user-level setup for Antigravity CLI.
 ## Preview agents with hooks, plugins or extensions
 
 Payload contracts of Cursor and Copilot CLI were compared with the
-vendors' public documentation on 2026-11-25; see
-[status](status.md#payload-contract-checks). That is not live verification.
+vendors' public documentation on 2026-11-25, and Cursor's again on 2026-12-23;
+see [status](status.md#payload-contract-checks). That is not live verification.
 
 ### Cursor Agent
 
@@ -324,9 +339,13 @@ hooks; their interaction with Trace's Cursor hooks remains unverified.
 Project and global hooks route single-folder workspaces from the event
 payload, return Cursor's explicit allow response for read hooks, capture
 available subagent summaries and request a scan when the parent turn ends.
-Refresh existing hooks with `trace setup --agent cursor` or
-`trace agent add cursor`. Cursor's session-end callback is fire-and-forget, and
-live lifecycle delivery remains unverified.
+Shell commands and MCP tools are recorded with the time they took, so files
+they write are credited to the turn as inferred. Releases up to 0.0.3 did not
+install the hook for MCP tools: refresh existing hooks with
+`trace setup --agent cursor` or `trace agent add cursor`. Cursor's session-end
+callback is fire-and-forget, and live lifecycle delivery remains unverified.
+Cursor's hooks are its only source: Trace does not read a Cursor session file,
+so a hook that is lost is not made up for.
 
 ### Windsurf Cascade
 

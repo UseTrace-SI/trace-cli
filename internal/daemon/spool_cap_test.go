@@ -93,13 +93,13 @@ func TestOverflowQueueBoundsFileCount(t *testing.T) {
 
 func TestDropCounterSaturates(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, spoolDroppedName), make([]byte, maxDropCounterBytes), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, spoolDroppedName), make([]byte, maxCounterBytes), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := dropFrame(dir); !errors.Is(err, ErrSpoolFull) {
 		t.Fatal(err)
 	}
-	if h := ReadSpoolHealth(dir); h.Dropped != maxDropCounterBytes {
+	if h := ReadSpoolHealth(dir); h.Dropped != maxCounterBytes {
 		t.Fatalf("counter grew past its bound: %d", h.Dropped)
 	}
 }

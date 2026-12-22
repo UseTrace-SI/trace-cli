@@ -217,7 +217,7 @@ func Parse(name string, body []byte, root string) ([]event.Event, error) {
 		}
 		scan := event.Event{Kind: event.ToolEdit, Agent: "kimi", AgentSessionID: p.SessionID, Worktree: root, At: time.Now().UnixMilli()}
 		end := scan
-		end.Kind = event.TurnEnd
+		end.Kind, end.Interrupted = event.TurnEnd, true
 		return []event.Event{scan.Sanitized(), end.Sanitized()}, nil
 	}
 	events, err := claudecode.Parse(name, body, root)

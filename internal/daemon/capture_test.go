@@ -20,7 +20,7 @@ import (
 // running, quarantine the frame after a few attempts so an unrelated later
 // session is still captured, and never replay events it already processed.
 func TestFailingTurnEndDoesNotWedgeCapture(t *testing.T) {
-	t.Setenv("TRACE_MAX_FILE_BYTES", "4096")
+	t.Setenv("TRACE_MAX_CAPTURE_BYTES", "4096")
 	root := t.TempDir()
 	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
 		t.Fatalf("git init: %s: %v", out, err)
@@ -102,8 +102,12 @@ func TestFailingTurnEndDoesNotWedgeCapture(t *testing.T) {
 	if err != nil || len(files) != 1 {
 		t.Fatalf("quarantined frames = %v, %v; want the failing turn_end", files, err)
 	}
-	if data, err := os.ReadFile(files[0]); err != nil || !strings.Contains(string(data), "TRACE_MAX_FILE_BYTES") || !strings.Contains(string(data), `"turn_end"`) {
+	if data, err := os.ReadFile(files[0]); err != nil || !strings.Contains(string(data), "TRACE_MAX_CAPTURE_BYTES") || !strings.Contains(string(data), `"turn_end"`) {
 		t.Fatalf("quarantined frame lacks the turn_end or its error: %s, %v", data, err)
+	}
+
+	if health := daemon.ReadSpoolHealth(dir); health.Failed != 1 || time.Since(health.LastFailure) > time.Minute || !strings.Contains(health.LastError, "TRACE_MAX_CAPTURE_BYTES") {
+		t.Fatalf("the lost event is not reported: %+v", health)
 	}
 
 	// A restarted daemon has nothing left to replay.

@@ -127,7 +127,7 @@ func (s *attributionSource) origin(o attribution.Origin) attribution.Origin {
 	if o.Imported != nil {
 		message = "from a " + importedSourceName(o.Imported.Source) + "; this clone has no local Trace history"
 	}
-	return attribution.Origin{Agent: "unknown", Commit: o.Commit, OriginCommit: o.OriginCommit, Rewrites: o.Rewrites,
+	return attribution.Origin{Agent: "unknown", Commit: o.Commit, OriginCommit: o.OriginCommit, Path: o.Path, Rewrites: o.Rewrites,
 		Confidence: attribution.Uncertain, Message: message, Imported: o.Imported}
 }
 

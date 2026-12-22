@@ -296,3 +296,57 @@ func TestOpenPreservesImportedRefsAndAvoidsWritesWhenMigrated(t *testing.T) {
 		t.Fatalf("imported_refs tip = %q, want abc123", tip)
 	}
 }
+
+// A database written by a release must get every later migration. The version
+// check once stopped at the release's own version.
+func TestReleasedDatabaseIsUpgraded(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "trace.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var newest int
+	if err := db.QueryRow("SELECT MAX(version) FROM schema_version").Scan(&newest); err != nil {
+		t.Fatal(err)
+	}
+	if newest != latestSchemaVersion {
+		t.Fatalf("the last migration is %d, latestSchemaVersion %d", newest, latestSchemaVersion)
+	}
+	// The schema of 0.0.3.
+	if _, err := db.Exec(`DROP INDEX turns_session; DROP INDEX ops_at; DROP INDEX ops_unrecorded;
+		ALTER TABLE imported_attributions DROP COLUMN evidence;
+		ALTER TABLE trail_evals DROP COLUMN input_state;
+		DELETE FROM schema_version WHERE version>31;
+		INSERT INTO sessions(id,agent,worktree,started_at) VALUES('s','codex','/w',1);
+		INSERT INTO turns(id,session_id,seq,prompt,started_at) VALUES('t','s',1,'keep me',1);`); err != nil {
+		t.Fatal(err)
+	}
+	if isSchemaCurrent(db.DB) {
+		t.Fatal("a 0.0.3 database counts as current")
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		db, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var prompt string
+		if err := db.QueryRow("SELECT prompt FROM turns WHERE id='t'").Scan(&prompt); err != nil || prompt != "keep me" {
+			t.Fatalf("history after the upgrade: %q, %v", prompt, err)
+		}
+		var added int
+		if err := db.QueryRow(`SELECT (SELECT COUNT(*) FROM pragma_table_info('trail_evals') WHERE name='input_state')
+			+(SELECT COUNT(*) FROM pragma_table_info('imported_attributions') WHERE name='evidence')
+			+(SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name IN ('turns_session','ops_at','ops_unrecorded'))`).Scan(&added); err != nil || added != 5 {
+			t.Fatalf("%d of 4 schema additions, %v", added, err)
+		}
+		if !isSchemaCurrent(db.DB) {
+			t.Fatal("the upgraded database does not count as current")
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

@@ -62,7 +62,7 @@ func (agyAdapter) LaunchCommand(context string) (string, []string) {
 
 // TranscriptStart: the transcript's latest user request is the prompt, and
 // the turn begins after it.
-func (agyAdapter) TranscriptStart(path string) (string, int64) {
+func (agyAdapter) TranscriptStart(path string, _, _ int64) (string, int64) {
 	latest, offset, err := agy.LatestPrompt(path)
 	if err != nil {
 		return "", 0
@@ -72,7 +72,7 @@ func (agyAdapter) TranscriptStart(path string) (string, int64) {
 
 // ReadTranscript also recovers the prompt from the latest user request when
 // the turn's part of the transcript has none.
-func (agyAdapter) ReadTranscript(path string, offset int64, root string) (TranscriptTurn, int64) {
+func (agyAdapter) ReadTranscript(path string, offset, _ int64, root string) (TranscriptTurn, int64) {
 	var turn TranscriptTurn
 	next := offset
 	if context, n, err := agy.ReadTranscript(path, offset, root); err == nil {

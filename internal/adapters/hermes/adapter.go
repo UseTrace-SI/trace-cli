@@ -105,7 +105,8 @@ func Parse(name string, body []byte, root string) ([]event.Event, error) {
 			response.Text = textutil.TruncateBytes(p.Response, 64<<10)
 			result = append(result, response.Sanitized())
 		}
-		e.Kind = event.TurnEnd
+		// The plugin reports on_session_end only for an unfinished turn.
+		e.Kind, e.Interrupted = event.TurnEnd, name == "on_session_end"
 		return append(result, e.Sanitized()), nil
 	case "on_session_finalize":
 		scan := e

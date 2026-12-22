@@ -28,6 +28,9 @@ type revertRepo struct {
 func newRevertRepo(t *testing.T, files map[string]string) *revertRepo {
 	root, e := rewindRepo(t, files)
 	r := &revertRepo{t: t, root: root, e: e, at: time.Now().UnixMilli() - 1_000_000}
+	if _, err := e.DB.Exec("UPDATE keyframes SET created_at=?1; UPDATE ops SET at=?1", r.at); err != nil {
+		t.Fatal(err)
+	}
 	r.git("add", "-A")
 	r.git("commit", "-q", "-m", "base")
 	return r
@@ -76,6 +79,21 @@ func (r *revertRepo) turn(agent string, files map[string]string) string {
 
 func (r *revertRepo) turnReporting(agent string, files map[string]string, paths []string) string {
 	r.t.Helper()
+	if len(paths) == 0 {
+		return r.record(agent, files)
+	}
+	return r.record(agent, files, event.Event{Kind: event.ToolEdit, Paths: paths})
+}
+
+// turnRunning records a turn that changes files with a tool that does not name
+// them.
+func (r *revertRepo) turnRunning(agent string, files map[string]string, tool string) string {
+	r.t.Helper()
+	return r.record(agent, files, event.Event{Kind: event.ToolEdit, ToolName: tool})
+}
+
+func (r *revertRepo) record(agent string, files map[string]string, reports ...event.Event) string {
+	r.t.Helper()
 	r.n++
 	sid := fmt.Sprint(agent, "-", r.n)
 	send := func(ev event.Event) {
@@ -88,37 +106,38 @@ func (r *revertRepo) turnReporting(agent string, files map[string]string, paths 
 	}
 	send(event.Event{Kind: event.TurnStart, Prompt: "change it"})
 	r.write(files)
-	if len(paths) > 0 {
-		send(event.Event{Kind: event.ToolEdit, Paths: paths})
+	for _, ev := range reports {
+		send(ev)
 	}
 	send(event.Event{Kind: event.TurnEnd})
 	var id string
 	if err := r.e.DB.QueryRow("SELECT t.id FROM turns t JOIN sessions s ON s.id=t.session_id WHERE s.agent_sid=?", sid).Scan(&id); err != nil {
 		r.t.Fatal(err)
 	}
-	r.age()
 	return id
 }
 
 // person records an edit made outside any turn.
 func (r *revertRepo) person(files map[string]string) {
 	r.t.Helper()
-	var dirty []string
+	var changed []string
 	for name := range files {
-		dirty = append(dirty, name)
+		changed = append(changed, name)
 	}
 	r.write(files)
-	if err := r.e.RecordChanges(dirty); err != nil {
-		r.t.Fatal(err)
-	}
-	r.age()
+	r.noticed(changed...)
 }
 
-// age moves recorded edits back in time. Edits by two sessions within two
-// seconds count as simultaneous, which steps of a test are not.
-func (r *revertRepo) age() {
+// noticed reports changed files as the watcher does, five seconds later than
+// the step before.
+func (r *revertRepo) noticed(files ...string) {
 	r.t.Helper()
-	if _, err := r.e.DB.Exec("UPDATE ops SET at=at-10000"); err != nil {
+	r.at += 5000
+	changed := map[string]time.Time{}
+	for _, name := range files {
+		changed[name] = time.UnixMilli(r.at)
+	}
+	if err := r.e.RecordChangesAt(changed); err != nil {
 		r.t.Fatal(err)
 	}
 }
@@ -290,9 +309,7 @@ func TestRevertCreatedAndDeletedFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 		r.person(map[string]string{"keep.txt": "keep 2\n"})
-		if err := r.e.RecordChanges([]string{"old.txt"}); err != nil {
-			t.Fatal(err)
-		}
+		r.noticed("old.txt")
 		r.turn("codex", map[string]string{"keep.txt": "keep 3\n"})
 	}
 	turn := r.turn("claude-code", map[string]string{"dir/new.txt": "new\n", "old.txt": ""})
@@ -383,9 +400,18 @@ func TestRevertRefusesIncompleteCaptures(t *testing.T) {
 	}
 
 	// A file seen changing that the agent never mentioned is said to be so.
-	turn = r.turnReporting("claude-code", map[string]string{"a.txt": "from a command\n"}, []string{""})
+	turn = r.turnRunning("claude-code", map[string]string{"a.txt": "from a command\n"}, "Bash")
 	if plan := r.revert(turn); len(plan.Files) != 1 || plan.Files[0].Reported {
 		t.Fatalf("files = %+v", plan.Files)
+	}
+
+	// Nothing the agent did accounts for this change, so it is not taken back.
+	turn = r.turnReporting("claude-code", map[string]string{"a.txt": "saved in an editor\n"}, nil)
+	if _, err := r.e.PreviewRevert(turn, nil); err == nil || !strings.Contains(err.Error(), "no tool call of the agent accounts for it") {
+		t.Fatalf("change by someone else: %v", err)
+	}
+	if _, err := r.e.PreviewRevert(turn, []string{"a.txt"}); err == nil || !strings.Contains(err.Error(), "no tool call of the agent accounts for it") {
+		t.Fatalf("change by someone else, by name: %v", err)
 	}
 
 	// The earlier contents were removed from the store.
@@ -409,13 +435,30 @@ func TestRevertRefusesIncompleteCaptures(t *testing.T) {
 }
 
 func TestRevertRefusesSimultaneousEdits(t *testing.T) {
-	r := newRevertRepo(t, map[string]string{"a.txt": numbered(nil)})
-	r.turn("codex", map[string]string{"a.txt": numbered(map[int]string{9: "codex\n"})})
-	if _, err := r.e.DB.Exec("UPDATE ops SET at=at+10000"); err != nil {
+	r := newRevertRepo(t, map[string]string{"a.txt": numbered(nil), "b.txt": "b\n"})
+	// Both agents write a.txt so shortly after each other that the watcher
+	// sees one change.
+	r.play(prompt(0, "codex", "one"), prompt(100, "claude-code", "two"), saved(500, "b.txt", "b\nclaude\n"), edit(550, "claude-code", "b.txt"),
+		edit(1000, "codex", "a.txt"), edit(1040, "claude-code", "a.txt"),
+		saved(1100, "a.txt", numbered(map[int]string{3: "claude\n", 9: "codex\n"})), done(9000, "claude-code"), done(9500, "codex"))
+	for _, agent := range []string{"codex", "claude-code"} {
+		var turn string
+		if err := r.e.DB.QueryRow("SELECT t.id FROM turns t JOIN sessions s ON s.id=t.session_id WHERE s.agent=?", agent).Scan(&turn); err != nil {
+			t.Fatal(err)
+		}
+		r.refused(r.revert(turn), "a.txt", "another session")
+		if _, err := r.e.PlanRevert(turn, []string{"a.txt"}, nil); err != nil {
+			t.Errorf("%s: choosing the file: %v", agent, err)
+		}
+	}
+	var turn string
+	if err := r.e.DB.QueryRow("SELECT t.id FROM turns t JOIN sessions s ON s.id=t.session_id WHERE s.agent='claude-code'").Scan(&turn); err != nil {
 		t.Fatal(err)
 	}
-	turn := r.turn("claude-code", map[string]string{"a.txt": numbered(map[int]string{3: "claude\n", 9: "codex\n"})})
-	r.refused(r.revert(turn), "a.txt", "another session")
+	if _, _, err := r.e.ApplyRevert(turn, []string{"b.txt"}, ""); err != nil { // the other file is certain
+		t.Fatal(err)
+	}
+	r.want(map[string]string{"b.txt": "b\n"})
 }
 
 func TestRevertRefusesAStalePreview(t *testing.T) {

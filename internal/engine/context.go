@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/UseTrace-SI/trace-cli/internal/manifest"
-	"github.com/UseTrace-SI/trace-cli/internal/restore"
 	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 )
 
@@ -50,22 +48,16 @@ func (e *Engine) Context(step int64) (string, error) {
 			fmt.Fprintf(&s, "Reasoning: %s\n", excerpt)
 		}
 	}
-	target, err := e.ManifestAt(step)
+	changes, err := e.StepChanges(step)
 	if err != nil {
 		return "", err
 	}
-	previous := manifest.Manifest{}
-	var prev int64
-	if err := e.DB.QueryRow("SELECT seq FROM keyframes WHERE seq<? ORDER BY seq DESC LIMIT 1", step).Scan(&prev); err == nil {
-		previous, err = e.ManifestAt(prev)
-		if err != nil {
-			return "", err
-		}
-	}
-	files := restore.Plan(previous, target)
 	fmt.Fprintf(&s, "\n## Files changed at step %d\n", step)
-	for _, p := range files {
+	for _, p := range changes.Paths() {
 		fmt.Fprintf(&s, "- %s\n", p)
+	}
+	for _, file := range changes.Unstored {
+		fmt.Fprintf(&s, "- %s: not recorded\n", file)
 	}
 	return s.String(), nil
 }

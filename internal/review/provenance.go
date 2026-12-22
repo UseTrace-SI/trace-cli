@@ -15,6 +15,10 @@ type ProvenanceRange struct {
 	Step       int64  `json:"step,omitempty"`
 	TurnID     string `json:"turn_id,omitempty"`
 	Confidence string `json:"confidence"`
+	// Evidence is what ties the change to its author, or why nothing does, and
+	// Reason says that in words.
+	Evidence string `json:"evidence,omitempty"`
+	Reason   string `json:"reason,omitempty"`
 }
 
 // ProvenanceMarkdown renders attribution metadata without prompts or file contents.
@@ -41,8 +45,12 @@ func ProvenanceMarkdown(base, head string, ranges []ProvenanceRange, omitted int
 		if entry.TurnID != "" {
 			turn = mdCell(Printable(entry.TurnID))
 		}
+		confidence := entry.Confidence
+		if confidence != "exact" && entry.Reason != "" {
+			confidence += ": " + entry.Reason
+		}
 		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n",
-			mdCell(location), mdCell(Printable(entry.Agent)), turn, step, mdCell(entry.Confidence))
+			mdCell(location), mdCell(Printable(entry.Agent)), turn, step, mdCell(confidence))
 	}
 	if omitted > 0 {
 		fmt.Fprintf(&b, "\n%d additional line ranges omitted.\n", omitted)

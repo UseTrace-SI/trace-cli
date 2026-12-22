@@ -114,7 +114,7 @@ func TestOpenTwice(t *testing.T) {
 		if err := db.QueryRow("SELECT count(*) FROM schema_version").Scan(&n); err != nil {
 			t.Fatal(err)
 		}
-		if n != 31 {
+		if n != 32 {
 			t.Fatalf("schema versions: %d", n)
 		}
 		if err := db.QueryRow("SELECT count(*) FROM pragma_table_info('spans')").Scan(&n); err != nil || n != 12 {

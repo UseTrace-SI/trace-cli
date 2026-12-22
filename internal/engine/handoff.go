@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -9,7 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -44,19 +44,37 @@ const (
 // Handoff is a redacted, bounded summary of a session up to a step, written
 // so another agent can continue the work.
 type Handoff struct {
-	Step      int64    `json:"step"`
-	SessionID string   `json:"session_id,omitempty"`
-	Agent     string   `json:"source_agent,omitempty"`
-	GitHead   string   `json:"git_head,omitempty"`
-	Turns     int      `json:"turns"`
-	Files     []string `json:"files"`
-	Todos     []string `json:"todos"`
+	Step      int64  `json:"step"`
+	SessionID string `json:"session_id,omitempty"`
+	Agent     string `json:"source_agent,omitempty"`
+	GitHead   string `json:"git_head,omitempty"`
+	// Goal is what the work was started for, also when this session itself
+	// continued an earlier one.
+	Goal  string   `json:"goal,omitempty"`
+	Turns int      `json:"turns"`
+	Files []string `json:"files"`
+	Todos []string `json:"todos"`
 	// ChangedSince lists files that differ from the step in the tree the work
-	// continues in. Someone edited them after the session's last step.
+	// continues in.
 	ChangedSince []string `json:"changed_since,omitempty"`
-	Interrupted  bool     `json:"interrupted,omitempty"`
-	Text         string   `json:"-"`
-	Truncated    bool     `json:"truncated"`
+	// Unstored lists files that work needs but whose content is not recorded.
+	Unstored    []string `json:"files_not_stored,omitempty"`
+	Interrupted bool     `json:"interrupted,omitempty"`
+	// Unfinished is the session's last request when it never finished.
+	Unfinished *UnfinishedTurn `json:"unfinished_turn,omitempty"`
+	Text       string          `json:"-"`
+	Truncated  bool            `json:"truncated"`
+}
+
+// HandoffOptions say how the work continues.
+type HandoffOptions struct {
+	// MaxBytes caps the text; zero means DefaultHandoffBytes.
+	MaxBytes int
+	// Tree holds the files the work continues with. Without it, those are the
+	// files of the step.
+	Tree *Tree
+	// Fork is set when it continues in a new worktree.
+	Fork bool
 }
 
 // ResumeTargetKind says how ResolveResumeTarget reads its argument.
@@ -72,76 +90,69 @@ const (
 	ResumeSession
 )
 
-// ResolveResumeTarget turns a step number or a session (Trace session ID,
-// unique prefix of one, or the agent's own session ID) into a step. For a
-// session the step is its latest keyframe.
-func (e *Engine) ResolveResumeTarget(arg string, kind ResumeTargetKind) (int64, error) {
+// ResolveResumeTarget reads a step number, a session (Trace session ID, unique
+// prefix of one, or the agent's own session ID) or a branch.
+func (e *Engine) ResolveResumeTarget(arg string, kind ResumeTargetKind) (ResumePoint, error) {
 	if arg == "" {
-		return 0, fmt.Errorf("empty step or session")
+		return ResumePoint{}, fmt.Errorf("empty step or session")
 	}
 	step, numErr := strconv.ParseInt(arg, 10, 64)
 	if kind == ResumeStep {
 		if numErr != nil {
-			return 0, fmt.Errorf("invalid step %q", arg)
+			return ResumePoint{}, fmt.Errorf("invalid step %q", arg)
 		}
-		return step, nil
+		return ResumePoint{Step: step}, nil
 	}
 	if kind == ResumeAuto && numErr == nil {
 		named, err := e.numberNamesSession(arg)
 		if err != nil {
-			return 0, err
+			return ResumePoint{}, err
 		}
 		if named {
-			return 0, fmt.Errorf("ambiguous: %q is step %d or a session ID (or prefix of one); use --step or --session", arg, step)
+			return ResumePoint{}, fmt.Errorf("ambiguous: %q is step %d or a session ID (or prefix of one); use --step or --session", arg, step)
 		}
-		return step, nil
+		return ResumePoint{Step: step}, nil
 	}
 	session, err := e.findSession(arg)
 	if err != nil {
 		if kind == ResumeAuto && errors.Is(err, errNoSession) {
-			if branchStep, ok := e.resolveBranchStep(arg); ok {
-				return branchStep, nil
+			if point, ok := e.resolveBranch(arg); ok {
+				return point, nil
 			}
 		}
-		return 0, err
+		return ResumePoint{}, err
 	}
-	var latest sql.NullInt64
-	if err := e.DB.QueryRow(`SELECT MAX(k.seq) FROM keyframes k JOIN turns t ON t.id=k.turn_id WHERE t.session_id=?`, session).Scan(&latest); err != nil {
-		return 0, fmt.Errorf("finding session step: %w", err)
-	}
-	if !latest.Valid {
-		return 0, fmt.Errorf("session %s has no recorded steps", session)
-	}
-	return latest.Int64, nil
+	return e.resumeSession(session)
 }
 
 var errNoSession = errors.New("no session matches")
 
-// resolveBranchStep resolves a local Git branch name to the latest recorded
-// keyframe whose git_head lies in the branch's recent commit history.
-func (e *Engine) resolveBranchStep(branch string) (int64, bool) {
+// resolveBranch resolves a local Git branch name to the session of the latest
+// recorded turn whose git_head lies in the branch's recent commit history.
+func (e *Engine) resolveBranch(branch string) (ResumePoint, bool) {
 	if branch == "" || strings.HasPrefix(branch, "-") || strings.ContainsAny(branch, "\x00\n\r") {
-		return 0, false
+		return ResumePoint{}, false
 	}
 	out, err := exec.Command("git", "-C", e.Root, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch).Output()
 	if err != nil {
-		return 0, false
+		return ResumePoint{}, false
 	}
 	tip := strings.TrimSpace(string(out))
 	if tip == "" {
-		return 0, false
+		return ResumePoint{}, false
 	}
 	logOut, err := exec.Command("git", "-C", e.Root, "rev-list", "-n", "50", tip).Output()
 	if err != nil {
-		return 0, false
+		return ResumePoint{}, false
 	}
 	for _, sha := range strings.Fields(string(logOut)) {
-		var seq sql.NullInt64
-		if err := e.DB.QueryRow(`SELECT MAX(seq) FROM keyframes WHERE git_head=?`, sha).Scan(&seq); err == nil && seq.Valid {
-			return seq.Int64, true
+		var point ResumePoint
+		if err := e.DB.QueryRow(`SELECT k.seq,t.session_id FROM keyframes k JOIN turns t ON t.id=k.turn_id
+			WHERE k.git_head=? ORDER BY k.seq DESC LIMIT 1`, sha).Scan(&point.Step, &point.Session); err == nil {
+			return point, true
 		}
 	}
-	return 0, false
+	return ResumePoint{}, false
 }
 
 // minNumericSessionPrefix is the shortest number also tried as a session ID
@@ -217,19 +228,19 @@ func (e *Engine) sessionIDs(query string, args ...any) ([]string, error) {
 type handoffTurn struct {
 	step              int64
 	prompt, reasoning string
-	turnID            string
+	turnID, agent     string
 }
 
 // Handoff builds the handoff context for step. maxBytes caps the text
 // (DefaultHandoffBytes when zero). All text is redacted again before it is
 // returned, and paths matching the secret excludes are left out.
 func (e *Engine) Handoff(step int64, maxBytes int) (Handoff, error) {
-	return e.HandoffFor(step, maxBytes, nil)
+	return e.HandoffFrom(ResumePoint{Step: step}, HandoffOptions{MaxBytes: maxBytes})
 }
 
-// HandoffFor is Handoff for work that continues in current, the files as they
-// are now, instead of those of the step.
-func (e *Engine) HandoffFor(step int64, maxBytes int, current manifest.Manifest) (Handoff, error) {
+// HandoffFrom builds the handoff context for continuing at a point.
+func (e *Engine) HandoffFrom(from ResumePoint, o HandoffOptions) (Handoff, error) {
+	step, maxBytes := from.Step, o.MaxBytes
 	if maxBytes <= 0 {
 		maxBytes = DefaultHandoffBytes
 	}
@@ -237,6 +248,7 @@ func (e *Engine) HandoffFor(step int64, maxBytes int, current manifest.Manifest)
 		maxBytes = MinHandoffBytes
 	}
 	h := Handoff{Step: step, Files: []string{}, Todos: []string{}}
+	var err error
 	if err := e.DB.QueryRow(`SELECT COALESCE(k.git_head,''),COALESCE(t.session_id,''),COALESCE(s.agent,''),COALESCE(k.tag,'')='interrupted'
 		FROM keyframes k LEFT JOIN turns t ON t.id=k.turn_id LEFT JOIN sessions s ON s.id=t.session_id WHERE k.seq=?`, step).
 		Scan(&h.GitHead, &h.SessionID, &h.Agent, &h.Interrupted); err != nil {
@@ -245,85 +257,82 @@ func (e *Engine) HandoffFor(step int64, maxBytes int, current manifest.Manifest)
 		}
 		return h, fmt.Errorf("finding step: %w", err)
 	}
-	turns, total, err := e.handoffTurns(step, h.SessionID)
+	if from.Session != "" {
+		own := h.SessionID == from.Session
+		h.SessionID, h.Interrupted = from.Session, h.Interrupted && own
+		if err := e.DB.QueryRow("SELECT COALESCE(agent,'') FROM sessions WHERE id=?", from.Session).Scan(&h.Agent); err != nil {
+			return h, fmt.Errorf("finding the session to continue: %w", err)
+		}
+		if h.Unfinished, err = e.unfinishedTurn(from.Session); err != nil {
+			return h, err
+		}
+	}
+	work, err := e.handoffWork(step, h.SessionID, h.Unfinished)
 	if err != nil {
 		return h, err
 	}
-	h.Turns = total
-	// Redact every field before it is clipped, so a cut can never leave
-	// part of a secret that only the whole value would have matched.
-	for i := range turns {
-		turns[i].prompt = e.Redactor.Text(turns[i].prompt)
-		turns[i].reasoning = e.Redactor.Text(turns[i].reasoning)
-	}
+	turns, total := work.turns, work.total
+	h.Turns, h.Goal = total, sanitizeHandoff(work.goal)
 	h.Agent = sanitizeHandoff(e.Redactor.Text(h.Agent))
-	target, err := e.ManifestAt(step)
+	target, err := e.treeAt(step)
 	if err != nil {
 		return h, err
 	}
-	base, err := e.handoffBase(step, h.SessionID)
+	base, err := e.handoffBase(step, work.first)
 	if err != nil {
 		return h, err
 	}
-	target, base = target.WithoutExcluded(), base.WithoutExcluded()
-	added, modified, deleted := manifest.Diff(base, target)
-	marks := map[string]string{}
-	var paths []string
-	for _, group := range []struct {
-		mark  string
-		paths []string
-	}{{"A", added}, {"M", modified}, {"D", deleted}} {
-		for _, p := range group.paths {
-			if manifest.Excluded(p) {
-				continue
-			}
-			marks[p] = group.mark
-			paths = append(paths, p)
-		}
-	}
-	sort.Strings(paths)
+	name := func(path string) string { return sanitizeHandoff(e.Redactor.Text(path)) }
+	changes := compare(base, target)
+	files := changes.Marked()
 	var stat []string
-	for i, p := range paths {
-		shown := sanitizeHandoff(e.Redactor.Text(p))
-		h.Files = append(h.Files, shown)
+	for i, f := range files {
+		h.Files = append(h.Files, name(f.Path))
 		if i < handoffMaxFiles { // line counts only for listed files
-			plus, minus := e.lineStat(base[p].Hash, target[p].Hash)
-			stat = append(stat, fmt.Sprintf("%s %s (+%d -%d)", marks[p], shown, plus, minus))
+			plus, minus := e.lineStat(base.Files[f.Path].Hash, target.Files[f.Path].Hash)
+			stat = append(stat, fmt.Sprintf("%s %s (+%d -%d)", f.Mark, name(f.Path), plus, minus))
 		}
 	}
+	unstored := target.Unstored
 	var since []string
-	if current != nil {
-		current = current.WithoutExcluded()
-		added, modified, deleted := manifest.Diff(target, current)
-		for _, group := range []struct {
-			mark  string
-			paths []string
-		}{{"A", added}, {"M", modified}, {"D", deleted}} {
-			for _, p := range group.paths {
-				shown := sanitizeHandoff(e.Redactor.Text(p))
-				h.ChangedSince = append(h.ChangedSince, shown)
-				since = append(since, group.mark+" "+shown)
-			}
+	if o.Tree != nil {
+		unstored = o.Tree.Unstored
+		later := compare(target, *o.Tree)
+		who, err := e.changedBy(target.at, h.Unfinished)
+		if err != nil {
+			return h, err
 		}
-		sort.Strings(h.ChangedSince)
-		sort.Slice(since, func(i, j int) bool { return since[i][2:] < since[j][2:] })
+		for _, f := range later.Marked() {
+			h.ChangedSince = append(h.ChangedSince, name(f.Path))
+			since = append(since, fmt.Sprintf("%s %s (%s)", f.Mark, name(f.Path), cmp.Or(who[f.Path], "by whom is not recorded")))
+		}
+		for _, f := range later.Unstored {
+			h.ChangedSince = append(h.ChangedSince, name(f.Path))
+			since = append(since, fmt.Sprintf("M %s (content not recorded; %s)", name(f.Path), cmp.Or(who[f.Path], "by whom is not recorded")))
+		}
+	}
+	for _, f := range unstored {
+		h.Unstored = append(h.Unstored, name(f.String()))
 	}
 	var response string
-	if len(turns) > 0 {
+	switch {
+	case h.Unfinished != nil && h.Unfinished.response != "":
+		response = withoutLabels(h.Unfinished.response)
+	case len(turns) > 0:
 		response = e.Redactor.Text(e.lastResponse(turns[len(turns)-1]))
-		for _, todo := range extractTodos(response) {
-			h.Todos = append(h.Todos, sanitizeHandoff(e.Redactor.Text(todo)))
-		}
+	}
+	for _, todo := range extractTodos(response) {
+		h.Todos = append(h.Todos, sanitizeHandoff(e.Redactor.Text(todo)))
 	}
 
 	var body strings.Builder
-	fmt.Fprintf(&body, "# Trace handoff\n\nYou are continuing work recorded by Trace")
+	fmt.Fprintf(&body, "%s\n\nYou are continuing work recorded by Trace", textutil.HandoffTitle)
 	if h.Agent != "" {
 		fmt.Fprintf(&body, " in a %s session", h.Agent)
 	}
 	switch {
 	case len(since) > 0:
-		fmt.Fprintf(&body, ". The working tree holds newer changes than Trace step %d, the last one summarized here", step)
+		fmt.Fprintf(&body, ". The working tree holds newer changes than Trace step %d", step)
 	default:
 		fmt.Fprintf(&body, ". The working tree is at Trace step %d", step)
 	}
@@ -334,14 +343,22 @@ func (e *Engine) HandoffFor(step int64, maxBytes int, current manifest.Manifest)
 	if h.SessionID != "" {
 		fmt.Fprintf(&body, "\nSource session: %s\n", h.SessionID)
 	}
-	if h.Interrupted {
+	switch {
+	case h.Unfinished != nil && h.Unfinished.Finished:
+		fmt.Fprintf(&body, "\nThe end of the last request was not reported to Trace, but the agent's session file shows that it finished.\n")
+	case h.Unfinished != nil:
+		fmt.Fprintf(&body, "\nThe last request never finished: its agent was stopped, or it is still running. Check what it left before you build on it.\n")
+	case h.Interrupted:
 		fmt.Fprintf(&body, "\nThe last turn was interrupted before the agent reported finishing it. Check its changes before you build on them.\n")
+	}
+	if o.Fork {
+		fmt.Fprintf(&body, "\nThis is a separate worktree. Nothing is staged in it, and files that Git or .traceignore ignores (dependencies, build output, local settings) are not here.\n")
 	}
 	if instructions := e.projectInstructions(); len(instructions) > 0 {
 		fmt.Fprintf(&body, "\nThis project has instructions for agents. Read them first: %s\n", strings.Join(instructions, ", "))
 	}
 	if len(since) > 0 {
-		fmt.Fprintf(&body, "\n## Changed after step %d (%d)\n\nA person or another agent made these changes. Keep them.\n\n", step, len(since))
+		fmt.Fprintf(&body, "\n## Changed after step %d (%d)\n\nThese changes are in the working tree but not in the steps below. Keep them.\n\n", step, len(since))
 		for i, line := range since {
 			if i == handoffMaxFiles {
 				fmt.Fprintf(&body, "(%d more)\n", len(since)-i)
@@ -350,18 +367,35 @@ func (e *Engine) HandoffFor(step int64, maxBytes int, current manifest.Manifest)
 			fmt.Fprintf(&body, "- %s\n", line)
 		}
 	}
-	if len(turns) > 0 {
-		fmt.Fprintf(&body, "\n## Original goal\n\n%s\n", clip(firstNonEmpty(turns), handoffPromptRunes*2))
+	if len(h.Unstored) > 0 {
+		fmt.Fprintf(&body, "\n## Not recorded (%d)\n\nTrace has no copy of these files. A rewind leaves them as they are, and a new worktree has them only as last committed.\n\n", len(h.Unstored))
+		for i, file := range h.Unstored {
+			if i == handoffMaxFiles {
+				fmt.Fprintf(&body, "(%d more)\n", len(h.Unstored)-i)
+				break
+			}
+			fmt.Fprintf(&body, "- %s\n", file)
+		}
+	}
+	if len(turns) > 0 || h.Unfinished != nil {
+		fmt.Fprintf(&body, "\n%s\n\n%s\n", textutil.HandoffGoal, cmp.Or(h.Goal, "(no prompt recorded)"))
 		fmt.Fprintf(&body, "\n## Turns (%d)\n\n", total)
 		if total > len(turns) {
 			fmt.Fprintf(&body, "(%d earlier turns omitted)\n", total-len(turns))
 		}
 		for _, t := range turns {
-			prompt := clip(t.prompt, handoffPromptRunes)
-			if prompt == "" {
-				prompt = "(no prompt recorded)"
+			fmt.Fprintf(&body, "- step %d%s: %s\n", t.step, by(t.agent), turnPrompt(t.prompt))
+		}
+		if h.Unfinished != nil {
+			who := ""
+			if work.agents > 1 {
+				who = by(h.Agent)
 			}
-			fmt.Fprintf(&body, "- step %d: %s\n", t.step, prompt)
+			state := "not finished"
+			if h.Unfinished.Finished {
+				state = "after that"
+			}
+			fmt.Fprintf(&body, "- %s%s: %s\n", state, who, turnPrompt(h.Unfinished.Prompt))
 		}
 	}
 	fmt.Fprintf(&body, "\n## Files changed (%d)\n\n", len(h.Files))
@@ -371,8 +405,11 @@ func (e *Engine) HandoffFor(step int64, maxBytes int, current manifest.Manifest)
 	for _, line := range stat {
 		fmt.Fprintf(&body, "- %s\n", line)
 	}
-	if len(paths) > len(stat) {
-		fmt.Fprintf(&body, "(%d more)\n", len(paths)-len(stat))
+	if len(files) > len(stat) {
+		fmt.Fprintf(&body, "(%d more)\n", len(files)-len(stat))
+	}
+	for _, f := range changes.Unstored {
+		fmt.Fprintf(&body, "- M %s: not recorded\n", name(f.String()))
 	}
 	if len(h.Todos) > 0 {
 		fmt.Fprintf(&body, "\n## Open items from the last response\n\n")
@@ -450,6 +487,81 @@ func (e *Engine) handoffChecks(head string) ([]string, error) {
 	return out, rows.Err()
 }
 
+// handoffWork is the recorded work that a handoff passes on.
+type handoffWork struct {
+	turns  []handoffTurn // the latest, oldest first
+	total  int
+	goal   string
+	first  string // the session it began in
+	agents int    // how many different agents worked on it
+}
+
+// handoffWork collects the turns of a session up to step and, when it began
+// with a handoff itself, those of the sessions before it.
+func (e *Engine) handoffWork(step int64, session string, unfinished *UnfinishedTurn) (handoffWork, error) {
+	w := handoffWork{first: session}
+	agents := map[string]bool{}
+	seen := map[string]bool{}
+	for {
+		seen[session] = true
+		turns, total, err := e.handoffTurns(step, session)
+		if err != nil {
+			return w, err
+		}
+		// Redact every field before it is clipped, so a cut can never leave
+		// part of a secret that only the whole value would have matched.
+		for i := range turns {
+			turns[i].prompt = e.Redactor.Text(turns[i].prompt)
+			turns[i].reasoning = e.Redactor.Text(turns[i].reasoning)
+			agents[turns[i].agent] = true
+		}
+		w.first, w.turns, w.total = session, append(turns, w.turns...), w.total+total
+		goal := firstPrompt(turns)
+		if len(turns) == 0 && unfinished != nil {
+			goal = unfinished.Prompt
+		}
+		before, continued := textutil.ParseHandoff(goal)
+		if !continued {
+			w.goal = clip(goal, handoffPromptRunes*2)
+			break
+		}
+		w.goal = clip(before.Goal, handoffPromptRunes*2)
+		var known int
+		if err := e.DB.QueryRow("SELECT COUNT(*) FROM sessions WHERE id=?", before.Session).Scan(&known); err != nil {
+			return w, fmt.Errorf("finding the session before the handoff: %w", err)
+		}
+		if known == 0 || seen[before.Session] || session == "" {
+			break // recorded in another worktree
+		}
+		step, session, unfinished = before.Step, before.Session, nil
+	}
+	w.agents = len(agents)
+	if w.agents < 2 {
+		for i := range w.turns {
+			w.turns[i].agent = ""
+		}
+	}
+	if n := len(w.turns); n > handoffMaxTurns+1 {
+		w.turns = append(w.turns[:1:1], w.turns[n-handoffMaxTurns:]...)
+	}
+	return w, nil
+}
+
+// turnPrompt is a prompt in a list of turns.
+func turnPrompt(prompt string) string {
+	if h, ok := textutil.ParseHandoff(prompt); ok {
+		return fmt.Sprintf("(continued from step %d)", h.Step)
+	}
+	return cmp.Or(clip(prompt, handoffPromptRunes), "(no prompt recorded)")
+}
+
+func by(agent string) string {
+	if agent == "" {
+		return ""
+	}
+	return " by " + sanitizeHandoff(agent)
+}
+
 // handoffTurns returns the latest turns of the session up to step, oldest
 // first, and the session's turn count up to step. Without a session it uses
 // the latest turns of any session.
@@ -471,8 +583,8 @@ func (e *Engine) handoffTurns(step int64, session string) ([]handoffTurn, int, e
 			total = limit
 		}
 	}
-	rows, err := e.DB.Query(`SELECT k.seq,COALESCE(t.prompt,''),COALESCE(t.reasoning,''),t.id FROM keyframes k
-		JOIN turns t ON t.id=k.turn_id WHERE `+where+` ORDER BY k.seq DESC LIMIT ?`, append(args, limit)...)
+	rows, err := e.DB.Query(`SELECT k.seq,COALESCE(t.prompt,''),COALESCE(t.reasoning,''),t.id,COALESCE(s.agent,'') FROM keyframes k
+		JOIN turns t ON t.id=k.turn_id LEFT JOIN sessions s ON s.id=t.session_id WHERE `+where+` ORDER BY k.seq DESC LIMIT ?`, append(args, limit)...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("reading turns: %w", err)
 	}
@@ -480,7 +592,7 @@ func (e *Engine) handoffTurns(step int64, session string) ([]handoffTurn, int, e
 	var turns []handoffTurn
 	for rows.Next() {
 		var t handoffTurn
-		if err := rows.Scan(&t.step, &t.prompt, &t.reasoning, &t.turnID); err != nil {
+		if err := rows.Scan(&t.step, &t.prompt, &t.reasoning, &t.turnID, &t.agent); err != nil {
 			return nil, 0, err
 		}
 		turns = append([]handoffTurn{t}, turns...)
@@ -491,8 +603,9 @@ func (e *Engine) handoffTurns(step int64, session string) ([]handoffTurn, int, e
 	if session != "" && total > len(turns) {
 		// Keep the session's first prompt as the original goal.
 		var first handoffTurn
-		err := e.DB.QueryRow(`SELECT k.seq,COALESCE(t.prompt,''),'',t.id FROM keyframes k JOIN turns t ON t.id=k.turn_id
-			WHERE t.session_id=? ORDER BY k.seq LIMIT 1`, session).Scan(&first.step, &first.prompt, &first.reasoning, &first.turnID)
+		err := e.DB.QueryRow(`SELECT k.seq,COALESCE(t.prompt,''),'',t.id,COALESCE(s.agent,'') FROM keyframes k JOIN turns t ON t.id=k.turn_id
+			JOIN sessions s ON s.id=t.session_id WHERE t.session_id=? ORDER BY k.seq LIMIT 1`, session).
+			Scan(&first.step, &first.prompt, &first.reasoning, &first.turnID, &first.agent)
 		if err != nil {
 			return nil, 0, fmt.Errorf("reading first turn: %w", err)
 		}
@@ -501,24 +614,27 @@ func (e *Engine) handoffTurns(step int64, session string) ([]handoffTurn, int, e
 	return turns, total, nil
 }
 
-// handoffBase is the manifest before the session's first step, or before
-// step without a session.
-func (e *Engine) handoffBase(step int64, session string) (manifest.Manifest, error) {
-	first := step
+// handoffBase is the tree before the session's first step, or before step
+// without a session.
+func (e *Engine) handoffBase(step int64, session string) (Tree, error) {
+	first := sql.NullInt64{Int64: step, Valid: true}
 	if session != "" {
 		if err := e.DB.QueryRow(`SELECT MIN(k.seq) FROM keyframes k JOIN turns t ON t.id=k.turn_id WHERE t.session_id=?`, session).Scan(&first); err != nil {
-			return nil, fmt.Errorf("finding session start: %w", err)
+			return Tree{}, fmt.Errorf("finding session start: %w", err)
+		}
+		if !first.Valid {
+			return e.treeAt(step) // no turn of the session has finished
 		}
 	}
 	var prev int64
-	err := e.DB.QueryRow("SELECT seq FROM keyframes WHERE seq<? ORDER BY seq DESC LIMIT 1", first).Scan(&prev)
+	err := e.DB.QueryRow("SELECT seq FROM keyframes WHERE seq<? ORDER BY seq DESC LIMIT 1", first.Int64).Scan(&prev)
 	if errors.Is(err, sql.ErrNoRows) {
-		return manifest.Manifest{}, nil
+		return Tree{Files: manifest.Manifest{}}, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("finding base step: %w", err)
+		return Tree{}, fmt.Errorf("finding base step: %w", err)
 	}
-	return e.ManifestAt(prev)
+	return e.treeAt(prev)
 }
 
 // lastResponse is the turn's last assistant message, or its reasoning,
@@ -529,7 +645,12 @@ func (e *Engine) lastResponse(t handoffTurn) string {
 	if err := e.DB.QueryRow(`SELECT COALESCE(content,'') FROM messages WHERE turn_id=? AND role='assistant' ORDER BY at DESC LIMIT 1`, t.turnID).Scan(&message); err == nil && message != "" {
 		content = message
 	}
-	return strings.ReplaceAll(content, "Assistant response: ", "\n")
+	return withoutLabels(content)
+}
+
+// withoutLabels removes what is recorded before each message of an agent.
+func withoutLabels(reasoning string) string {
+	return strings.ReplaceAll(reasoning, "Assistant response: ", "\n")
 }
 
 var (
@@ -616,13 +737,14 @@ func lcsLen(a, b []string) int {
 	return prev[0]
 }
 
-func firstNonEmpty(turns []handoffTurn) string {
+// firstPrompt is the first recorded prompt, or "".
+func firstPrompt(turns []handoffTurn) string {
 	for _, t := range turns {
 		if strings.TrimSpace(t.prompt) != "" {
 			return t.prompt
 		}
 	}
-	return "(no prompt recorded)"
+	return ""
 }
 
 func clip(s string, runes int) string {

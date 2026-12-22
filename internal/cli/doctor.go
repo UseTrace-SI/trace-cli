@@ -12,6 +12,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/adapters"
 	"github.com/UseTrace-SI/trace-cli/internal/adapters/hookcmd"
 	"github.com/UseTrace-SI/trace-cli/internal/daemon"
+	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 	"github.com/UseTrace-SI/trace-cli/internal/repo"
@@ -175,6 +176,36 @@ func doctorCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			add("event spool", false, fmt.Sprintf("%d bytes waiting, near the %d byte limit; check that the daemon is running", spool.Bytes, spool.Limit))
 		default:
 			add("event spool", true, fmt.Sprintf("%d bytes waiting", spool.Bytes))
+		}
+		if spool.Failed > 0 && time.Since(spool.LastFailure) < spoolDropWarnWindow {
+			add("event processing", false, lostEvents(spool))
+		} else {
+			add("event processing", true, "no recent failures")
+		}
+
+		// Gaps are not faults of this installation: people also edit files while
+		// no agent runs. But nobody should take the recording for complete.
+		if _, err := initializedRoot(root); err == nil {
+			var gaps engine.Gaps
+			var unstored []engine.Unstored
+			e, err := engine.Open(root)
+			if err == nil {
+				if gaps, err = recentGaps(e); err == nil {
+					unstored, err = e.Unstored()
+				}
+				e.Close()
+			}
+			switch text := gapText(gaps); {
+			case err != nil:
+				add("recording gaps", false, err.Error())
+			case text != "":
+				add("recording gaps", true, "last 7 days: "+text)
+			default:
+				add("recording gaps", true, "none known in the last 7 days")
+			}
+			if len(unstored) > 0 {
+				add("files not recorded", true, unstoredText(unstored)+". Raise the limit for the recorder, or leave them out with .traceignore")
+			}
 		}
 
 		if _, err := readSyncConfig(root); err == nil {

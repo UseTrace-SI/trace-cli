@@ -2,7 +2,6 @@ package mcpserver
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"math"
 
@@ -13,7 +12,6 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/historysearch"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	traceotel "github.com/UseTrace-SI/trace-cli/internal/otel"
-	"github.com/UseTrace-SI/trace-cli/internal/restore"
 	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -61,6 +59,10 @@ type TurnOutput struct {
 	Reasoning string   `json:"reasoning"`
 	ToolCalls string   `json:"tool_calls"`
 	Files     []string `json:"files"`
+	// Unstored files changed too, but Trace could not store them.
+	// NotCredited are the changed files not known to be by this turn.
+	NotCredited []string          `json:"files_not_credited,omitempty"`
+	Unstored    []engine.Unstored `json:"files_not_stored,omitempty"`
 	// ContentTrust is "untrusted" in MCP results.
 	ContentTrust string `json:"content_trust,omitempty"`
 }
@@ -81,13 +83,19 @@ type WhyInput struct {
 	Line int    `json:"line"`
 }
 type WhyOutput struct {
-	Step       int64  `json:"step,omitempty"`
-	Agent      string `json:"agent"`
-	Prompt     string `json:"prompt,omitempty"`
-	Intent     string `json:"intent,omitempty"`
-	Message    string `json:"message,omitempty"`
-	Commit     string `json:"commit,omitempty"`
-	Confidence string `json:"confidence,omitempty"`
+	Step    int64  `json:"step,omitempty"`
+	Agent   string `json:"agent"`
+	Prompt  string `json:"prompt,omitempty"`
+	Intent  string `json:"intent,omitempty"`
+	Message string `json:"message,omitempty"`
+	Commit  string `json:"commit,omitempty"`
+	// OriginalPath is the file's name when the line was written, if it was renamed since.
+	OriginalPath string `json:"original_path,omitempty"`
+	Confidence   string `json:"confidence,omitempty"`
+	// Evidence is what ties the change to its author. Candidates are the turns
+	// that could have made it when that is not known.
+	Evidence   attribution.Evidence    `json:"evidence,omitempty"`
+	Candidates []attribution.Candidate `json:"candidates,omitempty"`
 	// ContentTrust is "untrusted" in MCP results.
 	ContentTrust string `json:"content_trust,omitempty"`
 }
@@ -206,21 +214,14 @@ func NewWithVersion(e *engine.Engine, version string) *mcp.Server {
 		out.Intent = textutil.Intent(out.Prompt)
 		out.Reasoning = e.Redactor.Text(out.Reasoning)
 		out.ToolCalls = e.Redactor.Text(out.ToolCalls)
-		current, err := e.ManifestAt(in.Step)
+		changes, err := e.StepChanges(in.Step)
 		if err != nil {
 			return nil, out, err
 		}
-		previous := manifest.Manifest{}
-		var prev int64
-		if err := e.DB.QueryRow("SELECT seq FROM keyframes WHERE seq<? ORDER BY seq DESC LIMIT 1", in.Step).Scan(&prev); err == nil {
-			previous, err = e.ManifestAt(prev)
-			if err != nil {
-				return nil, out, err
-			}
-		} else if err != sql.ErrNoRows {
+		out.Files, out.Unstored = changes.Paths(), changes.Unstored
+		if out.NotCredited, err = e.NotCredited(in.Step, out.Files); err != nil {
 			return nil, out, err
 		}
-		out.Files = restore.Plan(previous, current)
 		if len(out.Reasoning) > 4000 {
 			out.Reasoning = textutil.Truncate(out.Reasoning, 4000)
 		}
@@ -248,7 +249,7 @@ func NewWithVersion(e *engine.Engine, version string) *mcp.Server {
 		}
 		origin := origins[0]
 		return nil, WhyOutput{Step: origin.Step, Agent: origin.Agent, Prompt: e.Redactor.Text(origin.Prompt), Intent: e.Redactor.Text(origin.Intent()), Message: e.Redactor.Text(origin.Message),
-			Commit: origin.Commit, Confidence: string(origin.Confidence), ContentTrust: ContentTrust}, nil
+			Commit: origin.Commit, OriginalPath: origin.Path, Confidence: string(origin.Confidence), Evidence: origin.Evidence, Candidates: origin.Candidates, ContentTrust: ContentTrust}, nil
 	})
 	mcp.AddTool(s, &mcp.Tool{Name: "search_history", Description: "Search turn text, messages, and edited paths." + untrustedNotice}, func(_ context.Context, _ *mcp.CallToolRequest, in SearchInput) (*mcp.CallToolResult, SearchOutput, error) {
 		hits, err := historysearch.Search(e.DB.DB, historysearch.Options{

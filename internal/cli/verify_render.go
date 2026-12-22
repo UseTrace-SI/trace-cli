@@ -72,9 +72,15 @@ func (a verifyLineRange) who() string {
 }
 
 func (a verifyLineRange) proof() string {
+	if a.Evidence == "none" && a.Basis != "" {
+		return a.Basis.Reason()
+	}
 	proof := map[string]string{"recorded": "recorded here", "signed-note": "signed note", "untrusted-note": "note signed by an untrusted key",
 		"unsigned-note": "unsigned note", "imported": "another tool's record", "none": "no record"}[a.Evidence]
-	if a.Match == "inferred" {
+	switch {
+	case a.Match == "inferred" && a.Basis.Inferred():
+		proof += ", inferred: " + a.Basis.Reason()
+	case a.Match == "inferred":
 		proof += ", inferred after a Git rewrite"
 	}
 	return proof

@@ -270,7 +270,7 @@ func Parse(name string, body []byte, root string) ([]event.Event, error) {
 			response.Text = textutil.TruncateBytes(p.Turn.OutputText, 64<<10)
 			result = append(result, response.Sanitized())
 		}
-		ev.Kind = event.TurnEnd
+		ev.Kind, ev.Interrupted = event.TurnEnd, name != "TaskComplete"
 		return append(result, ev.Sanitized()), nil
 	case "SessionShutdown":
 		scan := ev

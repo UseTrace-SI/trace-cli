@@ -363,7 +363,7 @@ func runCommandWithJSON(repoPath *string, jsonOutput *bool, registerJSON bool) *
 					}
 					base.Kind = event.ToolEdit
 					_ = e.Process(base) // Unknown side effects require a fallback scan.
-					base.Kind = event.TurnEnd
+					base.Kind, base.Interrupted = event.TurnEnd, runErr != nil
 					_ = e.Process(base)
 					base.Kind = event.SessionEnd
 					_ = e.Process(base)

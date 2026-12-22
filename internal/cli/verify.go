@@ -93,8 +93,10 @@ type verifyLineRange struct {
 	// untrusted-note, unsigned-note, imported or none.
 	Evidence string `json:"evidence"`
 	// Match is exact, or inferred when the line was matched by content after
-	// Git rewrote its commit.
+	// Git rewrote its commit or tied to the turn only by when it changed.
 	Match string `json:"match,omitempty"`
+	// Basis is what ties the change to its author, or why nothing does.
+	Basis attribution.Evidence `json:"basis,omitempty"`
 }
 
 func verifyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
@@ -338,7 +340,10 @@ func (r *verifyReport) addAuthorship(src *attributionSource, base, head string) 
 
 func lineRange(path string, line int, o attribution.Origin) verifyLineRange {
 	class, agent, model := report.Classify(o)
-	out := verifyLineRange{Path: path, StartLine: line, EndLine: line, Author: class, Agent: agent, Model: model, TurnID: o.Turn(), Evidence: "none"}
+	out := verifyLineRange{Path: path, StartLine: line, EndLine: line, Author: class, Agent: agent, Model: model, TurnID: o.Turn(), Evidence: "none", Basis: o.Evidence}
+	if o.Imported != nil {
+		out.Basis = attribution.Evidence(o.Imported.Evidence)
+	}
 	switch h := o.Imported; {
 	case class == report.Unknown:
 		return out

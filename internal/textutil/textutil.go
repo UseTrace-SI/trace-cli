@@ -3,6 +3,7 @@
 package textutil
 
 import (
+	"fmt"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -52,9 +53,16 @@ const IntentRunes = 100
 // removed, cut to IntentRunes runes (ending in "…" when cut). A sentence
 // ends at ".", "?" or "!" followed by a space once at least 20 characters
 // precede it, so a short opener such as "Hi." and names such as main.go
-// are kept. The prompt is expected to be redacted already.
+// are kept. The prompt is expected to be redacted already. For one written by
+// `trace resume`, the summary is what the work was started for.
 func Intent(prompt string) string {
 	text := strings.TrimSpace(strings.ReplaceAll(prompt, "\r\n", "\n"))
+	if h, ok := ParseHandoff(text); ok {
+		text = fmt.Sprintf("Continue from step %d", h.Step)
+		if h.Goal != "" {
+			text += ": " + h.Goal
+		}
+	}
 	if i := strings.Index(text, "\n\n"); i >= 0 {
 		text = text[:i]
 	}

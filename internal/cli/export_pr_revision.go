@@ -91,7 +91,7 @@ func prFileProvenance(e *engine.Engine, target reviewTarget, f review.FileDiff) 
 		origin := origins[line]
 		entry := review.ProvenanceRange{
 			Path: path, StartLine: line, EndLine: line, Agent: redactor.Text(origin.Agent),
-			Step: origin.Step, TurnID: redactor.Text(origin.TurnID), Confidence: string(origin.Confidence),
+			Step: origin.Step, TurnID: redactor.Text(origin.TurnID), Confidence: string(origin.Confidence), Evidence: string(origin.Evidence), Reason: origin.Evidence.Reason(),
 		}
 		switch {
 		case reason != "":
@@ -102,7 +102,7 @@ func prFileProvenance(e *engine.Engine, target reviewTarget, f review.FileDiff) 
 		if n := len(ranges); n != 0 {
 			previous := &ranges[n-1]
 			if previous.EndLine+1 == line && previous.Agent == entry.Agent && previous.TurnID == entry.TurnID &&
-				previous.Step == entry.Step && previous.Confidence == entry.Confidence {
+				previous.Step == entry.Step && previous.Confidence == entry.Confidence && previous.Evidence == entry.Evidence {
 				previous.EndLine = line
 				continue
 			}

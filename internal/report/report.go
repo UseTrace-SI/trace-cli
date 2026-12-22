@@ -234,10 +234,11 @@ func Classify(o attribution.Origin) (class, agent, model string) {
 	return AI, o.Agent, export.ModelID(o.Model)
 }
 
-// Inferred reports whether a line was matched by content after Git rewrote
-// its commit, instead of recorded at it.
+// Inferred reports whether a line's origin is a conclusion instead of a
+// record: it was matched by content after Git rewrote its commit, or its change
+// is tied to the turn only by when it was made.
 func Inferred(o attribution.Origin) bool {
-	return o.Confidence == attribution.Inferred || (o.Imported != nil && o.Imported.CarriedFrom != "")
+	return o.Confidence == attribution.Inferred || (o.Imported != nil && (o.Imported.CarriedFrom != "" || o.Imported.Evidence != ""))
 }
 
 func evidence(e *Evidence, o attribution.Origin) {

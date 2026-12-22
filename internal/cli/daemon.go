@@ -161,7 +161,9 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if err := addExclude(root); err != nil {
 			logger.Error("excluding Trace data from Git", "error", err)
 		}
-		_ = e.Baseline()
+		if err := e.Baseline(); err != nil {
+			logger.Error("recording the starting state", "error", err)
+		}
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		ctx, cancel := context.WithCancel(ctx)
 		defer stop()
@@ -213,13 +215,34 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			}
 		}, time.Second)
 		defer companionWorker.Close()
+		// Files can have changed while no recorder was running. Record that
+		// before anything else, but only once new changes are watched too.
+		watching := make(chan struct{})
+		watchStarted := sync.OnceFunc(func() { close(watching) })
+		catchUp := sync.OnceFunc(func() {
+			<-watching
+			if err := e.CatchUp(); err != nil {
+				logger.Error("recording changes made while Trace was not running", "error", err)
+			}
+		})
 		process := func(ev event.Event) error {
 			if userstate.DisabledFor(ev.Agent) {
 				return nil
 			}
+			catchUp()
 			err := e.Process(ev)
 			if err == nil && gitx.NotesEnabled(root) {
 				writeDaemonNotes(e, root, ev, logger)
+			}
+			// A commit made during the turn that just ended can have been
+			// described before all its changes were settled.
+			for _, sha := range e.RedescribedCommits() {
+				if !gitx.NotesEnabled(root) {
+					break
+				}
+				if _, err := notes.Refresh(e.DB, e.Blobs, root, sha, policyRequiresSignedNotes(root, sha)); err != nil {
+					logger.Error("correcting commit note", "commit", sha, "error", err)
+				}
 			}
 			if err == nil && (ev.Kind == event.TurnEnd || ev.Kind == event.SessionEnd) {
 				companionWorker.Notify()
@@ -234,6 +257,7 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return err
 		}
 		sources := newSessionSources(process)
+		sources.settle = func() { waitForSpool(ctx, dir) }
 		if err := daemon.WriteDaemonIdentity(dir); err != nil {
 			return err
 		}
@@ -250,21 +274,31 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if err := watch.RunWithOptions(ctx, root, func(paths []string) {
+			defer watchStarted() // also when watching fails
+			if err := watch.RunWithOptions(ctx, root, func(changed map[string]time.Time) {
 				if !watchedCaptureAllowed(e) {
 					return
 				}
-				if err := e.RecordChanges(paths); err != nil {
+				catchUp()
+				if err := e.RecordChangesAt(changed); err != nil {
 					logger.Error("recording file changes", "error", err)
 				}
 			}, watch.Options{
 				Logger:     logger,
+				Watching:   watchStarted,
 				OnOverflow: onOverflow,
 			}); err != nil {
 				logger.Error("watcher stopped", "error", err)
 				onOverflow(err)
 			}
 		}()
+		if !userstate.Disabled() {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				catchUp()
+			}()
+		}
 		syncWake := make(chan struct{}, 1)
 		wg.Add(1)
 		go func() {

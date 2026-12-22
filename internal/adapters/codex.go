@@ -2,13 +2,19 @@ package adapters
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
+
+	"github.com/UseTrace-SI/trace-cli/internal/adapters/transcriptio"
 
 	"github.com/UseTrace-SI/trace-cli/internal/adapters/codex"
 	"github.com/UseTrace-SI/trace-cli/internal/adapters/codexhook"
 	"github.com/UseTrace-SI/trace-cli/internal/event"
+	"github.com/UseTrace-SI/trace-cli/internal/manifest"
+	"github.com/UseTrace-SI/trace-cli/internal/repo"
 )
 
 // codexAdapter receives Codex hooks; per repository, the daemon reads
@@ -31,7 +37,7 @@ func (codexAdapter) Capabilities() Capabilities {
 		Subagents:   Yes,
 		Usage:       Yes,
 		Snapshots:   Yes,
-		Limits:      "In one repository Trace reads Codex's session file, which names tools but not files, so each turn's files come from a scan. User-level hooks report files. Sessions started with --ephemeral are not recorded.",
+		Limits:      "Codex names the files of its patches, but not those its shell commands write: these are credited by the time the command ran. Sessions started with --ephemeral are not recorded.",
 	}
 }
 
@@ -55,6 +61,85 @@ func (codexAdapter) DecodeHook(c *HookCall, body []byte, root string) ([]event.E
 func (codexAdapter) EnableMarker() Marker {
 	return Marker{File: "codex.enabled", Label: "Codex", RemovedByUninstall: true}
 }
+
+// TranscriptStart: the turn's part of the session file is what was written
+// after the turn started.
+func (codexAdapter) TranscriptStart(path string, from, at int64) (string, int64) {
+	return "", transcriptio.OffsetAt(path, from, at)
+}
+
+func (codexAdapter) ReadTranscript(path string, offset, until int64, root string) (TranscriptTurn, int64) {
+	turn, next, _ := codexAdapter{}.ReadTranscriptCursor(path, offset, until, "", root)
+	return turn, next
+}
+
+// ReadTranscriptCursor: hooks report neither the time a command took nor the
+// tokens used. The session file has both, and it says where each turn ends.
+func (codexAdapter) ReadTranscriptCursor(path string, offset, _ int64, state, root string) (TranscriptTurn, int64, string) {
+	recorded, next, state, err := codex.ReadTurn(path, offset, state, root)
+	if err != nil || len(recorded.Events) == 0 {
+		return TranscriptTurn{}, next, state
+	}
+	turn := TranscriptTurn{Reasoning: codex.Notes(recorded.Events), Running: recorded.Running}
+	type tool struct {
+		Name string `json:"name"`
+		Path string `json:"path,omitempty"`
+	}
+	var tools []tool
+	var read []string
+	for _, ev := range recorded.Events {
+		var paths []string
+		for _, path := range ev.Paths {
+			if rel, err := repo.RelativePath(root, path); err == nil && !manifest.Excluded(rel) {
+				paths = append(paths, rel)
+			}
+		}
+		switch ev.Kind {
+		case event.TurnStart:
+			if turn.Prompt == "" {
+				turn.Prompt, turn.PromptAt = ev.Prompt, ev.At
+			} else {
+				turn.Prompt += "\n\n" + ev.Prompt
+			}
+		case event.ToolEdit:
+			call := ToolCall{From: ev.At - ev.DurationMS, To: ev.At}
+			if len(ev.Paths) == 0 {
+				turn.HasCommand = true
+				turn.Calls = append(turn.Calls, call)
+				tools = append(tools, tool{Name: ev.ToolName})
+			}
+			for _, path := range paths {
+				call.Path = path
+				turn.Calls = append(turn.Calls, call)
+				tools = append(tools, tool{ev.ToolName, path})
+				turn.WrittenPaths = append(turn.WrittenPaths, path)
+			}
+		case event.FileRead:
+			read = append(read, paths...)
+		case event.TurnEnd:
+			turn.Model, turn.AllCalls = ev.Model, ev.AllCalls
+			turn.TokensIn, turn.TokensOut = ev.TokensIn, ev.TokensOut
+			turn.CacheReadTokens, turn.CacheWriteTokens, turn.ReasoningTokens = ev.CacheReadTokens, ev.CacheWriteTokens, ev.ReasoningTokens
+			turn.Finished, turn.LastAt = recorded.Over && !ev.Interrupted, ev.At
+		}
+	}
+	slices.Sort(turn.WrittenPaths)
+	turn.WrittenPaths = slices.Compact(turn.WrittenPaths)
+	slices.Sort(read)
+	turn.ToolCalls, turn.FilesRead = encodeList(tools), encodeList(slices.Compact(read))
+	return turn, next, state
+}
+
+func encodeList[T any](list []T) string {
+	if len(list) == 0 {
+		return ""
+	}
+	b, _ := json.Marshal(list) // strings always encode
+	return string(b)
+}
+
+// ResponseInReasoning: the Stop hook sends the response as an event.
+func (codexAdapter) ResponseInReasoning() bool { return false }
 
 // StartSessionReader tails the rollouts in the Codex home's sessions
 // directory.

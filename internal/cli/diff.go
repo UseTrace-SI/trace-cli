@@ -6,7 +6,6 @@ import (
 	"strconv"
 
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
-	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	"github.com/spf13/cobra"
 )
 
@@ -30,44 +29,36 @@ func diffCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return err
 		}
 		defer e.Close()
-		ma, err := e.ManifestAt(a)
+		changes, err := e.Compare(a, b)
 		if err != nil {
-			return fmt.Errorf("loading step %d: %w", a, err)
-		}
-		mb, err := e.ManifestAt(b)
-		if err != nil {
-			return fmt.Errorf("loading step %d: %w", b, err)
-		}
-		added, modified, deleted := manifest.Diff(ma, mb)
-		result := map[string]any{
-			"from":     a,
-			"to":       b,
-			"added":    added,
-			"modified": modified,
-			"deleted":  deleted,
+			return err
 		}
 		if *jsonOutput {
+			result := map[string]any{"from": a, "to": b, "added": changes.Added, "modified": changes.Modified, "deleted": changes.Deleted}
+			if len(changes.Unstored) > 0 {
+				result["files_not_stored"] = changes.Unstored
+			}
 			return json.NewEncoder(c.OutOrStdout()).Encode(result)
 		}
-		if len(added) == 0 && len(modified) == 0 && len(deleted) == 0 {
+		if len(changes.Paths())+len(changes.Unstored) == 0 {
 			_, err = fmt.Fprintf(c.OutOrStdout(), "No file changes between step %d and step %d.\n", a, b)
 			return err
 		}
-		for _, p := range added {
+		for _, p := range changes.Added {
 			if _, err := fmt.Fprintf(c.OutOrStdout(), "A  %s\n", p); err != nil {
 				return err
 			}
 		}
-		for _, p := range modified {
+		for _, p := range changes.Modified {
 			if _, err := fmt.Fprintf(c.OutOrStdout(), "M  %s\n", p); err != nil {
 				return err
 			}
 			if content {
-				oldText, _, err := blobTextLimited(e.Blobs, ma[p].Hash)
+				oldText, _, err := blobTextLimited(e.Blobs, changes.Before[p].Hash)
 				if err != nil {
 					return err
 				}
-				newText, _, err := blobTextLimited(e.Blobs, mb[p].Hash)
+				newText, _, err := blobTextLimited(e.Blobs, changes.After[p].Hash)
 				if err != nil {
 					return err
 				}
@@ -78,8 +69,13 @@ func diffCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				}
 			}
 		}
-		for _, p := range deleted {
+		for _, p := range changes.Deleted {
 			if _, err := fmt.Fprintf(c.OutOrStdout(), "D  %s\n", p); err != nil {
+				return err
+			}
+		}
+		for _, file := range changes.Unstored {
+			if _, err := fmt.Fprintf(c.OutOrStdout(), "?  %s: changed, but not recorded\n", file); err != nil {
 				return err
 			}
 		}

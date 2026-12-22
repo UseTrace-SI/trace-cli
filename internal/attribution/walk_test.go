@@ -55,11 +55,12 @@ func historyFixture(t *testing.T, baseline map[string]string, ops []recordedOp) 
 			exec("INSERT INTO turns(id,session_id,seq,prompt,started_at) VALUES(?,?,?,?,?)", op.turn, "s", len(turns), "prompt "+op.turn, op.at)
 		}
 		var turn any
+		source := SourceWatcher
 		if op.turn != "" {
-			turn = op.turn
+			turn, source = op.turn, SourceTool
 		}
 		exec("INSERT INTO ops(id,turn_id,path,kind,before_hash,after_hash,source,at) VALUES(?,?,?,?,?,?,?,?)",
-			fmt.Sprintf("op%02d", i), turn, "f.go", "modify", put(op.before), put(op.after), "watcher", op.at)
+			fmt.Sprintf("op%02d", i), turn, "f.go", "modify", put(op.before), put(op.after), source, op.at)
 	}
 	if baseline != nil {
 		m := manifest.Manifest{}
@@ -112,7 +113,7 @@ func TestWalkAttribution(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db, bs := historyFixture(t, tc.baseline, tc.ops)
-			w := newWalker(db, bs)
+			w := newWalker(db, bs, "")
 			verdicts, err := w.walk("f.go", tc.current, []int{tc.line}, 0, tc.all)
 			if err != nil {
 				t.Fatal(err)
@@ -135,7 +136,7 @@ func TestWalkAttribution(t *testing.T) {
 
 func TestWalkRejectsLinesOutsideText(t *testing.T) {
 	db, bs := historyFixture(t, nil, []recordedOp{{"t1", "a\n", "a\nb\n", 1}})
-	verdicts, err := newWalker(db, bs).walk("f.go", "a\nb\n", []int{0, 3, 2}, 0, false)
+	verdicts, err := newWalker(db, bs, "").walk("f.go", "a\nb\n", []int{0, 3, 2}, 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}

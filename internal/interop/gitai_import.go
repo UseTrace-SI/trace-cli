@@ -187,11 +187,11 @@ func safeNoteText(value string) bool {
 const createStaging = `CREATE TEMP TABLE notes_import (
 		commit_sha TEXT NOT NULL, path TEXT NOT NULL, start_line INTEGER NOT NULL, end_line INTEGER NOT NULL,
 		contributor TEXT NOT NULL, tool TEXT NOT NULL, model TEXT NOT NULL, conversation TEXT NOT NULL,
-		signature TEXT NOT NULL, signer TEXT NOT NULL, carried_from TEXT NOT NULL, intent TEXT NOT NULL,
+		signature TEXT NOT NULL, signer TEXT NOT NULL, carried_from TEXT NOT NULL, intent TEXT NOT NULL, evidence TEXT NOT NULL,
 		PRIMARY KEY(commit_sha,path,start_line,end_line,conversation)) WITHOUT ROWID`
 
 const insertStaging = `INSERT OR IGNORE INTO temp.notes_import
-		(commit_sha,path,start_line,end_line,contributor,tool,model,conversation,signature,signer,carried_from,intent) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`
+		(commit_sha,path,start_line,end_line,contributor,tool,model,conversation,signature,signer,carried_from,intent,evidence) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`
 
 // stageHint stages h unless its path is a credential, ignored, unportable
 // or unsafe to show.
@@ -200,7 +200,7 @@ func stageHint(ctx context.Context, insert *sql.Stmt, h Hint) error {
 		return nil
 	}
 	_, err := insert.ExecContext(ctx, h.Commit, h.Path, h.StartLine, h.EndLine,
-		h.Contributor, safeNoteLabel(h.Tool), safeNoteLabel(h.Model), h.Session, h.Signature, h.Signer, h.CarriedFrom, h.Intent)
+		h.Contributor, safeNoteLabel(h.Tool), safeNoteLabel(h.Model), h.Session, h.Signature, h.Signer, h.CarriedFrom, h.Intent, safeNoteLabel(h.Evidence))
 	return err
 }
 
@@ -379,14 +379,14 @@ func replaceNotes(ctx context.Context, tx *sql.Tx, source string, report *Report
 		return err
 	}
 	saved, err := tx.ExecContext(ctx, `INSERT INTO imported_attributions
-		(source,commit_sha,path,start_line,end_line,contributor,tool,model,conversation,signature,signer,carried_from,intent,imported_at)
-		SELECT ?,commit_sha,path,start_line,end_line,contributor,tool,model,conversation,signature,signer,carried_from,intent,? FROM temp.notes_import WHERE true
+		(source,commit_sha,path,start_line,end_line,contributor,tool,model,conversation,signature,signer,carried_from,intent,evidence,imported_at)
+		SELECT ?,commit_sha,path,start_line,end_line,contributor,tool,model,conversation,signature,signer,carried_from,intent,evidence,? FROM temp.notes_import WHERE true
 		ON CONFLICT(source,commit_sha,path,start_line,end_line,conversation) DO UPDATE SET
 		contributor=excluded.contributor, tool=excluded.tool, model=excluded.model,
-		signature=excluded.signature, signer=excluded.signer, carried_from=excluded.carried_from, intent=excluded.intent, imported_at=excluded.imported_at
+		signature=excluded.signature, signer=excluded.signer, carried_from=excluded.carried_from, intent=excluded.intent, evidence=excluded.evidence, imported_at=excluded.imported_at
 		WHERE (imported_attributions.contributor,imported_attributions.tool,imported_attributions.model,
-		       imported_attributions.signature,imported_attributions.signer,imported_attributions.carried_from,imported_attributions.intent)
-			IS NOT (excluded.contributor,excluded.tool,excluded.model,excluded.signature,excluded.signer,excluded.carried_from,excluded.intent)`, source, time.Now().UnixMilli())
+		       imported_attributions.signature,imported_attributions.signer,imported_attributions.carried_from,imported_attributions.intent,imported_attributions.evidence)
+			IS NOT (excluded.contributor,excluded.tool,excluded.model,excluded.signature,excluded.signer,excluded.carried_from,excluded.intent,excluded.evidence)`, source, time.Now().UnixMilli())
 	if err != nil {
 		return err
 	}

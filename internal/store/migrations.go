@@ -53,10 +53,9 @@ func migrateVersion(db *sql.DB, version int, fn func(*sql.Tx) error) error {
 	return nil
 }
 
-const (
-	latestSchemaVersion    = 31
-	recordedSchemaVersions = 30 // version 1 plus versions 3..31
-)
+// latestSchemaVersion is the last migration below. An existing database gets
+// only the migrations up to it.
+const latestSchemaVersion = 33
 
 func hasSchemaVersion(db *sql.DB, version int) (bool, error) {
 	var n int
@@ -67,11 +66,9 @@ func hasSchemaVersion(db *sql.DB, version int) (bool, error) {
 }
 
 func isSchemaCurrent(db *sql.DB) bool {
-	var count, maxVer int
-	err := db.QueryRow(`SELECT COUNT(*), COALESCE(MAX(version), 0) FROM schema_version
-		WHERE version IN (1,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31)`).
-		Scan(&count, &maxVer)
-	return err == nil && count == recordedSchemaVersions && maxVer == latestSchemaVersion
+	var count int
+	err := db.QueryRow("SELECT COUNT(*) FROM schema_version WHERE version BETWEEN 1 AND ?", latestSchemaVersion).Scan(&count)
+	return err == nil && count == latestSchemaVersion-1 // there is no version 2
 }
 
 func migrate(db *sql.DB) error {
@@ -757,6 +754,31 @@ INSERT OR IGNORE INTO schema_version(version) VALUES(24);`); err != nil {
 			return err
 		}); err != nil {
 			return fmt.Errorf("adding eval input state: %w", err)
+		}
+	}
+	// Every hook looks up a session's turns, and the end of a turn the changes
+	// made while it ran and the files that could not be stored. Rows of turns
+	// are long, so a full scan is slow. Notes can say that a line is tied to a
+	// turn only by when it changed.
+	ok33, err := hasSchemaVersion(db, 33)
+	if err != nil {
+		return fmt.Errorf("checking turn index migration: %w", err)
+	}
+	if !ok33 {
+		if err := migrateVersion(db, 33, func(tx *sql.Tx) error {
+			if _, err := tx.Exec(`CREATE INDEX IF NOT EXISTS turns_session ON turns(session_id,started_at,ended_at);
+				CREATE INDEX IF NOT EXISTS ops_at ON ops(at);
+				CREATE INDEX IF NOT EXISTS ops_unrecorded ON ops(path,at) WHERE source='unrecorded';`); err != nil {
+				return err
+			}
+			present, err := hasColumn(tx, "imported_attributions", "evidence")
+			if err != nil || present {
+				return err
+			}
+			_, err = tx.Exec("ALTER TABLE imported_attributions ADD COLUMN evidence TEXT NOT NULL DEFAULT ''")
+			return err
+		}); err != nil {
+			return fmt.Errorf("adding turn indexes and note evidence: %w", err)
 		}
 	}
 	return nil

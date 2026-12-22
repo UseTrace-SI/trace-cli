@@ -1318,7 +1318,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"auggie\",\"agent_session_id\":\"aug-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"auggie\",\"agent_session_id\":\"aug-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"session_end\",\"agent\":\"auggie\",\"agent_session_id\":\"aug-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"auggie\",\"agent_session_id\":\"aug-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"auggie\",\"agent_session_id\":\"aug-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true},{\"kind\":\"session_end\",\"agent\":\"auggie\",\"agent_session_id\":\"aug-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
     }
   },
   "batch/auggie/SessionStart#0": {
@@ -1448,7 +1448,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"claude-code\",\"agent_session_id\":\"cc-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"tool_name\":\"Write\",\"paths\":[\"{{BASE}}/batch/a.go\"]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"claude-code\",\"agent_session_id\":\"cc-1\",\"subagent_id\":\"child\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"tool_name\":\"Write\",\"paths\":[\"{{BASE}}/batch/a.go\"]}\n"
     }
   },
   "batch/claude-code/PostToolUse#6": {
@@ -1502,7 +1502,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"claude-code\",\"agent_session_id\":\"cc-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"claude-code\",\"agent_session_id\":\"cc-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"session_end\",\"agent\":\"claude-code\",\"agent_session_id\":\"cc-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"claude-code\",\"agent_session_id\":\"cc-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"claude-code\",\"agent_session_id\":\"cc-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true},{\"kind\":\"session_end\",\"agent\":\"claude-code\",\"agent_session_id\":\"cc-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
     }
   },
   "batch/claude-code/SessionEnd#1": {
@@ -1514,7 +1514,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"copilot\",\"agent_session_id\":\"cp-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":1767225603000},{\"kind\":\"turn_end\",\"agent\":\"copilot\",\"agent_session_id\":\"cp-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":1767225603000},{\"kind\":\"session_end\",\"agent\":\"copilot\",\"agent_session_id\":\"cp-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":1767225603000}]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"copilot\",\"agent_session_id\":\"cp-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":1767225603000},{\"kind\":\"turn_end\",\"agent\":\"copilot\",\"agent_session_id\":\"cp-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":1767225603000,\"interrupted\":true},{\"kind\":\"session_end\",\"agent\":\"copilot\",\"agent_session_id\":\"cp-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":1767225603000}]}\n"
     }
   },
   "batch/claude-code/SessionStart#0": {
@@ -1604,7 +1604,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"claude-code\",\"agent_session_id\":\"cc-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"claude-code\",\"agent_session_id\":\"cc-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"claude-code\",\"agent_session_id\":\"cc-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true},{\"kind\":\"turn_end\",\"agent\":\"claude-code\",\"agent_session_id\":\"cc-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true}]}\n"
     }
   },
   "batch/claude-code/UserPromptSubmit#0": {
@@ -1741,7 +1741,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"cline\",\"agent_session_id\":\"task-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"cline\",\"agent_session_id\":\"task-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"session_end\",\"agent\":\"cline\",\"agent_session_id\":\"task-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"cline\",\"agent_session_id\":\"task-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"cline\",\"agent_session_id\":\"task-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true},{\"kind\":\"session_end\",\"agent\":\"cline\",\"agent_session_id\":\"task-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
     }
   },
   "batch/cline/TaskCancel#0": {
@@ -1753,7 +1753,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"cline\",\"agent_session_id\":\"task-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"cline\",\"agent_session_id\":\"task-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"cline\",\"agent_session_id\":\"task-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"cline\",\"agent_session_id\":\"task-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true}]}\n"
     }
   },
   "batch/cline/TaskComplete#0": {
@@ -1786,7 +1786,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"cline\",\"agent_session_id\":\"task-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"cline\",\"agent_session_id\":\"task-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"cline\",\"agent_session_id\":\"task-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"cline\",\"agent_session_id\":\"task-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true}]}\n"
     }
   },
   "batch/cline/TaskResume#0": {
@@ -1933,7 +1933,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"codex\",\"agent_session_id\":\"cx-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"codex\",\"agent_session_id\":\"cx-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"codex\",\"agent_session_id\":\"cx-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"codex\",\"agent_session_id\":\"cx-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true}]}\n"
     }
   },
   "batch/codex/PostToolUse#0": {
@@ -2255,7 +2255,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"copilot\",\"agent_session_id\":\"cop-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"copilot\",\"agent_session_id\":\"cop-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"session_end\",\"agent\":\"copilot\",\"agent_session_id\":\"cop-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"copilot\",\"agent_session_id\":\"cop-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"copilot\",\"agent_session_id\":\"cop-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true},{\"kind\":\"session_end\",\"agent\":\"copilot\",\"agent_session_id\":\"cop-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
     }
   },
   "batch/copilot-global/sessionStart#0": {
@@ -2401,7 +2401,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"copilot\",\"agent_session_id\":\"cop-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"copilot\",\"agent_session_id\":\"cop-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"session_end\",\"agent\":\"copilot\",\"agent_session_id\":\"cop-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"copilot\",\"agent_session_id\":\"cop-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"copilot\",\"agent_session_id\":\"cop-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true},{\"kind\":\"session_end\",\"agent\":\"copilot\",\"agent_session_id\":\"cop-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
     }
   },
   "batch/copilot/sessionStart#0": {
@@ -2679,7 +2679,7 @@
     "stdout": "{}\n",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"cursor\",\"agent_session_id\":\"conv-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"cursor\",\"agent_session_id\":\"conv-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"session_end\",\"agent\":\"cursor\",\"agent_session_id\":\"conv-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"cursor\",\"agent_session_id\":\"conv-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"cursor\",\"agent_session_id\":\"conv-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true},{\"kind\":\"session_end\",\"agent\":\"cursor\",\"agent_session_id\":\"conv-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
     }
   },
   "batch/cursor-global/sessionStart#0": {
@@ -2841,7 +2841,7 @@
     "stdout": "{}\n",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"cursor\",\"agent_session_id\":\"conv-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"cursor\",\"agent_session_id\":\"conv-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"session_end\",\"agent\":\"cursor\",\"agent_session_id\":\"conv-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"cursor\",\"agent_session_id\":\"conv-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"cursor\",\"agent_session_id\":\"conv-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true},{\"kind\":\"session_end\",\"agent\":\"cursor\",\"agent_session_id\":\"conv-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
     }
   },
   "batch/cursor/sessionStart#0": {
@@ -3011,7 +3011,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"factory\",\"agent_session_id\":\"fac-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"factory\",\"agent_session_id\":\"fac-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"session_end\",\"agent\":\"factory\",\"agent_session_id\":\"fac-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"factory\",\"agent_session_id\":\"fac-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"factory\",\"agent_session_id\":\"fac-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true},{\"kind\":\"session_end\",\"agent\":\"factory\",\"agent_session_id\":\"fac-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
     }
   },
   "batch/factory-global/SessionStart#0": {
@@ -3193,7 +3193,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"factory\",\"agent_session_id\":\"fac-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"factory\",\"agent_session_id\":\"fac-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"session_end\",\"agent\":\"factory\",\"agent_session_id\":\"fac-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"factory\",\"agent_session_id\":\"fac-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"factory\",\"agent_session_id\":\"fac-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true},{\"kind\":\"session_end\",\"agent\":\"factory\",\"agent_session_id\":\"fac-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
     }
   },
   "batch/factory/SessionStart#0": {
@@ -3491,7 +3491,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"goose\",\"agent_session_id\":\"goose-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"goose\",\"agent_session_id\":\"goose-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"session_end\",\"agent\":\"goose\",\"agent_session_id\":\"goose-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"goose\",\"agent_session_id\":\"goose-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"goose\",\"agent_session_id\":\"goose-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true},{\"kind\":\"session_end\",\"agent\":\"goose\",\"agent_session_id\":\"goose-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
     }
   },
   "batch/goose/SessionStart#0": {
@@ -3726,7 +3726,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"hermes\",\"agent_session_id\":\"her-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"hermes\",\"agent_session_id\":\"her-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"hermes\",\"agent_session_id\":\"her-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"hermes\",\"agent_session_id\":\"her-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true}]}\n"
     }
   },
   "batch/hermes/on_session_finalize#0": {
@@ -3738,7 +3738,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"hermes\",\"agent_session_id\":\"her-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"hermes\",\"agent_session_id\":\"her-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"session_end\",\"agent\":\"hermes\",\"agent_session_id\":\"her-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"hermes\",\"agent_session_id\":\"her-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"hermes\",\"agent_session_id\":\"her-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true},{\"kind\":\"session_end\",\"agent\":\"hermes\",\"agent_session_id\":\"her-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
     }
   },
   "batch/hermes/post_llm_call#0": {
@@ -4131,7 +4131,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"kimi\",\"agent_session_id\":\"kimi-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"kimi\",\"agent_session_id\":\"kimi-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"kimi\",\"agent_session_id\":\"kimi-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"kimi\",\"agent_session_id\":\"kimi-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true}]}\n"
     }
   },
   "batch/kimi/PostToolUse#0": {
@@ -4233,7 +4233,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"kimi\",\"agent_session_id\":\"kimi-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"kimi\",\"agent_session_id\":\"kimi-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"session_end\",\"agent\":\"kimi\",\"agent_session_id\":\"kimi-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"kimi\",\"agent_session_id\":\"kimi-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"kimi\",\"agent_session_id\":\"kimi-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true},{\"kind\":\"session_end\",\"agent\":\"kimi\",\"agent_session_id\":\"kimi-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
     }
   },
   "batch/kimi/SessionStart#0": {
@@ -4282,7 +4282,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"kimi\",\"agent_session_id\":\"kimi-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"kimi\",\"agent_session_id\":\"kimi-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"kimi\",\"agent_session_id\":\"kimi-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"kimi\",\"agent_session_id\":\"kimi-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true}]}\n"
     }
   },
   "batch/kimi/UserPromptSubmit#0": {
@@ -4341,7 +4341,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"kiro\",\"agent_session_id\":\"kiro-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"kiro\",\"agent_session_id\":\"kiro-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"kiro\",\"agent_session_id\":\"kiro-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"kiro\",\"agent_session_id\":\"kiro-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true}]}\n"
     }
   },
   "batch/kiro-global/PostToolUse#0": {
@@ -4553,7 +4553,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"kiro\",\"agent_session_id\":\"kiro-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"kiro\",\"agent_session_id\":\"kiro-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"kiro\",\"agent_session_id\":\"kiro-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"kiro\",\"agent_session_id\":\"kiro-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true}]}\n"
     }
   },
   "batch/kiro/PostToolUse#0": {
@@ -5130,7 +5130,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"openclaude\",\"agent_session_id\":\"oc-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"tool_name\":\"Write\",\"paths\":[\"{{BASE}}/batch/a.go\"]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"openclaude\",\"agent_session_id\":\"oc-1\",\"subagent_id\":\"child\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"tool_name\":\"Write\",\"paths\":[\"{{BASE}}/batch/a.go\"]}\n"
     }
   },
   "batch/openclaude/PostToolUse#2": {
@@ -5163,7 +5163,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"openclaude\",\"agent_session_id\":\"oc-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"openclaude\",\"agent_session_id\":\"oc-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"session_end\",\"agent\":\"openclaude\",\"agent_session_id\":\"oc-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"openclaude\",\"agent_session_id\":\"oc-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"openclaude\",\"agent_session_id\":\"oc-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true},{\"kind\":\"session_end\",\"agent\":\"openclaude\",\"agent_session_id\":\"oc-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
     }
   },
   "batch/openclaude/SessionStart#0": {
@@ -5221,7 +5221,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"openclaude\",\"agent_session_id\":\"oc-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"openclaude\",\"agent_session_id\":\"oc-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"openclaude\",\"agent_session_id\":\"oc-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true},{\"kind\":\"turn_end\",\"agent\":\"openclaude\",\"agent_session_id\":\"oc-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true}]}\n"
     }
   },
   "batch/openclaude/UserPromptSubmit#0": {
@@ -5745,7 +5745,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"openhands\",\"agent_session_id\":\"oh-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"openhands\",\"agent_session_id\":\"oh-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"session_end\",\"agent\":\"openhands\",\"agent_session_id\":\"oh-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"openhands\",\"agent_session_id\":\"oh-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"openhands\",\"agent_session_id\":\"oh-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true},{\"kind\":\"session_end\",\"agent\":\"openhands\",\"agent_session_id\":\"oh-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
     }
   },
   "batch/openhands/SessionStart#0": {
@@ -6319,7 +6319,7 @@
     "stdout": "{}\n",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"session_end\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true},{\"kind\":\"session_end\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
     }
   },
   "batch/qwen-global/SessionStart#0": {
@@ -6384,7 +6384,7 @@
     "stdout": "{}\n",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true}]}\n"
     }
   },
   "batch/qwen-global/UserPromptSubmit#0": {
@@ -6499,7 +6499,7 @@
     "stdout": "{}\n",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"session_end\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true},{\"kind\":\"session_end\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
     }
   },
   "batch/qwen/SessionStart#0": {
@@ -6564,7 +6564,7 @@
     "stdout": "{}\n",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"}]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"events\":[{\"kind\":\"tool_edit\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\"},{\"kind\":\"turn_end\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"interrupted\":true}]}\n"
     }
   },
   "batch/qwen/UserPromptSubmit#0": {
@@ -9329,7 +9329,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"auggie\",\"agent_session_id\":\"aug-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"auggie\",\"agent_session_id\":\"aug-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"session_end\",\"agent\":\"auggie\",\"agent_session_id\":\"aug-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"auggie\",\"agent_session_id\":\"aug-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"auggie\",\"agent_session_id\":\"aug-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"interrupted\":true}\n{\"kind\":\"session_end\",\"agent\":\"auggie\",\"agent_session_id\":\"aug-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
     }
   },
   "legacy/auggie/SessionStart#0": {
@@ -9459,7 +9459,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"claude-code\",\"agent_session_id\":\"cc-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"tool_name\":\"Write\",\"paths\":[\"{{BASE}}/legacy/a.go\"]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"claude-code\",\"agent_session_id\":\"cc-1\",\"subagent_id\":\"child\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"tool_name\":\"Write\",\"paths\":[\"{{BASE}}/legacy/a.go\"]}\n"
     }
   },
   "legacy/claude-code/PostToolUse#6": {
@@ -9513,7 +9513,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"claude-code\",\"agent_session_id\":\"cc-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"claude-code\",\"agent_session_id\":\"cc-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"session_end\",\"agent\":\"claude-code\",\"agent_session_id\":\"cc-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"claude-code\",\"agent_session_id\":\"cc-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"claude-code\",\"agent_session_id\":\"cc-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"interrupted\":true}\n{\"kind\":\"session_end\",\"agent\":\"claude-code\",\"agent_session_id\":\"cc-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
     }
   },
   "legacy/claude-code/SessionEnd#1": {
@@ -9525,7 +9525,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"copilot\",\"agent_session_id\":\"cp-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":1767225603000}\n{\"kind\":\"turn_end\",\"agent\":\"copilot\",\"agent_session_id\":\"cp-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":1767225603000}\n{\"kind\":\"session_end\",\"agent\":\"copilot\",\"agent_session_id\":\"cp-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":1767225603000}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"copilot\",\"agent_session_id\":\"cp-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":1767225603000}\n{\"kind\":\"turn_end\",\"agent\":\"copilot\",\"agent_session_id\":\"cp-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":1767225603000,\"interrupted\":true}\n{\"kind\":\"session_end\",\"agent\":\"copilot\",\"agent_session_id\":\"cp-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":1767225603000}\n"
     }
   },
   "legacy/claude-code/SessionStart#0": {
@@ -9615,7 +9615,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"claude-code\",\"agent_session_id\":\"cc-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"claude-code\",\"agent_session_id\":\"cc-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"claude-code\",\"agent_session_id\":\"cc-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"interrupted\":true}\n{\"kind\":\"turn_end\",\"agent\":\"claude-code\",\"agent_session_id\":\"cc-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"interrupted\":true}\n"
     }
   },
   "legacy/claude-code/UserPromptSubmit#0": {
@@ -9752,7 +9752,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"cline\",\"agent_session_id\":\"task-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"cline\",\"agent_session_id\":\"task-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"session_end\",\"agent\":\"cline\",\"agent_session_id\":\"task-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"cline\",\"agent_session_id\":\"task-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"cline\",\"agent_session_id\":\"task-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"interrupted\":true}\n{\"kind\":\"session_end\",\"agent\":\"cline\",\"agent_session_id\":\"task-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
     }
   },
   "legacy/cline/TaskCancel#0": {
@@ -9764,7 +9764,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"cline\",\"agent_session_id\":\"task-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"cline\",\"agent_session_id\":\"task-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"cline\",\"agent_session_id\":\"task-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"cline\",\"agent_session_id\":\"task-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"interrupted\":true}\n"
     }
   },
   "legacy/cline/TaskComplete#0": {
@@ -9797,7 +9797,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"cline\",\"agent_session_id\":\"task-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"cline\",\"agent_session_id\":\"task-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"cline\",\"agent_session_id\":\"task-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"cline\",\"agent_session_id\":\"task-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"interrupted\":true}\n"
     }
   },
   "legacy/cline/TaskResume#0": {
@@ -9944,7 +9944,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"codex\",\"agent_session_id\":\"cx-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"codex\",\"agent_session_id\":\"cx-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"codex\",\"agent_session_id\":\"cx-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"codex\",\"agent_session_id\":\"cx-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"interrupted\":true}\n"
     }
   },
   "legacy/codex/PostToolUse#0": {
@@ -10266,7 +10266,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"copilot\",\"agent_session_id\":\"cop-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"copilot\",\"agent_session_id\":\"cop-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"session_end\",\"agent\":\"copilot\",\"agent_session_id\":\"cop-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"copilot\",\"agent_session_id\":\"cop-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"copilot\",\"agent_session_id\":\"cop-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"interrupted\":true}\n{\"kind\":\"session_end\",\"agent\":\"copilot\",\"agent_session_id\":\"cop-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
     }
   },
   "legacy/copilot/sessionStart#0": {
@@ -10544,7 +10544,7 @@
     "stdout": "{}\n",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"cursor\",\"agent_session_id\":\"conv-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"cursor\",\"agent_session_id\":\"conv-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"session_end\",\"agent\":\"cursor\",\"agent_session_id\":\"conv-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"cursor\",\"agent_session_id\":\"conv-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"cursor\",\"agent_session_id\":\"conv-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"interrupted\":true}\n{\"kind\":\"session_end\",\"agent\":\"cursor\",\"agent_session_id\":\"conv-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
     }
   },
   "legacy/cursor/sessionStart#0": {
@@ -10714,7 +10714,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"factory\",\"agent_session_id\":\"fac-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"factory\",\"agent_session_id\":\"fac-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"session_end\",\"agent\":\"factory\",\"agent_session_id\":\"fac-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"factory\",\"agent_session_id\":\"fac-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"factory\",\"agent_session_id\":\"fac-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"interrupted\":true}\n{\"kind\":\"session_end\",\"agent\":\"factory\",\"agent_session_id\":\"fac-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
     }
   },
   "legacy/factory/SessionStart#0": {
@@ -11012,7 +11012,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"goose\",\"agent_session_id\":\"goose-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"goose\",\"agent_session_id\":\"goose-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"session_end\",\"agent\":\"goose\",\"agent_session_id\":\"goose-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"goose\",\"agent_session_id\":\"goose-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"goose\",\"agent_session_id\":\"goose-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"interrupted\":true}\n{\"kind\":\"session_end\",\"agent\":\"goose\",\"agent_session_id\":\"goose-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
     }
   },
   "legacy/goose/SessionStart#0": {
@@ -11247,7 +11247,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"hermes\",\"agent_session_id\":\"her-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"hermes\",\"agent_session_id\":\"her-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"hermes\",\"agent_session_id\":\"her-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"hermes\",\"agent_session_id\":\"her-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"interrupted\":true}\n"
     }
   },
   "legacy/hermes/on_session_finalize#0": {
@@ -11259,7 +11259,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"hermes\",\"agent_session_id\":\"her-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"hermes\",\"agent_session_id\":\"her-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"session_end\",\"agent\":\"hermes\",\"agent_session_id\":\"her-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"hermes\",\"agent_session_id\":\"her-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"hermes\",\"agent_session_id\":\"her-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"interrupted\":true}\n{\"kind\":\"session_end\",\"agent\":\"hermes\",\"agent_session_id\":\"her-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
     }
   },
   "legacy/hermes/post_llm_call#0": {
@@ -11521,7 +11521,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"kimi\",\"agent_session_id\":\"kimi-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"kimi\",\"agent_session_id\":\"kimi-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"kimi\",\"agent_session_id\":\"kimi-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"kimi\",\"agent_session_id\":\"kimi-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"interrupted\":true}\n"
     }
   },
   "legacy/kimi/PostToolUse#0": {
@@ -11623,7 +11623,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"kimi\",\"agent_session_id\":\"kimi-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"kimi\",\"agent_session_id\":\"kimi-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"session_end\",\"agent\":\"kimi\",\"agent_session_id\":\"kimi-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"kimi\",\"agent_session_id\":\"kimi-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"kimi\",\"agent_session_id\":\"kimi-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"interrupted\":true}\n{\"kind\":\"session_end\",\"agent\":\"kimi\",\"agent_session_id\":\"kimi-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
     }
   },
   "legacy/kimi/SessionStart#0": {
@@ -11672,7 +11672,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"kimi\",\"agent_session_id\":\"kimi-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"kimi\",\"agent_session_id\":\"kimi-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"kimi\",\"agent_session_id\":\"kimi-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"kimi\",\"agent_session_id\":\"kimi-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"interrupted\":true}\n"
     }
   },
   "legacy/kimi/UserPromptSubmit#0": {
@@ -11731,7 +11731,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"kiro\",\"agent_session_id\":\"kiro-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"kiro\",\"agent_session_id\":\"kiro-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"kiro\",\"agent_session_id\":\"kiro-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"kiro\",\"agent_session_id\":\"kiro-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"interrupted\":true}\n"
     }
   },
   "legacy/kiro/PostToolUse#0": {
@@ -12177,7 +12177,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"openclaude\",\"agent_session_id\":\"oc-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"tool_name\":\"Write\",\"paths\":[\"{{BASE}}/legacy/a.go\"]}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"openclaude\",\"agent_session_id\":\"oc-1\",\"subagent_id\":\"child\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"tool_name\":\"Write\",\"paths\":[\"{{BASE}}/legacy/a.go\"]}\n"
     }
   },
   "legacy/openclaude/PostToolUse#2": {
@@ -12210,7 +12210,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"openclaude\",\"agent_session_id\":\"oc-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"openclaude\",\"agent_session_id\":\"oc-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"session_end\",\"agent\":\"openclaude\",\"agent_session_id\":\"oc-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"openclaude\",\"agent_session_id\":\"oc-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"openclaude\",\"agent_session_id\":\"oc-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"interrupted\":true}\n{\"kind\":\"session_end\",\"agent\":\"openclaude\",\"agent_session_id\":\"oc-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
     }
   },
   "legacy/openclaude/SessionStart#0": {
@@ -12268,7 +12268,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"openclaude\",\"agent_session_id\":\"oc-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"openclaude\",\"agent_session_id\":\"oc-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"openclaude\",\"agent_session_id\":\"oc-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"interrupted\":true}\n{\"kind\":\"turn_end\",\"agent\":\"openclaude\",\"agent_session_id\":\"oc-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"interrupted\":true}\n"
     }
   },
   "legacy/openclaude/UserPromptSubmit#0": {
@@ -12506,7 +12506,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"openhands\",\"agent_session_id\":\"oh-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"openhands\",\"agent_session_id\":\"oh-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"session_end\",\"agent\":\"openhands\",\"agent_session_id\":\"oh-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"openhands\",\"agent_session_id\":\"oh-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"openhands\",\"agent_session_id\":\"oh-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"interrupted\":true}\n{\"kind\":\"session_end\",\"agent\":\"openhands\",\"agent_session_id\":\"oh-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
     }
   },
   "legacy/openhands/SessionStart#0": {
@@ -12949,7 +12949,7 @@
     "stdout": "{}\n",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"session_end\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"interrupted\":true}\n{\"kind\":\"session_end\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
     }
   },
   "legacy/qwen/SessionStart#0": {
@@ -13014,7 +13014,7 @@
     "stdout": "{}\n",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"qwen\",\"agent_session_id\":\"qwen-1\",\"worktree\":\"{{BASE}}/legacy\",\"at\":\"{{NOW}}\",\"interrupted\":true}\n"
     }
   },
   "legacy/qwen/UserPromptSubmit#0": {

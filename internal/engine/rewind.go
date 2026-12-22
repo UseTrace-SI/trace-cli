@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/UseTrace-SI/trace-cli/internal/attribution"
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
 	"github.com/UseTrace-SI/trace-cli/internal/id"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
@@ -286,7 +287,7 @@ func (e *Engine) finishRewindPlan(target manifest.Manifest, after blob.Hash, saf
 	if err != nil {
 		return err
 	}
-	changes, err := e.prepareManifestChanges(target)
+	changes, err := e.prepareManifestChanges(target, nil)
 	if err != nil {
 		return err
 	}
@@ -296,10 +297,13 @@ func (e *Engine) finishRewindPlan(target manifest.Manifest, after blob.Hash, saf
 		return fmt.Errorf("starting rewind completion: %w", err)
 	}
 	defer tx.Rollback()
-	if err := e.writePreparedChanges(tx, changes, "", "", ""); err != nil {
+	now := time.Now().UnixMilli()
+	for i := range changes {
+		changes[i].at = now
+	}
+	if err := e.writeSeenChanges(tx, changes, attribution.SourceWatcher); err != nil {
 		return err
 	}
-	now := time.Now().UnixMilli()
 	if _, err := tx.Exec(`INSERT INTO keyframes(id,seq,manifest_hash,git_head,tag,created_at)
 		SELECT ?,COALESCE(MAX(seq),0)+1,?,?,'rewind',? FROM keyframes`, restoredID, after, gitHead, now); err != nil {
 		return fmt.Errorf("saving rewind keyframe: %w", err)

@@ -21,7 +21,8 @@ const (
 	// Normalized: some step matched the line only after ignoring formatting.
 	Normalized Confidence = "normalized"
 	// Inferred: the line was matched to a commit by content because no
-	// recorded rewrite named its source.
+	// recorded rewrite named its source, or its change is tied to the turn
+	// only by when it was made (see Evidence).
 	Inferred Confidence = "inferred"
 	// Uncertain: no origin could be established.
 	Uncertain Confidence = "uncertain"
@@ -39,8 +40,8 @@ const (
 	messageLargeEdit = "origin uncertain after a large edit"
 	messageUnmatched = "origin uncertain: line cannot be matched to the recorded history"
 	messageBaseline  = "present at baseline"
-	messageHuman     = "edited by you"
 	messageReformat  = "reformatted"
+	messageRenamed   = "the file was renamed and changed at the same time; its former name was found by content"
 )
 
 // verdict is the origin of one line before turn details are looked up.
@@ -52,6 +53,12 @@ type verdict struct {
 	symbol     string
 	message    string
 	confidence Confidence
+	// evidence ties the change to its author. candidates are the turns that
+	// could have made it when that is not known.
+	evidence   Evidence
+	candidates []string
+	// path is the file's name when the line was written, if it had another one.
+	path string
 	// commit is the commit whose content was explained, origin the commit in
 	// which the line was first committed; rewrites lead from origin to commit.
 	commit, origin string
@@ -62,9 +69,11 @@ type verdict struct {
 }
 
 type change struct {
-	id, before, after, turnID, detail string
-	at                                int64
-	start, end                        int
+	id, path, before, after, turnID, detail string
+	source, kind                            string
+	reported                                bool // a tool call of the turn named the file
+	at                                      int64
+	start, end                              int
 }
 
 type cachedText struct {
@@ -75,12 +84,18 @@ type cachedText struct {
 // walker reads recorded history. It caches file states and per-path change
 // lists for the duration of one command.
 type walker struct {
+	root    string
 	db      Querier
 	blobs   *blob.Store
 	texts   map[string]cachedText
 	changes map[string][]change
 	base    *baselineState
 	turns   map[string]turnDetails
+	// follow explains lines of a file that has been renamed since; walkFrom
+	// when it is not set.
+	follow func(path, text string, lines []int, cutoff int64, depth int, all bool) ([]verdict, error)
+	// allowed reports whether a path can be read; nil allows all.
+	allowed func(path string) bool
 }
 
 type baselineState struct {
@@ -90,8 +105,8 @@ type baselineState struct {
 	files  manifest.Manifest
 }
 
-func newWalker(db Querier, blobs *blob.Store) *walker {
-	return &walker{db: db, blobs: blobs, texts: map[string]cachedText{"": {}}, changes: map[string][]change{}}
+func newWalker(db Querier, blobs *blob.Store, root string) *walker {
+	return &walker{db: db, blobs: blobs, root: root, texts: map[string]cachedText{"": {}}, changes: map[string][]change{}}
 }
 
 func (w *walker) text(hash string) (cachedText, error) {
@@ -114,16 +129,17 @@ func (w *walker) fileChanges(file string) ([]change, error) {
 	if changes, ok := w.changes[file]; ok {
 		return changes, nil
 	}
-	rows, err := w.db.Query(`SELECT id,before_hash,after_hash,COALESCE(turn_id,''),at,COALESCE(detail,''),COALESCE(start_line,0),COALESCE(end_line,0) FROM ops
-		WHERE path=? AND (before_hash IS NOT NULL OR after_hash IS NOT NULL) ORDER BY at DESC,id DESC`, file)
+	rows, err := w.db.Query(`SELECT id,before_hash,after_hash,COALESCE(turn_id,''),at,COALESCE(detail,''),COALESCE(start_line,0),COALESCE(end_line,0),source,kind,
+			source='`+SourceWatcher+`' AND EXISTS(SELECT 1 FROM ops r WHERE r.turn_id=ops.turn_id AND r.path=ops.path AND r.source='`+SourceTool+`')
+		FROM ops WHERE path=? AND (before_hash IS NOT NULL OR after_hash IS NOT NULL) ORDER BY at DESC,id DESC`, file)
 	if err != nil {
 		return nil, fmt.Errorf("querying file history: %w", err)
 	}
 	var changes []change
 	for rows.Next() {
-		var ch change
+		ch := change{path: file}
 		var before, after sql.NullString
-		if err := rows.Scan(&ch.id, &before, &after, &ch.turnID, &ch.at, &ch.detail, &ch.start, &ch.end); err != nil {
+		if err := rows.Scan(&ch.id, &before, &after, &ch.turnID, &ch.at, &ch.detail, &ch.start, &ch.end, &ch.source, &ch.kind, &ch.reported); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -171,6 +187,11 @@ func contentHash(text string) string {
 // occurrence: the changes in between returned the file to that exact content,
 // so they cannot have authored any of its lines.
 func (w *walker) walk(file, text string, lines []int, cutoff int64, all bool) ([]verdict, error) {
+	return w.walkFrom(file, text, lines, cutoff, 0, all)
+}
+
+// walkFrom is walk after following a number of renames.
+func (w *walker) walkFrom(file, text string, lines []int, cutoff int64, depth int, all bool) ([]verdict, error) {
 	recorded, err := w.fileChanges(file)
 	if err != nil {
 		return nil, err
@@ -266,6 +287,33 @@ func (w *walker) walk(file, text string, lines []int, cutoff int64, all bool) ([
 			}
 		}
 		current, currentHash = oldText.text, ch.before
+		if ch.before == "" && depth < maxRenameDepth {
+			former, err := w.formerly(ch, newText.text)
+			if err != nil {
+				return nil, err
+			}
+			if former != nil {
+				var had, at []int
+				for k, p := range state {
+					if p != nil && former.matches[p.line-1].Line > 0 {
+						had, at = append(had, k), append(at, p.line)
+					}
+				}
+				verdicts, err := w.explainFormer(former, at, depth, all)
+				if err != nil {
+					return nil, err
+				}
+				for i, k := range had {
+					v := verdicts[i]
+					if v.kind != "unknown" {
+						v.confidence = weaker(v.confidence, state[k].confidence)
+					}
+					earlier := v.trail
+					finish(k, v)
+					out[k].trail = append(out[k].trail, earlier...)
+				}
+			}
+		}
 		var mapped []why.Match
 		for k, p := range state {
 			if p == nil {
@@ -289,11 +337,18 @@ func (w *walker) walk(file, text string, lines []int, cutoff int64, all bool) ([
 			case match.Line < 0:
 				finish(k, verdict{kind: "unknown", message: messageLargeEdit, confidence: Uncertain})
 			case match.Line == 0:
-				finish(k, editVerdict(group, p.line, p.confidence))
+				edit, err := w.editVerdict(group, p.line, p.confidence)
+				if err != nil {
+					return nil, err
+				}
+				finish(k, edit)
 			default:
 				if match.Normalized {
 					if all {
-						edit := editVerdict(group, p.line, p.confidence)
+						edit, err := w.editVerdict(group, p.line, p.confidence)
+						if err != nil {
+							return nil, err
+						}
 						edit.message = messageReformat
 						p.trail = append(p.trail, edit)
 					}
@@ -350,19 +405,31 @@ func (w *walker) walk(file, text string, lines []int, cutoff int64, all bool) ([
 	return out, nil
 }
 
-func editVerdict(group []change, line int, confidence Confidence) verdict {
+func (w *walker) editVerdict(group []change, line int, confidence Confidence) (verdict, error) {
 	ch := group[0]
-	v := verdict{at: ch.at, confidence: confidence}
-	for _, candidate := range group {
-		if candidate.detail != "" && line >= candidate.start && line <= candidate.end {
-			v.symbol = candidate.detail
-			break
+	v := verdict{at: ch.at, confidence: confidence, evidence: ch.evidence()}
+	for _, part := range group {
+		if part.kind == KindContested {
+			v.evidence = Contested // structural records of the change do not say so
+		}
+		if v.symbol == "" && part.detail != "" && line >= part.start && line <= part.end {
+			v.symbol = part.detail
 		}
 	}
-	if ch.turnID == "" {
-		v.kind, v.message = "human", messageHuman
-	} else {
+	v.message = evidenceMessages[v.evidence]
+	switch v.evidence {
+	case Contested, Unreported, Unwatched, Unrecorded:
+		v.kind, v.confidence = "unknown", Uncertain
+		var err error
+		v.candidates, err = w.candidates(ch, v.evidence)
+		return v, err
+	case ByNoTurn:
+		v.kind = "human"
+	default:
 		v.kind, v.turnID = "turn", ch.turnID
+		if v.evidence.Inferred() {
+			v.confidence = weaker(confidence, Inferred)
+		}
 	}
-	return v
+	return v, nil
 }

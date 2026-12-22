@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/UseTrace-SI/trace-cli/internal/adapters/hookcmd"
 )
@@ -105,21 +106,45 @@ func atomicWrite(path string, data []byte) error {
 }
 
 func Install(root, agent, relative string, names []string, grouped bool) error {
-	return install(root, agent, relative, names, grouped, false, nil)
+	return install(root, agent, relative, names, grouped, false, nil, nil)
 }
 
-// InstallWithMatchers merges grouped hooks with event-specific matchers.
-func InstallWithMatchers(root, agent, relative string, names []string, matchers map[string]string) error {
-	return install(root, agent, relative, names, true, false, matchers)
+// InstallWithMatchers merges grouped hooks with event-specific matchers. An
+// installed Trace hook that still has one of the superseded matchers gets the
+// current one; a matcher the user chose is kept.
+func InstallWithMatchers(root, agent, relative string, names []string, matchers map[string]string, superseded []string) error {
+	return install(root, agent, relative, names, true, false, matchers, superseded)
 }
 
 // InstallFlat installs grouped hooks in a standalone event map such as
 // Factory Droid's .factory/hooks.json (which has no enclosing "hooks" key).
 func InstallFlat(root, agent, relative string, names []string) error {
-	return install(root, agent, relative, names, true, true, nil)
+	return install(root, agent, relative, names, true, true, nil, nil)
 }
 
-func install(root, agent, relative string, names []string, grouped, flat bool, matchers map[string]string) error {
+// updateMatchers changes a superseded matcher of a group that holds nothing
+// but Trace's own hook.
+func updateMatchers(entries []any, agent, name, matcher string, superseded []string) {
+	for _, entry := range entries {
+		group, ok := entry.(map[string]any)
+		if !ok {
+			continue
+		}
+		commands, _ := group["hooks"].([]any)
+		if len(commands) != 1 || !rewriteHookCommands(commands, agent, name, hookcmd.Command(agent, name)) {
+			continue
+		}
+		current, isText := group["matcher"].(string)
+		if _, exists := group["matcher"]; exists && !isText {
+			continue
+		}
+		if slices.Contains(superseded, current) {
+			group["matcher"] = matcher
+		}
+	}
+}
+
+func install(root, agent, relative string, names []string, grouped, flat bool, matchers map[string]string, superseded []string) error {
 	p, _, _ := paths(root, agent, relative)
 	original, err := os.ReadFile(p)
 	missing := os.IsNotExist(err)
@@ -167,6 +192,9 @@ func install(root, agent, relative string, names []string, grouped, flat bool, m
 		entries, _ := hooks[name].([]any)
 		found := rewriteHookCommands(entries, agent, name, command)
 		if found {
+			if matcher := matchers[name]; matcher != "" {
+				updateMatchers(entries, agent, name, matcher, superseded)
+			}
 			hooks[name] = entries
 			continue
 		}

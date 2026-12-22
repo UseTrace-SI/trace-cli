@@ -347,7 +347,7 @@ func renderRevert(r revertReport, o revertOptions) string {
 			fmt.Fprintf(&s, "  %s: %s\n", where, c.Reason)
 			for _, editor := range c.Later {
 				if editor.TurnID == "" {
-					fmt.Fprintf(&s, "    edited later by a person\n")
+					fmt.Fprintf(&s, "    edited later, outside a recorded agent turn\n")
 				} else {
 					fmt.Fprintf(&s, "    edited later by %s, %s\n", editor.Agent, attribution.TurnURL(editor.TurnID))
 				}
@@ -394,10 +394,16 @@ func renderRevert(r revertReport, o revertOptions) string {
 		s.WriteString("\n")
 	}
 	if guessed {
-		s.WriteString("[1] The agent did not report editing this file. It changed while the turn ran, for example through a command.\n")
+		s.WriteString("[1] No tool call named this file. It changed while the turn ran, for example through a command.\n")
 	}
 	if adjacent {
 		s.WriteString("[2] A later edit is right next to this change. Read the result there.\n")
+	}
+	if len(r.NotReported) > 0 {
+		s.WriteString("Left alone, because no tool call of the agent accounts for the change:\n")
+		for _, path := range r.NotReported {
+			fmt.Fprintf(&s, "  %s\n", path)
+		}
 	}
 	fmt.Fprintf(&s, "\n%s", r.Patch)
 	switch {
