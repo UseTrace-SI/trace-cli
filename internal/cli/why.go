@@ -60,7 +60,7 @@ func whyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var messages bool
 	var imported bool
 	var revisionRef string
-	cmd := &cobra.Command{Use: "why <file>:<line>", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "why <file>:<line>", Short: "Show which prompt, agent and step wrote a line", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
 		pos := strings.LastIndex(args[0], ":")
 		if pos < 0 {
 			return fmt.Errorf("expected file:line")

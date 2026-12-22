@@ -86,6 +86,25 @@ adapter; `trace uninstall` removes all integrations of the repository.
 | `trace tui` | Open the [terminal UI](tui.md) |
 | `trace dashboard [--port N]` | Serve a read-only web view on 127.0.0.1; open the printed URL, whose one-launch token is required for history and is set as an HttpOnly, SameSite=Lax cookie. Requests naming any other host are refused, and history is rendered as text |
 
+### Command groups
+
+`trace --help` lists commands by what they are for. These groups collect the
+commands about one thing; the flat commands above keep working.
+
+| Command | Purpose |
+| --- | --- |
+| `trace session list\|info\|current\|tokens\|intents\|resume` | List sessions, show one session's state, steps, files and tokens, or continue it. `current` shows the session of the agent that runs it (Claude Code and Codex), or else the most recent one, and says which |
+| `trace session stop SESSION\|--all` | Mark a session that never ended as ended. It does not stop the agent, and the session becomes active again if the agent goes on |
+| `trace session attach CLAUDE_SESSION_ID [--path FILE]` | Add the redacted conversation of a Claude Code session that ran in this repository without Trace. It creates no steps, so it can be read and searched but not rewound to; `trace undo` removes it |
+| `trace checkpoint list\|explain\|diff\|search\|tokens\|rewind\|resume\|push` | Work with saved steps |
+| `trace recap [--day\|--week\|--month\|--90]` | Recap recent turns, sessions, changed files, tokens and what was worked on, offline |
+| `trace auth login\|logout\|status` | The account commands |
+| `trace agent list\|add\|remove` | The agents Trace records |
+| `trace trail ready\|reopen\|resume ID` | Move a trail to review, open it again, or continue it from its latest step |
+| `trace trail finding list\|show` | Read a trail's findings |
+| `trace doctor bundle [FILE]` / `trace doctor logs [--tail N] [--follow]` | Save the check results for a bug report (no log contents), or show the recorder's log |
+| `trace labs` | List the experimental commands |
+
 ### Restore, branch and continue
 
 | Command | Purpose |

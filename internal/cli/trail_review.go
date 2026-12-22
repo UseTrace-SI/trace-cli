@@ -508,7 +508,9 @@ func trailFindingsCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 
 // trailFindingCommand changes the lifecycle of one finding.
 func trailFindingCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
-	cmd := &cobra.Command{Use: "finding", Short: "Change the lifecycle of a trail finding"}
+	cmd := &cobra.Command{Use: "finding", Short: "List, show or close a trail's findings"}
+	list := trailFindingsCommand(repoPath, jsonOutput)
+	cmd.AddCommand(under(list, "list <trail>", ""), trailFindingShowCommand(repoPath, jsonOutput))
 	for _, action := range []struct{ use, status, short string }{
 		{"resolve", "resolved", "Mark a finding resolved"},
 		{"dismiss", "dismissed", "Dismiss a finding"},

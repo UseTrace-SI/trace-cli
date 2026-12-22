@@ -7,10 +7,28 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 While the version is below 1.0.0, minor and patch releases may change behavior,
 flags and file formats.
 
-## [Unreleased] - next: 0.0.3
+## [Unreleased] - next: 0.0.4
 
-Changes after the 0.0.2 source (`234cb99`, pinned in the platform's
-`stack.lock.json`). They are not part of 0.0.2.
+### Added
+
+- **Command groups.** `trace session list|info|current|tokens|stop|attach`,
+  `trace checkpoint list|explain|diff|search|tokens|rewind|resume|push`,
+  `trace auth login|logout|status`, `trace agent list`, `trace recap`,
+  `trace doctor bundle|logs`, `trace trail ready|reopen|resume`,
+  `trace trail finding list|show` and `trace labs`. The flat commands keep
+  working, and the TUI offers the new ones too. `trace session attach` adds a
+  Claude Code session that ran without Trace, redacted and undoable.
+- **`trace --help` is grouped** by what a command is for, and every command has
+  a description.
+
+### Changed
+
+- `trace sessions` prints start times as dates instead of milliseconds. `--json`
+  is unchanged.
+
+## [0.0.3] - 2026-12-22
+
+Built from `0811a60`. Changes after the 0.0.2 source (`234cb99`).
 
 ### Added
 

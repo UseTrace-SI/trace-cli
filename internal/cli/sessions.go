@@ -77,7 +77,7 @@ func sessionsCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"sessions": sessions})
 		}
 		for _, s := range sessions {
-			if _, err := fmt.Fprintf(c.OutOrStdout(), "%s\t%s\t%d\n", s.ID, s.Agent, s.StartedAt); err != nil {
+			if _, err := fmt.Fprintf(c.OutOrStdout(), "%s\t%s\t%s\n", s.ID, s.Agent, formatUnixMillis(s.StartedAt)); err != nil {
 				return err
 			}
 		}

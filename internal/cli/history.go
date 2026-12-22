@@ -37,7 +37,7 @@ type logRow struct {
 }
 
 func logCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
-	return &cobra.Command{Use: "log", RunE: func(c *cobra.Command, _ []string) error {
+	return &cobra.Command{Use: "log", Short: "List saved steps, oldest first", RunE: func(c *cobra.Command, _ []string) error {
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
 			return err
@@ -169,7 +169,7 @@ func unifiedDiff(path, before, after string) string {
 }
 
 func showCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
-	return &cobra.Command{Use: "show <step>", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
+	return &cobra.Command{Use: "show <step>", Short: "Show a step's prompt, reasoning, tools and file changes", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
 		seq, err := strconv.ParseInt(args[0], 10, 64)
 		if err != nil {
 			return fmt.Errorf("invalid step: %w", err)
@@ -434,7 +434,7 @@ func rewindFailure(c *cobra.Command, jsonOutput bool, result map[string]any, saf
 }
 
 func statusCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
-	return &cobra.Command{Use: "status", RunE: func(c *cobra.Command, _ []string) error {
+	return &cobra.Command{Use: "status", Short: "Show whether Trace is recording here, and the latest step", RunE: func(c *cobra.Command, _ []string) error {
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
 			return err

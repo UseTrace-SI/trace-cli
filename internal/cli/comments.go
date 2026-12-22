@@ -15,7 +15,7 @@ import (
 
 func commentsCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	cmd := &cobra.Command{Use: "comments", Short: "Manage anchored review comments"}
-	add := &cobra.Command{Use: "add <file> <line> <body...>", Args: cobra.MinimumNArgs(3), RunE: func(c *cobra.Command, args []string) error {
+	add := &cobra.Command{Use: "add <file> <line> <body...>", Short: "Add a comment to a line", Args: cobra.MinimumNArgs(3), RunE: func(c *cobra.Command, args []string) error {
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
 			return err
@@ -57,7 +57,7 @@ func commentsCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		_, err = fmt.Fprintf(c.OutOrStdout(), "added comment %s on %s:%d\n", commentID, f, ln)
 		return err
 	}}
-	list := &cobra.Command{Use: "list [file]", Args: cobra.MaximumNArgs(1), RunE: func(c *cobra.Command, args []string) error {
+	list := &cobra.Command{Use: "list [file]", Short: "List comments, optionally for one file", Args: cobra.MaximumNArgs(1), RunE: func(c *cobra.Command, args []string) error {
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
 			return err

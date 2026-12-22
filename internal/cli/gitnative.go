@@ -9,7 +9,7 @@ import (
 
 func gitNativeCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	cmd := &cobra.Command{Use: "git-native", Short: "Manage opt-in git-native checkpoint storage"}
-	cmd.AddCommand(&cobra.Command{Use: "enable", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
+	cmd.AddCommand(&cobra.Command{Use: "enable", Short: "Also save checkpoints on a hidden Git branch", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
 			return err
@@ -20,7 +20,7 @@ func gitNativeCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		_, err = fmt.Fprintln(c.OutOrStdout(), "git-native checkpoint storage enabled")
 		return err
 	}})
-	cmd.AddCommand(&cobra.Command{Use: "disable", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
+	cmd.AddCommand(&cobra.Command{Use: "disable", Short: "Stop saving checkpoints on the hidden Git branch", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
 			return err
@@ -31,7 +31,7 @@ func gitNativeCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		_, err = fmt.Fprintln(c.OutOrStdout(), "git-native checkpoint storage disabled")
 		return err
 	}})
-	cmd.AddCommand(&cobra.Command{Use: "checkpoint", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
+	cmd.AddCommand(&cobra.Command{Use: "checkpoint", Short: "Save a checkpoint on the hidden Git branch now", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
 			return err

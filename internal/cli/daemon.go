@@ -95,7 +95,7 @@ func (l *rotatingLog) Close() error {
 }
 
 func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
-	cmd := &cobra.Command{Use: "daemon", Hidden: true, Args: cobra.NoArgs, RunE: func(_ *cobra.Command, _ []string) error {
+	cmd := &cobra.Command{Use: "daemon", Short: "Run the background recorder", Hidden: true, Args: cobra.NoArgs, RunE: func(_ *cobra.Command, _ []string) error {
 		root, err := rootFromFlag(*repoPath)
 		if err != nil {
 			return err
@@ -329,7 +329,7 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}
 		return err
 	}}
-	cmd.AddCommand(&cobra.Command{Use: "start", RunE: func(c *cobra.Command, _ []string) error {
+	cmd.AddCommand(&cobra.Command{Use: "start", Short: "Start the recorder for this repository", RunE: func(c *cobra.Command, _ []string) error {
 		root, err := rootFromFlag(*repoPath)
 		if err != nil {
 			return err
@@ -343,7 +343,7 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		_, err = fmt.Fprintln(c.OutOrStdout(), "daemon running")
 		return err
 	}})
-	cmd.AddCommand(&cobra.Command{Use: "stop", RunE: func(c *cobra.Command, _ []string) error {
+	cmd.AddCommand(&cobra.Command{Use: "stop", Short: "Stop the recorder for this repository", RunE: func(c *cobra.Command, _ []string) error {
 		root, err := rootFromFlag(*repoPath)
 		if err != nil {
 			return err

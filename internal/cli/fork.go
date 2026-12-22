@@ -52,7 +52,7 @@ func agentLaunchCommand(agent, context string) (string, []string, error) {
 func forkCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var agent, name string
 	var noLaunch bool
-	cmd := &cobra.Command{Use: "fork <step>", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "fork <step>", Short: "Open a saved step in a new Git worktree", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
 		step, err := strconv.ParseInt(args[0], 10, 64)
 		if err != nil {
 			return fmt.Errorf("invalid step: %w", err)

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -138,6 +139,42 @@ func (e *Engine) Process(ev event.Event) error {
 	}
 }
 
+func markSessionEnded(tx *sql.Tx, id string, at int64) error {
+	if _, err := tx.Exec("UPDATE sessions SET ended_at=? WHERE id=?", at, id); err != nil {
+		return fmt.Errorf("ending session: %w", err)
+	}
+	if err := finishSessionSpan(tx, id, at); err != nil {
+		return err
+	}
+	if err := store.RecordUpdate(tx, "sessions", id); err != nil {
+		return fmt.Errorf("recording session end: %w", err)
+	}
+	return nil
+}
+
+// EndSessions marks the active session id, or every active session when id is
+// empty, as ended and returns the ones it changed.
+func (e *Engine) EndSessions(ctx context.Context, id string, at int64) ([]string, error) {
+	ids, err := e.sessionIDs("SELECT id FROM sessions WHERE ended_at IS NULL AND (?='' OR id=?) ORDER BY started_at,id", id, id)
+	if err != nil || len(ids) == 0 {
+		return nil, err
+	}
+	tx, err := e.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("beginning session end: %w", err)
+	}
+	defer tx.Rollback()
+	for _, id := range ids {
+		if err := markSessionEnded(tx, id, at); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("committing session end: %w", err)
+	}
+	return ids, nil
+}
+
 func (e *Engine) endSession(ev event.Event) error {
 	tx, err := e.DB.Begin()
 	if err != nil {
@@ -163,14 +200,8 @@ func (e *Engine) endSession(ev event.Event) error {
 	}
 	rows.Close()
 	for _, id := range ids {
-		if _, err := tx.Exec("UPDATE sessions SET ended_at=? WHERE id=?", ev.At, id); err != nil {
-			return fmt.Errorf("ending session: %w", err)
-		}
-		if err := finishSessionSpan(tx, id, ev.At); err != nil {
+		if err := markSessionEnded(tx, id, ev.At); err != nil {
 			return err
-		}
-		if err := store.RecordUpdate(tx, "sessions", id); err != nil {
-			return fmt.Errorf("recording session end: %w", err)
 		}
 	}
 	if err := tx.Commit(); err != nil {

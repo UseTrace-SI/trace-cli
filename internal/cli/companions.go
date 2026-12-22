@@ -155,9 +155,8 @@ func companionsCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		_, err = fmt.Fprintf(c.OutOrStdout(), "automatic: %t; brain: %s; graph: %s\n", auto, report.Brain.Status, report.Graph.Status)
 		return err
 	}})
-	for _, mode := range []string{"enable-auto", "disable-auto"} {
-		mode := mode
-		cmd.AddCommand(&cobra.Command{Use: mode, Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
+	for mode, short := range map[string]string{"enable-auto": "Refresh Brain and Graph after each session", "disable-auto": "Stop refreshing Brain and Graph automatically"} {
+		cmd.AddCommand(&cobra.Command{Use: mode, Short: short, Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
 			root, err := initializedRoot(*repoPath)
 			if err != nil {
 				return err

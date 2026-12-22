@@ -25,7 +25,7 @@ const spoolDropWarnWindow = 7 * 24 * time.Hour
 func doctorCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var bundle string
 	var fix bool
-	cmd := &cobra.Command{Use: "doctor", RunE: func(c *cobra.Command, _ []string) error {
+	cmd := &cobra.Command{Use: "doctor", Short: "Check that recording works, and repair hooks", RunE: func(c *cobra.Command, _ []string) error {
 		root, err := rootFromFlag(*repoPath)
 		if err != nil {
 			return err
@@ -237,5 +237,6 @@ func doctorCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	}}
 	cmd.Flags().StringVar(&bundle, "bundle", "", "write diagnostic checks without log contents")
 	cmd.Flags().BoolVar(&fix, "fix", false, "rewrite installed hooks whose Trace executable is missing or versioned to the current executable's stable path")
+	cmd.AddCommand(doctorBundleCommand(), doctorLogsCommand(repoPath, jsonOutput))
 	return cmd
 }

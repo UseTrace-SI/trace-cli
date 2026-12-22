@@ -12,7 +12,7 @@ import (
 
 func diffCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var content bool = true
-	cmd := &cobra.Command{Use: "diff <step-a> <step-b>", Args: cobra.ExactArgs(2), RunE: func(c *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "diff <step-a> <step-b>", Short: "Compare the files of two steps", Args: cobra.ExactArgs(2), RunE: func(c *cobra.Command, args []string) error {
 		a, err := strconv.ParseInt(args[0], 10, 64)
 		if err != nil {
 			return fmt.Errorf("invalid step %q: %w", args[0], err)

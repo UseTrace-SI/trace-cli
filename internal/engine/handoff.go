@@ -180,6 +180,15 @@ func (e *Engine) findSession(arg string) (string, error) {
 	return "", fmt.Errorf("session prefix %q matches several sessions (%s, ...); use more characters", arg, strings.Join(ids[:2], ", "))
 }
 
+// FindSession resolves a Trace session ID, a unique prefix of one, or an
+// agent's own session ID.
+func (e *Engine) FindSession(arg string) (string, error) {
+	if arg == "" {
+		return "", errors.New("empty session ID")
+	}
+	return e.findSession(arg)
+}
+
 func (e *Engine) sessionIDs(query string, args ...any) ([]string, error) {
 	rows, err := e.DB.Query(query, args...)
 	if err != nil {

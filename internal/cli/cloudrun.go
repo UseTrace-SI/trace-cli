@@ -263,7 +263,7 @@ func cloudRunCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var includes []string
 	var timeout int
 	var dryRun bool
-	cmd := &cobra.Command{Use: "cloud-run --project ID [--include FILE] -- COMMAND [ARGS...]", Short: "Submit explicitly selected files to an approved isolated NUC job", SilenceUsage: true, Args: cobra.MinimumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "cloud-run --project ID [--include FILE] -- COMMAND [ARGS...]", Short: "Run a command on explicitly selected files as a remote job", SilenceUsage: true, Args: cobra.MinimumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		if !cloudIDPattern.MatchString(project) {
 			return fmt.Errorf("--project requires the dashboard project ID")
 		}
@@ -397,6 +397,7 @@ func cloudRunCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			}
 			return printCloudResponse(cmd, *jsonOutput, body)
 		}}
+		child.Short = map[string]string{"status": "Show one remote job", "list": "List a project's remote jobs", "cancel": "Stop a remote job"}[action]
 		if action == "list" {
 			child.Use = "list --project ID"
 			child.Args = cobra.NoArgs

@@ -11,8 +11,8 @@ import (
 )
 
 func worktreeCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
-	cmd := &cobra.Command{Use: "worktree", Hidden: true}
-	gc := &cobra.Command{Use: "gc", RunE: func(c *cobra.Command, _ []string) error {
+	cmd := &cobra.Command{Use: "worktree", Short: "Manage worktrees Trace created", Hidden: true}
+	gc := &cobra.Command{Use: "gc", Short: "Remove worktrees Trace created and nobody uses", RunE: func(c *cobra.Command, _ []string) error {
 		dryRun, _ := c.Flags().GetBool("dry-run")
 		root, err := initializedRoot(*repoPath)
 		if err != nil {

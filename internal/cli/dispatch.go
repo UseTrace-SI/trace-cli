@@ -12,7 +12,7 @@ import (
 
 func dispatchCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var limit int
-	cmd := &cobra.Command{Use: "dispatch", RunE: func(c *cobra.Command, _ []string) error {
+	cmd := &cobra.Command{Use: "dispatch", Short: "Write a Markdown summary of recent agent work", RunE: func(c *cobra.Command, _ []string) error {
 		if limit <= 0 {
 			limit = 10
 		}

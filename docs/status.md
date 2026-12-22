@@ -1,9 +1,8 @@
 # Verification status
 
-This page states what has been verified, and how, for the source tree that the
-0.0.2 release is prepared from. Rows marked *(after 0.0.1)* describe work that
-is newer than the 0.0.1 source and is part of 0.0.2; see the 0.0.2 section of
-the [changelog](../CHANGELOG.md). It separates checks run against real agents
+This page states what has been verified, and how. Rows marked
+*(after 0.0.1)* are part of 0.0.2 or later, and rows marked *(after 0.0.3)*
+are not released yet; see the [changelog](../CHANGELOG.md). It separates checks run against real agents
 from automated offline checks, so you can judge how much to rely on each part.
 
 ## Labels
@@ -133,6 +132,7 @@ Payload contracts were compared with the vendors' public documentation on
 | `resume` into another agent | Preview | Launch commands are tested with stub programs; a handoff into a live agent is not part of the live checks above |
 | `review` | Preview | Offline subprocess regression tests pass. *After 0.0.1:* the tests also cover the reviewer registry over adapters with headless launch paths, the strict structured-answer check, and the OpenAI-compatible endpoint against a local `httptest` server (success, malformed answer and timeout, with no endpoint by default), hierarchical `--rules` sources read from the base commit, the `--fail-on` severity gate and its exit status through `trail review`. Reviews run by live providers have not been verified |
 | *(after 0.0.1)* Trails (`trail create`, `list`, `show`, `update`, `close`, `extend`, `review`, `findings`, `finding resolve\|dismiss\|address\|resolve-github`, `findings github`, `eval`, `evals`, `gate`, `stats`, `stack`) | Covered by offline tests | Unit tests, with review subprocess stubs for `trail review` and a stubbed `gh` for GitHub thread mapping/resolution and the read-only stack view; evals run local commands and gate on the recorded head, stats groups stored finding attribution, and trail metadata, findings and eval evidence appear in text, Markdown, SARIF and JSON reports and in Markdown session exports, but are not synced yet. The stack view was not verified against a live GitHub pull request |
+| *(after 0.0.3)* `session list\|info\|current\|tokens\|stop\|attach`, `checkpoint`, `auth`, `recap`, `doctor bundle\|logs`, `trail ready\|reopen\|resume`, `labs` | Covered by offline tests | CLI tests against recorded sessions. Attaching a real session end to end has not been verified. `session current` recognizes the calling session from the variables Claude Code and Codex set, tested with a set variable |
 | `acp` | Preview | Offline protocol tests; see [ACP](acp.md) |
 | Brain and Graph companions, `context`, MCP tools | Covered by offline tests | `make test-companions` builds and runs the three real binaries when the sibling repositories are checked out; CI repeats the Go companion regressions 100 times |
 | Learned (embedding) memory retrieval | Not yet verified with an installed local model | Offline tests only |

@@ -98,7 +98,7 @@ func initializationComplete(root, agent string) bool {
 func initCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var agent string
 	var ifNeeded bool
-	cmd := &cobra.Command{Use: "init", RunE: func(c *cobra.Command, _ []string) error {
+	cmd := &cobra.Command{Use: "init", Short: "Start recording in this repository", RunE: func(c *cobra.Command, _ []string) error {
 		adapter, ok := adapters.ForProject(agent)
 		if !ok {
 			return fmt.Errorf("unsupported agent %q", agent)
