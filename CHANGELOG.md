@@ -33,6 +33,10 @@ Changes after the 0.0.2 source (`234cb99`, pinned in the platform's
   id and skipped the whole rollout. Both shapes are now accepted, and
   Codex is promoted from Preview to Verified (real Linux capture on 0.178.0
   with `scripts/live_acceptance.py`).
+- **Files created right after their directory are recorded.** The daemon's
+  file watcher missed a file written in the moment between listing a new
+  directory and watching it, so the change was only found by a later full
+  scan. New directories are now listed again once they are watched.
 
 ### Changed
 

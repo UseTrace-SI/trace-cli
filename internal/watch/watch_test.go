@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -94,11 +96,17 @@ type fakeDirWatcher struct {
 	mu      sync.Mutex
 	added   map[string]bool
 	failFor map[string]error
+	// beforeAdd runs before a directory counts as watched, so whatever it
+	// creates there produces no event, as in the real registration window.
+	beforeAdd func(name string)
 }
 
 func (f *fakeDirWatcher) Add(name string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.beforeAdd != nil && !f.added[name] {
+		f.beforeAdd(name)
+	}
 	if err, ok := f.failFor[name]; ok {
 		return err
 	}
@@ -205,6 +213,74 @@ func TestWatchCreatedDirsWorkerBatchesAndFiltersIgnored(t *testing.T) {
 	gotErr, _ := overflowErr.Load().(error)
 	if !errors.Is(gotErr, syscall.ENOSPC) {
 		t.Fatalf("expected ENOSPC overflow notification, got %v", gotErr)
+	}
+}
+
+// Entries created after a new directory is listed but before it is watched
+// produce no event, so the worker has to find them itself.
+func TestWatchCreatedDirsWorkerFindsEntriesCreatedBeforeWatch(t *testing.T) {
+	root := t.TempDir()
+	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %s: %v", out, err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("*.log\nbuild/\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	pkg := filepath.Join(root, "pkg")
+	sub := filepath.Join(pkg, "sub")
+	if err := os.Mkdir(pkg, 0700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(p string) {
+		if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+			t.Error(err)
+		}
+		if err := os.WriteFile(p, []byte("x\n"), 0600); err != nil {
+			t.Error(err)
+		}
+	}
+	fw := &fakeDirWatcher{beforeAdd: func(name string) {
+		switch name {
+		case pkg:
+			write(filepath.Join(pkg, "late.go"))
+			write(filepath.Join(pkg, "late.log"))
+			write(filepath.Join(pkg, "build", "out.go"))
+			write(filepath.Join(sub, "deep.go"))
+		case sub:
+			write(filepath.Join(sub, "later.go"))
+		}
+	}}
+	dirCh := make(chan string, 1)
+	discoveredCh := make(chan []string, 8)
+	ctx, cancel := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		watchCreatedDirsWorker(ctx, fw, root, dirCh, discoveredCh, func(err error) {
+			t.Errorf("unexpected overflow: %v", err)
+		})
+	}()
+	dirCh <- pkg
+
+	var got []string
+	select {
+	case got = <-discoveredCh:
+	case <-time.After(5 * time.Second):
+	}
+	cancel()
+	wg.Wait()
+
+	sort.Strings(got)
+	want := []string{filepath.Join(pkg, "late.go"), filepath.Join(sub, "deep.go"), filepath.Join(sub, "later.go")}
+	if !slices.Equal(got, want) {
+		t.Fatalf("discovered %v, want %v", got, want)
+	}
+	if !fw.added[sub] {
+		t.Fatalf("directory created before the watch is not watched: %v", fw.added)
+	}
+	if fw.added[filepath.Join(pkg, "build")] {
+		t.Fatalf("watched git-ignored directory: %v", fw.added)
 	}
 }
 

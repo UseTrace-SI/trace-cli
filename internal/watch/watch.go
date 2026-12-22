@@ -352,70 +352,12 @@ func watchCreatedDirsWorker(ctx context.Context, w dirWatcher, root string, dirC
 				break drain
 			}
 		}
-		seenDirs := make(map[string]bool, len(batch))
-		var candidateDirs []string
-		var candidateFiles []string
-		for _, dir := range batch {
-			if seenDirs[dir] {
-				continue
-			}
-			dirs, files := walkCreatedSubtree(root, dir)
-			for _, d := range dirs {
-				if !seenDirs[d] {
-					seenDirs[d] = true
-					candidateDirs = append(candidateDirs, d)
-				}
-			}
-			candidateFiles = append(candidateFiles, files...)
-		}
-		if len(candidateDirs) == 0 && len(candidateFiles) == 0 {
-			continue
-		}
-		allRels := make([]string, 0, len(candidateDirs)+len(candidateFiles))
-		dirRels := make([]string, len(candidateDirs))
-		for i, d := range candidateDirs {
-			if rel, err := filepath.Rel(root, d); err == nil {
-				rel = filepath.ToSlash(rel)
-				dirRels[i] = rel
-				allRels = append(allRels, rel)
-			}
-		}
-		fileRels := make([]string, len(candidateFiles))
-		for i, f := range candidateFiles {
-			if rel, err := filepath.Rel(root, f); err == nil {
-				rel = filepath.ToSlash(rel)
-				fileRels[i] = rel
-				allRels = append(allRels, rel)
-			}
-		}
-		ignored := ignoredPaths(ctx, root, allRels)
+		dirty, skipped, firstErr := registerCreatedDirs(ctx, w, root, batch)
 		if ctx.Err() != nil {
 			return
 		}
-		var skipped int
-		var firstErr error
-		for i, d := range candidateDirs {
-			rel := dirRels[i]
-			if rel == "" || ignored[rel] || hasIgnoredAncestor(rel, ignored) {
-				continue
-			}
-			if err := w.Add(d); err != nil && !os.IsNotExist(err) {
-				skipped++
-				if firstErr == nil {
-					firstErr = fmt.Errorf("watching %s: %w", d, err)
-				}
-			}
-		}
 		if skipped > 0 {
 			notifyOverflow(fmt.Errorf("could not watch %d created directories: %w", skipped, firstErr))
-		}
-		var dirty []string
-		for i, f := range candidateFiles {
-			rel := fileRels[i]
-			if rel == "" || ignored[rel] || hasIgnoredAncestor(rel, ignored) {
-				continue
-			}
-			dirty = append(dirty, f)
 		}
 		if len(dirty) > 0 {
 			select {
@@ -427,6 +369,86 @@ func watchCreatedDirsWorker(ctx context.Context, w dirWatcher, root string, dirC
 			}
 		}
 	}
+}
+
+// registerCreatedDirs watches newly created directories and everything below
+// them, and returns the files already there. An entry created after its parent
+// was listed but before it was watched produces no event, so each directory is
+// listed again once its watch is active. New subdirectories found that way go
+// through another round, until a round finds none.
+func registerCreatedDirs(ctx context.Context, w dirWatcher, root string, created []string) (dirty []string, skipped int, firstErr error) {
+	seen := map[string]bool{}
+	pending := created
+	for len(pending) > 0 {
+		var dirs, files []string
+		for _, p := range pending {
+			if seen[p] {
+				continue
+			}
+			subDirs, subFiles := walkCreatedSubtree(root, p)
+			for _, d := range subDirs {
+				if !seen[d] {
+					seen[d] = true
+					dirs = append(dirs, d)
+				}
+			}
+			for _, f := range subFiles {
+				if !seen[f] {
+					seen[f] = true
+					files = append(files, f)
+				}
+			}
+		}
+		dirs, files = withoutIgnored(ctx, root, dirs, files)
+		if ctx.Err() != nil {
+			return dirty, skipped, firstErr
+		}
+		dirty = append(dirty, files...)
+		pending = nil
+		for _, d := range dirs {
+			if err := w.Add(d); err != nil {
+				if !os.IsNotExist(err) {
+					skipped++
+					if firstErr == nil {
+						firstErr = fmt.Errorf("watching %s: %w", d, err)
+					}
+				}
+				continue
+			}
+			// A directory removed meanwhile lists nothing.
+			entries, _ := os.ReadDir(d)
+			for _, entry := range entries {
+				if p := filepath.Join(d, entry.Name()); !seen[p] {
+					pending = append(pending, p)
+				}
+			}
+		}
+	}
+	return dirty, skipped, firstErr
+}
+
+// withoutIgnored drops the paths Git ignores, using one git check-ignore call.
+func withoutIgnored(ctx context.Context, root string, dirs, files []string) (keptDirs, keptFiles []string) {
+	rels := make(map[string]string, len(dirs)+len(files))
+	batch := make([]string, 0, len(dirs)+len(files))
+	for _, paths := range [][]string{dirs, files} {
+		for _, p := range paths {
+			if rel, err := filepath.Rel(root, p); err == nil {
+				rels[p] = filepath.ToSlash(rel)
+				batch = append(batch, rels[p])
+			}
+		}
+	}
+	ignored := ignoredPaths(ctx, root, batch)
+	keep := func(paths []string) (kept []string) {
+		for _, p := range paths {
+			if rel := rels[p]; rel != "" && !ignored[rel] && !hasIgnoredAncestor(rel, ignored) {
+				kept = append(kept, p)
+			}
+		}
+		return kept
+	}
+	return keep(dirs), keep(files)
 }
 
 func hasIgnoredAncestor(rel string, ignored map[string]bool) bool {
