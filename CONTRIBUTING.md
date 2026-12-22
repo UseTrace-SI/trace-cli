@@ -175,6 +175,10 @@ and keep each commit to one logical change.
 
 ## Pull requests
 
+- Turn on the Git hooks once per clone with `git config core.hooksPath .githooks`.
+  They check formatting and private keys before a commit, and lint before a
+  push. AI tools are not credited as co-authors: the hooks remove such lines
+  and CI refuses them.
 - Keep a pull request focused, and explain what changed and why.
 - Add or update tests for every behavior change. Recorded agent payloads live
   in `testdata/`.
