@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/companions"
+	"github.com/UseTrace-SI/trace-cli/internal/fakebin"
 	"github.com/UseTrace-SI/trace-cli/internal/historysearch"
 )
 
@@ -145,9 +146,7 @@ func TestCompactLine(t *testing.T) {
 
 func installCompanion(t *testing.T, dir, name, script string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script+"\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	fakebin.Script(t, dir, name, "#!/bin/sh\n"+script+"\n")
 }
 
 func companionRoot(t *testing.T) string {

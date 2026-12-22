@@ -3,27 +3,17 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/UseTrace-SI/trace-cli/internal/fakebin"
 	mcpserver "github.com/UseTrace-SI/trace-cli/internal/mcp"
 )
 
 func TestContextOutputFormats(t *testing.T) {
 	root := competitiveRepo(t)
-	git, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	bin := t.TempDir()
-	if err := os.Symlink(git, filepath.Join(bin, "git")); err != nil {
-		t.Fatal(err)
-	}
 	// Exercise formatting without depending on companion installation or startup.
-	t.Setenv("PATH", bin)
+	t.Setenv("PATH", fakebin.GitPath(t, t.TempDir()))
 	for _, tt := range []struct {
 		name   string
 		format string

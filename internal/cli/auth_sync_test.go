@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,9 @@ import (
 )
 
 func TestCredentialsFallbackAndDelete(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the Windows credential store does not depend on PATH, so the file is not used")
+	}
 	t.Setenv("TRACE_HOME", t.TempDir())
 	// Empty PATH forces OS keychain lookup/store to fail so fallback 0600 file is exercised.
 	t.Setenv("PATH", "")

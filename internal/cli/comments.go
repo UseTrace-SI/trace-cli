@@ -5,12 +5,13 @@ import (
 	"fmt"
 	"time"
 
+	"strconv"
+
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/id"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	"github.com/UseTrace-SI/trace-cli/internal/repo"
 	"github.com/spf13/cobra"
-	"strconv"
 )
 
 func commentsCommand(repoPath *string, jsonOutput *bool) *cobra.Command {

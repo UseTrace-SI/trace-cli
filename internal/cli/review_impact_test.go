@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/UseTrace-SI/trace-cli/internal/companions"
+	"github.com/UseTrace-SI/trace-cli/internal/fakebin"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 )
 
@@ -139,9 +140,7 @@ test "$3" = compare && test "$4" = --base && test "$5" = "$TRACE_TEST_IMPACT_BAS
 test "$6" = --head && test "$7" = "$TRACE_TEST_IMPACT_HEAD" && test "$8" = --review-evidence || exit 2
 cat <<'TRACE_EVIDENCE'
 ` + string(data) + "\nTRACE_EVIDENCE\n"
-		if err := os.WriteFile(filepath.Join(bin, "trace-graph"), []byte(script), 0700); err != nil {
-			t.Fatal(err)
-		}
+		fakebin.Script(t, bin, "trace-graph", script)
 	}
 	install()
 	args := []string{"--agent", "codex", "--rev", "HEAD^...HEAD", "--no-launch"}
@@ -347,9 +346,7 @@ func TestScopedReviewImpactUsesBothSidesOfGitVerifiedMoves(t *testing.T) {
 test "$9" = "--review-file=moved.go" || exit 2
 cat <<'TRACE_EVIDENCE'
 ` + string(data) + "\nTRACE_EVIDENCE\n"
-		if err := os.WriteFile(filepath.Join(bin, "trace-graph"), []byte(script), 0700); err != nil {
-			t.Fatal(err)
-		}
+		fakebin.Script(t, bin, "trace-graph", script)
 	}
 	install()
 	args := []string{"--agent", "codex", "--rev", base + ".." + head, "--no-launch", "--with-impact", "--file", "moved.go"}

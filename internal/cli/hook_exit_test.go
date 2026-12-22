@@ -8,13 +8,15 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 )
 
 // buildTrace compiles the real binary, so tests observe the exit status and
 // output an agent sees from a hook process.
 func buildTrace(t *testing.T) string {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "trace")
+	bin := filepath.Join(t.TempDir(), platform.ProgramFile("trace"))
 	cmd := exec.Command("go", "build", "-o", bin, "github.com/UseTrace-SI/trace-cli/cmd/trace")
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if out, err := cmd.CombinedOutput(); err != nil {

@@ -17,6 +17,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/adapters"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/event"
+	"github.com/UseTrace-SI/trace-cli/internal/fakebin"
 	"github.com/UseTrace-SI/trace-cli/internal/syncclient"
 	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 	"github.com/UseTrace-SI/trace-cli/internal/userstate"
@@ -234,9 +235,7 @@ func TestInstalledAgentDiscoveryAndMachineReadableControls(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	bin := t.TempDir()
 	t.Setenv("PATH", bin)
-	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	fakebin.Script(t, bin, "codex", "#!/bin/sh\nexit 0\n")
 	if err := os.MkdirAll(filepath.Join(os.Getenv("HOME"), ".cursor"), 0700); err != nil {
 		t.Fatal(err)
 	}

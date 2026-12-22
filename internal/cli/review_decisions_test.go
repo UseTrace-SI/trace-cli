@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/companions"
+	"github.com/UseTrace-SI/trace-cli/internal/fakebin"
 )
 
 func TestReviewDecisionsUseBaseTimeAndKeepEvidenceLocal(t *testing.T) {
@@ -66,9 +67,7 @@ fi
 test "$#" = 2 && test "$1" = --trace-db && test "$2" = "$TRACE_TEST_SOURCE_DB" || exit 2
 cat <<'TRACE_DECISIONS'
 ` + string(data) + "\nTRACE_DECISIONS\n"
-		if err := os.WriteFile(filepath.Join(bin, "trace-brain"), []byte(script), 0700); err != nil {
-			t.Fatal(err)
-		}
+		fakebin.Script(t, bin, "trace-brain", script)
 	}
 	install()
 	args := []string{"--no-launch", "--rev", "HEAD^...HEAD"}

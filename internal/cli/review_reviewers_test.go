@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/UseTrace-SI/trace-cli/internal/fakebin"
 	"github.com/UseTrace-SI/trace-cli/internal/reviewer"
 )
 
@@ -141,9 +142,7 @@ func TestReviewRunnerAdapterServesAsReviewer(t *testing.T) {
 	argsFile := filepath.Join(bin, "cn.args")
 	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + argsFile + "'\ncat <<'TRACE_EOF'\n" +
 		`{"findings":[{"file":"source.go","start_line":1,"severity":"medium","title":"Runner review"}]}` + "\nTRACE_EOF\n"
-	if err := os.WriteFile(filepath.Join(bin, "cn"), []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
+	fakebin.Script(t, bin, "cn", script)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	out, err := runReview(t, root, true, "--agent", "continue", "--structured")
 	if err != nil {

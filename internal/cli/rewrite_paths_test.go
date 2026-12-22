@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 )
 
 func TestRewriteAttributionFollowsBothPathsFromOneCommit(t *testing.T) {
 	const firstPath = "alpha café.txt"
-	const secondPath = `beta "menu".txt`
+	secondPath := fileName(`beta "menu".txt`)
 	const mergedPath = "combined.txt"
 	const first = "alpha source line from the first path"
 	const second = "beta source line from the second path"
@@ -131,4 +133,13 @@ func TestRewriteAttributionStopsAtExcludedSourcePaths(t *testing.T) {
 			}
 		})
 	}
+}
+
+// fileName returns name without the double quotes Windows does not allow in
+// file names. Git still quotes its other characters.
+func fileName(name string) string {
+	if runtime.GOOS == "windows" {
+		return strings.ReplaceAll(name, `"`, "'")
+	}
+	return name
 }

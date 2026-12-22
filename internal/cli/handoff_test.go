@@ -6,8 +6,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
 func gitStatus(t *testing.T, root string) string {
@@ -42,6 +45,10 @@ func assertMode(t *testing.T, path string, want os.FileMode) {
 	info, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
+	}
+	want = testpath.Perm(want)
+	if runtime.GOOS == "windows" && info.IsDir() {
+		want = 0777
 	}
 	if got := info.Mode().Perm(); got != want {
 		t.Fatalf("%s mode %o, want %o", path, got, want)

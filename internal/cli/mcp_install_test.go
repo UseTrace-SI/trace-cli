@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
 // A .mcp.json that is a symlink must stay a symlink after install/uninstall:
@@ -103,7 +105,7 @@ func TestMCPWritePreservesMode(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := info.Mode().Perm(); got != tc.wantMode {
+			if got := info.Mode().Perm(); got != testpath.Perm(tc.wantMode) {
 				t.Fatalf(".mcp.json mode = %o, want %o", got, tc.wantMode)
 			}
 		})

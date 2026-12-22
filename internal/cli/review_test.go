@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
+	"github.com/UseTrace-SI/trace-cli/internal/fakebin"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	"github.com/UseTrace-SI/trace-cli/internal/review"
 	"github.com/UseTrace-SI/trace-cli/internal/reviewer"
@@ -71,9 +72,7 @@ func TestReviewRunsBothProvidersAndReportsFailureWithoutDiscardingSuccess(t *tes
 	root := reviewFixture(t)
 	bin := t.TempDir()
 	for name, script := range map[string]string{"claude": "#!/bin/sh\ncat >/dev/null\nprintf 'successful review\\n'\n", "codex": "#!/bin/sh\ncat >/dev/null\nprintf 'partial review\\n'\nexit 3\n"} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0700); err != nil {
-			t.Fatal(err)
-		}
+		fakebin.Script(t, bin, name, script)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	jsonOutput := true
@@ -121,9 +120,7 @@ func TestReviewTimeoutKillsTheOwnedProcessGroup(t *testing.T) {
 	bin := t.TempDir()
 	marker := filepath.Join(bin, "survived")
 	script := "#!/bin/sh\ncat >/dev/null\n(sleep 2; touch '" + marker + "') &\nwait\n"
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
+	fakebin.Script(t, bin, "claude", script)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	jsonOutput := true
 	cmd := reviewCommand(&root, &jsonOutput)
@@ -187,9 +184,7 @@ func installReviewStubs(t *testing.T, answers map[string]string) string {
 		script := "#!/bin/sh\nin=$(cat)\ncase \"$in\" in\n" +
 			"*'You are the judge'*) printf '%s' \"$in\" > '" + filepath.Join(bin, name+".judge.in") + "'\ncat <<'TRACE_EOF'\n" + judge + "\nTRACE_EOF\n" + answers[name+".judge.exit"] + ";;\n" +
 			"*) printf '%s' \"$in\" > '" + filepath.Join(bin, name+".reviewer.in") + "'\ncat <<'TRACE_EOF'\n" + reviewer + "\nTRACE_EOF\n" + answers[name+".reviewer.exit"] + ";;\nesac\n"
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0700); err != nil {
-			t.Fatal(err)
-		}
+		fakebin.Script(t, bin, name, script)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return bin

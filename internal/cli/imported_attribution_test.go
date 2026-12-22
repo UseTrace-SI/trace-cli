@@ -33,7 +33,7 @@ func attachFixtureNote(r *rewriteRepo, sha, name, ranges string) {
 }
 
 func TestImportedLineEvidenceFollowsGitLocations(t *testing.T) {
-	const old = `old café "menu".txt`
+	old := fileName(`old café "menu".txt`)
 	const moved = "renamed.txt"
 	const text = "The AI wrote this long first sentence.\nA human wrote this second sentence.\nThese owners disagree about the third line.\nOnly the newer note covers this last line.\n"
 	r := newRewriteRepo(t, map[string]string{old: text})

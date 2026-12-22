@@ -12,6 +12,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/companions"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/event"
+	"github.com/UseTrace-SI/trace-cli/internal/fakebin"
 )
 
 func TestCompanionContextCombinesAndRedacts(t *testing.T) {
@@ -54,9 +55,7 @@ func TestCompanionContextCombinesAndRedacts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n/bin/cat <<'PAYLOAD'\n"+string(b)+"\nPAYLOAD\n"), 0700); err != nil {
-			t.Fatal(err)
-		}
+		fakebin.Script(t, bin, name, "#!/bin/sh\n/bin/cat <<'PAYLOAD'\n"+string(b)+"\nPAYLOAD\n")
 	}
 	writePlugin("trace-brain", companions.MemoryContext{Protocol: 1, Status: "ready", Memories: []companions.Memory{{ID: "manual", Content: "authentication ghp_abcdefghijklmnopqrstuvwxyz"}}})
 	code := companions.CodeContext{Protocol: 1, Status: "ready", Repo: root, Symbols: []companions.Symbol{{Name: "Login", File: "main.go", Line: 1, Signature: "function Login ghp_abcdefghijklmnopqrstuvwxyz"}}, Relations: []companions.Relation{{From: "Login", To: "Validate", File: "main.go", Line: 1}}}

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/spf13/cobra"
 )
 
@@ -69,7 +70,7 @@ func TestVersionFlagAndCommandAgree(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the trace binary")
 	}
-	bin := filepath.Join(t.TempDir(), "trace")
+	bin := filepath.Join(t.TempDir(), platform.ProgramFile("trace"))
 	build := exec.Command("go", "build", "-ldflags", "-X main.version=0.0.1 -X main.commit=abc -X main.date=today -X github.com/UseTrace-SI/trace-cli/internal/release.Epoch=7", "-o", bin, "../../cmd/trace")
 	if b, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, b)

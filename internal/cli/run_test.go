@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
+	"github.com/UseTrace-SI/trace-cli/internal/fakebin"
 )
 
 func TestRunHeadlessRecordsAndPreservesExit(t *testing.T) {
@@ -35,9 +36,7 @@ func TestRunHeadlessRecordsAndPreservesExit(t *testing.T) {
 				agentOutput += " ghp_abcdefghijklmnopqrstuvwxyz"
 			}
 			script := "#!/bin/sh\n" + tc.argsCheck + " || exit 9\nprintf '" + agentOutput + "'\nprintf 'after\\n' > main.txt\nexit 7\n"
-			if err := os.WriteFile(filepath.Join(bin, tc.binary), []byte(script), 0700); err != nil {
-				t.Fatal(err)
-			}
+			fakebin.Script(t, bin, tc.binary, script)
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 			cmd := runCommand(&root)
 			cmd.SilenceErrors, cmd.SilenceUsage = true, true
@@ -128,9 +127,7 @@ func TestRunStillExecutesWhenRecordingUnavailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "cn"), []byte("#!/bin/sh\nprintf 'ran'\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	fakebin.Script(t, bin, "cn", "#!/bin/sh\nprintf 'ran'\n")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	cmd := runCommand(&root)
 	cmd.SilenceErrors, cmd.SilenceUsage = true, true
@@ -154,19 +151,10 @@ func TestRunInteractiveListSingleAndPicker(t *testing.T) {
 		t.Fatalf("git init: %v: %s", err, out)
 	}
 	bin := t.TempDir()
-	gitPath, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatalf("lookpath git: %v", err)
-	}
-	if err := os.Symlink(gitPath, filepath.Join(bin, "git")); err != nil {
-		t.Fatalf("symlink git: %v", err)
-	}
 	for _, b := range []string{"claude", "codex"} {
-		if err := os.WriteFile(filepath.Join(bin, b), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
-			t.Fatal(err)
-		}
+		fakebin.Script(t, bin, b, "#!/bin/sh\nexit 0\n")
 	}
-	t.Setenv("PATH", bin)
+	t.Setenv("PATH", fakebin.GitPath(t, bin))
 
 	// Mark only claude-code installed in repo.
 	if err := os.MkdirAll(filepath.Join(root, ".claude"), 0700); err != nil {

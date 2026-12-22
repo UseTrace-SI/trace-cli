@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/UseTrace-SI/trace-cli/internal/fakebin"
 )
 
 func TestGitHubPRURLParsing(t *testing.T) {
@@ -60,7 +62,7 @@ func TestGitHubPRURLReviewAndExportUseVerifiedLocalCommits(t *testing.T) {
 	t.Setenv("PATH", stubs+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("TRACE_TEST_GH_ARGS", argsPath)
 	t.Setenv("TRACE_TEST_GH_REPLY", replyPath)
-	if err := os.WriteFile(filepath.Join(stubs, "gh"), []byte(`#!/bin/sh
+	fakebin.Script(t, stubs, "gh", `#!/bin/sh
 printf '%s\n' "$@" > "$TRACE_TEST_GH_ARGS"
 [ "$GH_PROMPT_DISABLED" = 1 ] && [ "$GH_TELEMETRY" = 0 ] || exit 2
 if [ "$TRACE_TEST_GH_FAIL" = 1 ]; then
@@ -68,9 +70,7 @@ if [ "$TRACE_TEST_GH_FAIL" = 1 ]; then
     exit 3
 fi
 cat "$TRACE_TEST_GH_REPLY"
-`), 0700); err != nil {
-		t.Fatal(err)
-	}
+`)
 	pr := githubPRResponse{Number: 42}
 	pr.Base.Repository.Name, pr.Base.SHA, pr.Head.SHA = "OWNER/Repo", tip, head
 	writeReply := func(raw []byte) {

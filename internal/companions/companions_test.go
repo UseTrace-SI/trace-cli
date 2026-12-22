@@ -8,15 +8,13 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/UseTrace-SI/trace-cli/internal/fakebin"
 )
 
 func script(t *testing.T, body string) string {
 	t.Helper()
-	p := filepath.Join(t.TempDir(), "companion")
-	if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body+"\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	return p
+	return fakebin.Script(t, t.TempDir(), "companion", body+"\n")
 }
 
 func TestCompanionProtocolBoundsAndCancellation(t *testing.T) {

@@ -145,7 +145,7 @@ func (r *rewriteRepo) sequence(upstream string, todo ...string) {
 	if err := os.WriteFile(editor, []byte("#!/bin/sh\ncat '"+list+"' > \"$1\"\n"), 0700); err != nil {
 		r.t.Fatal(err)
 	}
-	r.t.Setenv("GIT_SEQUENCE_EDITOR", editor)
+	r.t.Setenv("GIT_SEQUENCE_EDITOR", filepath.ToSlash(editor)) // Git passes it to a shell
 	r.git("rebase", "-q", "-i", upstream)
 }
 

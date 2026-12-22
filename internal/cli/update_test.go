@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/release"
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 	"github.com/spf13/cobra"
 )
 
@@ -138,7 +139,7 @@ func TestUpdateCheckWorksOutsideRepoAndCachesForADay(t *testing.T) {
 		t.Fatalf("output = %q", out)
 	}
 	info, err := os.Stat(filepath.Join(home, "update-check.json"))
-	if err != nil || info.Mode().Perm() != 0600 {
+	if err != nil || info.Mode().Perm() != testpath.Perm(0600) {
 		t.Fatalf("state file: %v %v", info, err)
 	}
 	s.body.Store(`{"version":"0.0.3","release_epoch":1}`)

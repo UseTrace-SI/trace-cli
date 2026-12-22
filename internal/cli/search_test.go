@@ -4,14 +4,15 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/UseTrace-SI/trace-cli/internal/companions"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
+	"github.com/UseTrace-SI/trace-cli/internal/fakebin"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/UseTrace-SI/trace-cli/internal/search"
 )
 
@@ -67,14 +68,10 @@ PAYLOAD
 	graph := `#!/bin/sh
 echo "auth.go:12: func authenticate"
 `
-	if err := os.WriteFile(filepath.Join(bin, "trace-brain"), []byte(brain), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(bin, "trace-graph"), []byte(graph), 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("TRACE_BRAIN_BIN", filepath.Join(bin, "trace-brain"))
-	t.Setenv("TRACE_GRAPH_BIN", filepath.Join(bin, "trace-graph"))
+	fakebin.Script(t, bin, "trace-brain", brain)
+	fakebin.Script(t, bin, "trace-graph", graph)
+	t.Setenv("TRACE_BRAIN_BIN", platform.ProgramFile(filepath.Join(bin, "trace-brain")))
+	t.Setenv("TRACE_GRAPH_BIN", platform.ProgramFile(filepath.Join(bin, "trace-graph")))
 }
 
 func runSearch(t *testing.T, root string, jsonOutput bool, args ...string) (string, error) {
@@ -137,15 +134,7 @@ func TestSearchSourceSelectionAndCompact(t *testing.T) {
 
 func TestSearchUnavailableCompanionsStayGraceful(t *testing.T) {
 	root := searchRepo(t)
-	git, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	bin := t.TempDir()
-	if err := os.Symlink(git, filepath.Join(bin, "git")); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin)
+	t.Setenv("PATH", fakebin.GitPath(t, t.TempDir()))
 	t.Setenv("TRACE_BRAIN_BIN", "")
 	t.Setenv("TRACE_GRAPH_BIN", "")
 	out, err := runSearch(t, root, true, "auth")
