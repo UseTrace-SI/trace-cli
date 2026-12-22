@@ -31,6 +31,11 @@ flags and file formats.
   pull request reports name the turn as `trace://turn/ID` (`turn_id` in JSON).
   Unlike a step number it is the same in every clone. `trace show`, `anchor` and
   `checkpoint explain|tokens` accept it.
+- **`trace revert TURN`** takes back what one agent turn changed and keeps all
+  later work, yours and other agents'. It previews the exact patch, can make the
+  change in a separate worktree or on a new branch, refuses when later edits
+  overlap, and will not apply a preview that is out of date.
+- **`trace resume --preview`** shows the plan and the handoff and changes nothing.
 - **`trace --help` is grouped** by what a command is for, and every command has
   a description.
 
@@ -45,12 +50,22 @@ flags and file formats.
   statuses, reviews and conversations, and writes the job summary too, which
   works for forks. It needs `checks: read`, `statuses: read` and, to tell reruns
   apart, `actions: read`. It also works before a repository has Trace notes.
+- **`trace resume SESSION` keeps work done after the session's last step** and
+  tells the next agent about it. It used to rewind over it; `--rewind` still does.
+  Naming a step rewinds to it as before.
+- The handoff includes recorded checks, the last response, whether the last turn
+  was interrupted, and which instruction files the project has.
 - `trace trail gate` says so when nothing was verified. Its result is unchanged.
 - `trace sessions` prints start times as dates instead of milliseconds. `--json`
   is unchanged.
 
 ### Fixed
 
+- **An interrupted prompt no longer swallows the next one.** After you stopped an
+  agent such as Claude Code mid-turn, the next prompt was not recorded and its
+  edits were credited to the first. The unfinished turn is now saved as
+  `interrupted`. A session that ends mid-turn is closed the same way, so later
+  edits by you are no longer credited to it. `trace status` lists open turns.
 - The pull request action no longer accepts an approval from someone without a
   role in the repository. On a public repository anyone can leave one.
 - **Undoing a rewind on Windows.** With history recorded on a Mac or Linux

@@ -29,7 +29,8 @@ func Execute(version, commit, date string) int {
 		var trailGate trailGateExit
 		var policyGate policyGateExit
 		var unverified verifyExit
-		if !errors.As(err, &agentErr) && !errors.As(err, &gateErr) && !errors.As(err, &trailGate) && !errors.As(err, &policyGate) && !errors.As(err, &unverified) {
+		var refused revertExit
+		if !errors.As(err, &agentErr) && !errors.As(err, &gateErr) && !errors.As(err, &trailGate) && !errors.As(err, &policyGate) && !errors.As(err, &unverified) && !errors.As(err, &refused) {
 			fmt.Fprintln(os.Stderr, err)
 		}
 	}
@@ -74,6 +75,7 @@ func newRootCommand(repoPath *string, jsonOutput *bool, version, commit, date st
 	root.AddCommand(showCommand(repoPath, jsonOutput))
 	root.AddCommand(anchorCommand(repoPath, jsonOutput))
 	root.AddCommand(rewindCommand(repoPath, jsonOutput))
+	root.AddCommand(revertCommand(repoPath, jsonOutput))
 	root.AddCommand(statusCommand(repoPath, jsonOutput))
 	root.AddCommand(tuiCommand(repoPath, jsonOutput))
 	root.AddCommand(doctorCommand(repoPath, jsonOutput))
@@ -146,7 +148,8 @@ func exitCode(err error) int {
 	var trailGate trailGateExit
 	var policyGate policyGateExit
 	var unverified verifyExit
-	if errors.As(err, &gate) || errors.As(err, &trailGate) || errors.As(err, &policyGate) || errors.As(err, &unverified) {
+	var refused revertExit
+	if errors.As(err, &gate) || errors.As(err, &trailGate) || errors.As(err, &policyGate) || errors.As(err, &unverified) || errors.As(err, &refused) {
 		return 2
 	}
 	var agentErr agentExit

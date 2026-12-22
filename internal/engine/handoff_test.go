@@ -120,9 +120,13 @@ Add a CLI entry point
 - update the docs
 - handle --help
 
+## Last response
+
+Done. Next steps: - add tests for the greeting - [ ] update the docs TODO: handle --help Thanks!
+
 ## More history
 
-Run ` + "`trace show @STEP@`" + ` for this step's turn and diff, ` + "`trace log`" + ` for all steps, and ` + "`trace diff STEP STEP`" + ` to compare steps. With the Trace MCP server, use get_turn, get_messages and search_history.
+This summary holds only what was recorded. It leaves out tool output and anything the agent did not write down. Run ` + "`trace show @STEP@`" + ` for this step's turn and diff, ` + "`trace log`" + ` for all steps, and ` + "`trace diff STEP STEP`" + ` to compare steps. With the Trace MCP server, use get_turn, get_messages and search_history.
 `)
 	if h.Text != want {
 		t.Fatalf("handoff text:\n%s\nwant:\n%s", h.Text, want)

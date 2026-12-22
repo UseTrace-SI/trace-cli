@@ -63,6 +63,7 @@ adapter; `trace uninstall` removes all integrations of the repository.
 | Command | Purpose |
 | --- | --- |
 | `trace log` | List keyframes (steps) |
+| `trace revert STEP\|TURN [--file PATH] [--worktree\|--apply --expect-plan ID\|--branch NAME] [--rev COMMIT]` | Take back what one turn changed and keep all later work; see [below](#take-back-one-turn) |
 | `trace show STEP\|TURN` | Show a turn and its file diff. A turn is an ID or a `trace://turn/ID` reference, as `why`, `blame` and `verify` print it |
 | `trace diff STEP STEP [--content]` | Compare two keyframes |
 | `trace why FILE:LINE [--rev COMMIT] [--all] [--messages] [--with-imported]` | Find the change responsible for a line and optionally show its conversation or imported evidence |
@@ -117,7 +118,7 @@ commands about one thing; the flat commands above keep working.
 | `trace op show ID [--json]` | Show one logged operation and whether it can be undone |
 | `trace op restore ID [--json]` | Restore the state before one logged operation |
 | `trace fork STEP [--agent NAME] [--name SUFFIX] [--no-launch]` | Create a Git worktree at a step |
-| `trace resume STEP\|SESSION [--agent NAME] [--fork [--name SUFFIX]] [--no-rewind] [--no-launch] [--step\|--session] [--max-context-bytes N]` | Continue a recorded session in the same or another agent; see [cross-agent resume](#cross-agent-resume) |
+| `trace resume STEP\|SESSION [--agent NAME] [--fork [--name SUFFIX]] [--rewind\|--no-rewind] [--preview] [--no-launch] [--step\|--session] [--max-context-bytes N]` | Continue a recorded session in the same or another agent; see [cross-agent resume](#cross-agent-resume) |
 | `trace review ...` | Review changes with independent headless agents; see [independent review](review.md) |
 | `trace run [AGENT] [--list] [--prompt TEXT]` | Launch an enabled agent interactively (with an interactive picker when multiple agents are configured), list launchable agents (`--list`), or run one headless agent prompt (`--prompt`); see [headless launchers](agents.md#preview-headless-launchers) |
 | `trace acp -- AGENT [ARGS...]` | Record an Agent Client Protocol agent launched by an editor; see [ACP](acp.md) |
@@ -471,6 +472,33 @@ findings still reference fails with the database's reference error; undo the
 newer entries first. An entry that was already undone reports its undo entry.
 `trace undo` skips entries that are not reversible.
 
+## Take back one turn
+
+`trace revert` removes what one agent turn changed and keeps everything done since, by you or by another agent. `trace rewind` goes back in time; `trace revert` does not.
+
+```sh
+trace why billing/retry.go:42                      # names the turn
+trace revert 7                                     # preview: the exact patch and a plan ID
+trace revert 7 --worktree                          # make the change in REPO-revert-7 and test it there
+trace revert 7 --apply --expect-plan PLAN_ID       # make it here
+trace revert 7 --branch undo-retry                 # commit it on a new branch, for a pull request
+```
+
+A turn is a step number, a turn ID or a `trace://turn/ID` reference. `--file PATH` takes back only that file and can be repeated. `--rev COMMIT` previews against a commit instead of the working tree.
+
+It works from the contents recorded before and after the turn, and follows the turn's lines through each later recorded state. All of the turn's lines must still be there, together, and there must be one way to take them out. Otherwise nothing is changed, the reason is printed with the later turns that touched the file, and the exit status is 2. It refuses:
+
+- lines a later edit changed, split or partly removed, and text added where the turn deleted lines;
+- repeated identical lines whose owner is unclear;
+- a file the turn created that was edited later, or one it deleted that exists again;
+- binary files and files over 1 MiB that changed since;
+- a file two sessions edited at the same time;
+- a turn without a recorded end, a file the agent reported but Trace did not capture, and contents removed by `trace gc`.
+
+Renames made by the turn are undone with later edits kept, and a file moved after the turn is found under its new name. A preview writes only to `.trace`. `--apply` fails if the commit, the branch or an affected file changed after the preview, never touches the Git index, puts the files back if writing fails, and is undone with `trace undo`. `--branch` commits in a new worktree and prints the commands to push it; Trace pushes nothing. A new worktree does not have ignored files, such as installed packages.
+
+Taking lines out can leave code that no longer builds, for example when later work calls a function the turn added. Run your tests on the result.
+
 ## Cross-agent resume
 
 `trace resume` continues a session recorded with one agent in any agent with a launch capability, for example after a Claude Code session:
@@ -478,12 +506,12 @@ newer entries first. An entry that was already undone reports its undo entry.
 ```sh
 trace resume 7 --agent codex              # rewind to step 7, start Codex
 trace resume 01JD3 --agent cursor --fork  # a session's latest step, in a new worktree
-trace resume 7 --agent agy --no-launch    # print the plan and the handoff only
+trace resume 7 --agent agy --preview      # show the plan and the handoff, change nothing
 ```
 
-The argument is a step number or a session: a Trace session ID, a unique prefix of one, or the agent's own session ID; a session resolves to its latest step. Exact Trace or agent session IDs win over prefixes, and `_`, `%` and `\` in a session name are matched literally. A number is a step, unless it is also a session ID, an agent session ID, or (with at least 4 digits) a prefix of a session ID; then `resume` refuses it as ambiguous and `--step` or `--session` decides. Before anything touches the tree, `resume` checks that the agent has a launch capability (otherwise it fails with the list of agents that do) and, unless `--no-launch` is set, that its program is on `PATH`. Then it prepares the tree: by default a rewind with a safety keyframe (as `trace rewind`), with `--fork` a new worktree beside the repository (as `trace fork`, named `REPO-fork-STEP[-SUFFIX]`), or with `--no-rewind` nothing. Without `--agent`, it starts the session's own agent when that agent can be launched, else `claude-code`.
+The argument is a step number or a session: a Trace session ID, a unique prefix of one, or the agent's own session ID; a session resolves to its latest step. Exact Trace or agent session IDs win over prefixes, and `_`, `%` and `\` in a session name are matched literally. A number is a step, unless it is also a session ID, an agent session ID, or (with at least 4 digits) a prefix of a session ID; then `resume` refuses it as ambiguous and `--step` or `--session` decides. Before anything touches the tree, `resume` checks that the agent has a launch capability (otherwise it fails with the list of agents that do) and, unless `--no-launch` is set, that its program is on `PATH`. Then it prepares the tree: for a step, a rewind with a safety keyframe (as `trace rewind`); for a session whose files changed after its latest step, nothing, so that later work by you or another agent is kept and listed in the handoff (`--rewind` goes back anyway); with `--fork` a new worktree beside the repository (as `trace fork`, named `REPO-fork-STEP[-SUFFIX]`), or with `--no-rewind` nothing. Without `--agent`, it starts the session's own agent when that agent can be launched, else `claude-code`.
 
-The handoff is built from Trace history only and contains the source session and agent, the original goal (the session's first prompt), up to 20 latest turn prompts, the files changed since the session started with added/removed line counts, open items found in the last response (unchecked `- [ ]` items, `TODO`/`FIXME` lines and bullets under a "Next steps"-style heading) and how to see more with `trace show`, `trace log`, `trace diff` and the MCP tools `get_turn`, `get_messages` and `search_history`. Prompts are clipped to 500 characters, the file list to 60 entries, and the whole text to `--max-context-bytes` (default 12288, from 1024 to 102400, below Linux's 128 KiB limit for one argument); a cut is marked and never splits a redaction marker. Every field (prompts, responses, open items, file paths) is redacted before it is clipped, and the whole text again afterwards, so history stored before a redaction rule existed does not leak and a clip cannot expose the start of a secret; paths matching the secret excludes are left out, also from `--json` `files` and `todos`. NUL, other control characters except newline and tab, and terminal escape sequences are removed. Line counts read the first 256 KiB of each file and are computed only for the listed files.
+The handoff is built from Trace history only and contains the source session and agent, the original goal (the session's first prompt), up to 20 latest turn prompts, the files changed since the session started with added/removed line counts, the last result of each check recorded with `trace trail eval` and the commit it ran on, files changed after the step, whether the last turn was interrupted, the names of the project's instruction files, the last response (up to 1,200 characters), open items found in it (unchecked `- [ ]` items, `TODO`/`FIXME` lines and bullets under a "Next steps"-style heading) and how to see more with `trace show`, `trace log`, `trace diff` and the MCP tools `get_turn`, `get_messages` and `search_history`. Prompts are clipped to 500 characters, the file list to 60 entries, and the whole text to `--max-context-bytes` (default 12288, from 1024 to 102400, below Linux's 128 KiB limit for one argument); a cut is marked and never splits a redaction marker. Every field (prompts, responses, open items, file paths) is redacted before it is clipped, and the whole text again afterwards, so history stored before a redaction rule existed does not leak and a clip cannot expose the start of a secret; paths matching the secret excludes are left out, also from `--json` `files` and `todos`. NUL, other control characters except newline and tab, and terminal escape sequences are removed. Line counts read the first 256 KiB of each file and are computed only for the listed files.
 
 The handoff is written to `.trace/context.md` in the target worktree (Git-excluded, mode 0600) and passed as the agent's initial prompt argument. No project instruction file (`CLAUDE.md`, `AGENTS.md`, `.cursor/rules`, `GEMINI.md`) is written or changed:
 

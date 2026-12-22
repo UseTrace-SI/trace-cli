@@ -237,7 +237,7 @@ func (e *Engine) writePreparedChanges(tx *sql.Tx, changes []preparedFileChange, 
 	}
 	if turnID == "" {
 		err := tx.QueryRow(`SELECT t.id,t.session_id,s.agent FROM turns t JOIN sessions s ON s.id=t.session_id
-			WHERE s.worktree=? AND t.ended_at IS NULL ORDER BY t.started_at DESC LIMIT 1`, e.Root).Scan(&turnID, &sessionID, &agent)
+			WHERE s.worktree=? AND t.ended_at IS NULL AND s.ended_at IS NULL ORDER BY t.started_at DESC LIMIT 1`, e.Root).Scan(&turnID, &sessionID, &agent)
 		if err != nil && err != sql.ErrNoRows {
 			return fmt.Errorf("finding active turn: %w", err)
 		}

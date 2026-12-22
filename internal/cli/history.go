@@ -77,6 +77,9 @@ func logCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return json.NewEncoder(c.OutOrStdout()).Encode(out)
 		}
 		for _, r := range out {
+			if r.Tag == engine.TagInterrupted {
+				r.Intent += " (interrupted)"
+			}
 			if accessible() {
 				if _, err := fmt.Fprintf(c.OutOrStdout(), "Step %d at %s by %s, %d files changed. Intent: %s\n", r.Step, time.UnixMilli(r.Time).Format(time.RFC3339), r.Agent, r.FilesChanged, r.Intent); err != nil {
 					return err
@@ -475,12 +478,41 @@ func statusCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if err != nil {
 			return err
 		}
+		// A turn stays open when its agent is killed without a word. Until it
+		// is closed, edits seen in this worktree are credited to that agent.
+		type openTurn struct {
+			SessionID string `json:"session_id"`
+			Agent     string `json:"agent"`
+			StartedAt int64  `json:"started_at"`
+		}
+		open := []openTurn{}
+		rows, err := e.DB.Query(`SELECT s.id,s.agent,t.started_at FROM turns t JOIN sessions s ON s.id=t.session_id
+			WHERE t.ended_at IS NULL AND s.ended_at IS NULL AND s.worktree=? ORDER BY t.started_at`, root)
+		if err != nil {
+			return fmt.Errorf("reading open turns: %w", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var t openTurn
+			if err := rows.Scan(&t.SessionID, &t.Agent, &t.StartedAt); err != nil {
+				return fmt.Errorf("reading open turns: %w", err)
+			}
+			open = append(open, t)
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("reading open turns: %w", err)
+		}
 		pending := spoolPending(dir)
-		result := map[string]any{"repo": root, "repo_name": filepath.Base(root), "daemon_up": up, "active_sessions": active, "latest_step": latest, "size_bytes": size, "pending_events": pending}
+		result := map[string]any{"repo": root, "repo_name": filepath.Base(root), "daemon_up": up, "active_sessions": active, "latest_step": latest, "size_bytes": size, "pending_events": pending, "open_turns": open}
 		if *jsonOutput {
 			return json.NewEncoder(c.OutOrStdout()).Encode(result)
 		}
 		_, err = fmt.Fprintf(c.OutOrStdout(), "Repository: %s\nPath: %s\nDaemon: %t\nActive sessions: %d\nLatest step: %d\nPending events: %d\nTrace size: %d bytes\n", filepath.Base(root), root, up, active, latest, pending, size)
+		for _, t := range open {
+			if err == nil {
+				_, err = fmt.Fprintf(c.OutOrStdout(), "Turn in progress: %s since %s. If it is no longer running: trace session stop %s\n", t.Agent, time.UnixMilli(t.StartedAt).Format("2006-01-02 15:04"), t.SessionID)
+			}
+		}
 		return err
 	}}
 }

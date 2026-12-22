@@ -389,7 +389,7 @@ func watchedCaptureAllowed(e *engine.Engine) bool {
 	}
 	var agent string
 	err := e.DB.QueryRow(`SELECT s.agent FROM turns t JOIN sessions s ON s.id=t.session_id
-		WHERE s.worktree=? AND t.ended_at IS NULL ORDER BY t.started_at DESC LIMIT 1`, e.Root).Scan(&agent)
+		WHERE s.worktree=? AND t.ended_at IS NULL AND s.ended_at IS NULL ORDER BY t.started_at DESC LIMIT 1`, e.Root).Scan(&agent)
 	if err == sql.ErrNoRows {
 		return true
 	}

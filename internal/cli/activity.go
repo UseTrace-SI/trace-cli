@@ -80,7 +80,7 @@ func activityCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 func localActivity(e *engine.Engine, since int64) (activityReport, error) {
 	report := activityReport{Since: since, Agents: []activityAgent{}, RecentSessions: []activitySession{}}
 	rows, err := e.DB.Query(`SELECT s.agent,COUNT(*) FROM keyframes k JOIN turns t ON t.id=k.turn_id
-		JOIN sessions s ON s.id=t.session_id WHERE k.tag='turn' AND k.created_at>=?
+		JOIN sessions s ON s.id=t.session_id WHERE k.tag IN ('turn','interrupted') AND k.created_at>=?
 		GROUP BY s.agent ORDER BY COUNT(*) DESC,s.agent`, since)
 	if err != nil {
 		return report, fmt.Errorf("counting activity by agent: %w", err)
@@ -100,16 +100,16 @@ func localActivity(e *engine.Engine, since int64) (activityReport, error) {
 	}
 	rows.Close()
 	if err := e.DB.QueryRow(`SELECT COUNT(DISTINCT t.session_id) FROM keyframes k JOIN turns t ON t.id=k.turn_id
-		WHERE k.tag='turn' AND k.created_at>=?`, since).Scan(&report.Sessions); err != nil {
+		WHERE k.tag IN ('turn','interrupted') AND k.created_at>=?`, since).Scan(&report.Sessions); err != nil {
 		return report, fmt.Errorf("counting active sessions: %w", err)
 	}
 	if err := e.DB.QueryRow(`SELECT COUNT(DISTINCT o.path) FROM ops o JOIN turns t ON t.id=o.turn_id
-		JOIN keyframes k ON k.turn_id=t.id WHERE k.tag='turn' AND k.created_at>=? AND o.path!=''`, since).Scan(&report.FilesChanged); err != nil {
+		JOIN keyframes k ON k.turn_id=t.id WHERE k.tag IN ('turn','interrupted') AND k.created_at>=? AND o.path!=''`, since).Scan(&report.FilesChanged); err != nil {
 		return report, fmt.Errorf("counting changed files: %w", err)
 	}
 	rows, err = e.DB.Query(`SELECT s.id,s.agent,COUNT(*),MAX(k.seq),MAX(k.created_at)
 		FROM keyframes k JOIN turns t ON t.id=k.turn_id JOIN sessions s ON s.id=t.session_id
-		WHERE k.tag='turn' AND k.created_at>=? GROUP BY s.id,s.agent
+		WHERE k.tag IN ('turn','interrupted') AND k.created_at>=? GROUP BY s.id,s.agent
 		ORDER BY MAX(k.created_at) DESC,s.id LIMIT 10`, since)
 	if err != nil {
 		return report, fmt.Errorf("listing recent sessions: %w", err)

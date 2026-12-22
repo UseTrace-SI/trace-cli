@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -35,6 +37,8 @@ const (
 	handoffMaxTodos      = 20
 	handoffTodoRunes     = 300
 	handoffStatBlobBytes = 256 << 10
+	handoffResponseRunes = 1200
+	handoffMaxChecks     = 10
 )
 
 // Handoff is a redacted, bounded summary of a session up to a step, written
@@ -47,8 +51,12 @@ type Handoff struct {
 	Turns     int      `json:"turns"`
 	Files     []string `json:"files"`
 	Todos     []string `json:"todos"`
-	Text      string   `json:"-"`
-	Truncated bool     `json:"truncated"`
+	// ChangedSince lists files that differ from the step in the tree the work
+	// continues in. Someone edited them after the session's last step.
+	ChangedSince []string `json:"changed_since,omitempty"`
+	Interrupted  bool     `json:"interrupted,omitempty"`
+	Text         string   `json:"-"`
+	Truncated    bool     `json:"truncated"`
 }
 
 // ResumeTargetKind says how ResolveResumeTarget reads its argument.
@@ -216,6 +224,12 @@ type handoffTurn struct {
 // (DefaultHandoffBytes when zero). All text is redacted again before it is
 // returned, and paths matching the secret excludes are left out.
 func (e *Engine) Handoff(step int64, maxBytes int) (Handoff, error) {
+	return e.HandoffFor(step, maxBytes, nil)
+}
+
+// HandoffFor is Handoff for work that continues in current, the files as they
+// are now, instead of those of the step.
+func (e *Engine) HandoffFor(step int64, maxBytes int, current manifest.Manifest) (Handoff, error) {
 	if maxBytes <= 0 {
 		maxBytes = DefaultHandoffBytes
 	}
@@ -223,9 +237,9 @@ func (e *Engine) Handoff(step int64, maxBytes int) (Handoff, error) {
 		maxBytes = MinHandoffBytes
 	}
 	h := Handoff{Step: step, Files: []string{}, Todos: []string{}}
-	if err := e.DB.QueryRow(`SELECT COALESCE(k.git_head,''),COALESCE(t.session_id,''),COALESCE(s.agent,'')
+	if err := e.DB.QueryRow(`SELECT COALESCE(k.git_head,''),COALESCE(t.session_id,''),COALESCE(s.agent,''),COALESCE(k.tag,'')='interrupted'
 		FROM keyframes k LEFT JOIN turns t ON t.id=k.turn_id LEFT JOIN sessions s ON s.id=t.session_id WHERE k.seq=?`, step).
-		Scan(&h.GitHead, &h.SessionID, &h.Agent); err != nil {
+		Scan(&h.GitHead, &h.SessionID, &h.Agent, &h.Interrupted); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return h, fmt.Errorf("step %d not found", step)
 		}
@@ -277,8 +291,26 @@ func (e *Engine) Handoff(step int64, maxBytes int) (Handoff, error) {
 			stat = append(stat, fmt.Sprintf("%s %s (+%d -%d)", marks[p], shown, plus, minus))
 		}
 	}
+	var since []string
+	if current != nil {
+		current = current.WithoutExcluded()
+		added, modified, deleted := manifest.Diff(target, current)
+		for _, group := range []struct {
+			mark  string
+			paths []string
+		}{{"A", added}, {"M", modified}, {"D", deleted}} {
+			for _, p := range group.paths {
+				shown := sanitizeHandoff(e.Redactor.Text(p))
+				h.ChangedSince = append(h.ChangedSince, shown)
+				since = append(since, group.mark+" "+shown)
+			}
+		}
+		sort.Strings(h.ChangedSince)
+		sort.Slice(since, func(i, j int) bool { return since[i][2:] < since[j][2:] })
+	}
+	var response string
 	if len(turns) > 0 {
-		response := e.Redactor.Text(e.lastResponse(turns[len(turns)-1]))
+		response = e.Redactor.Text(e.lastResponse(turns[len(turns)-1]))
 		for _, todo := range extractTodos(response) {
 			h.Todos = append(h.Todos, sanitizeHandoff(e.Redactor.Text(todo)))
 		}
@@ -289,13 +321,34 @@ func (e *Engine) Handoff(step int64, maxBytes int) (Handoff, error) {
 	if h.Agent != "" {
 		fmt.Fprintf(&body, " in a %s session", h.Agent)
 	}
-	fmt.Fprintf(&body, ". The working tree is at Trace step %d", step)
+	switch {
+	case len(since) > 0:
+		fmt.Fprintf(&body, ". The working tree holds newer changes than Trace step %d, the last one summarized here", step)
+	default:
+		fmt.Fprintf(&body, ". The working tree is at Trace step %d", step)
+	}
 	if h.GitHead != "" {
 		fmt.Fprintf(&body, " (git HEAD %s)", shortHead(h.GitHead))
 	}
 	fmt.Fprintf(&body, ". Review the summary below, then continue the task.\n")
 	if h.SessionID != "" {
 		fmt.Fprintf(&body, "\nSource session: %s\n", h.SessionID)
+	}
+	if h.Interrupted {
+		fmt.Fprintf(&body, "\nThe last turn was interrupted before the agent reported finishing it. Check its changes before you build on them.\n")
+	}
+	if instructions := e.projectInstructions(); len(instructions) > 0 {
+		fmt.Fprintf(&body, "\nThis project has instructions for agents. Read them first: %s\n", strings.Join(instructions, ", "))
+	}
+	if len(since) > 0 {
+		fmt.Fprintf(&body, "\n## Changed after step %d (%d)\n\nA person or another agent made these changes. Keep them.\n\n", step, len(since))
+		for i, line := range since {
+			if i == handoffMaxFiles {
+				fmt.Fprintf(&body, "(%d more)\n", len(since)-i)
+				break
+			}
+			fmt.Fprintf(&body, "- %s\n", line)
+		}
 	}
 	if len(turns) > 0 {
 		fmt.Fprintf(&body, "\n## Original goal\n\n%s\n", clip(firstNonEmpty(turns), handoffPromptRunes*2))
@@ -327,7 +380,20 @@ func (e *Engine) Handoff(step int64, maxBytes int) (Handoff, error) {
 			fmt.Fprintf(&body, "- %s\n", todo)
 		}
 	}
-	footer := fmt.Sprintf("\n## More history\n\nRun `trace show %d` for this step's turn and diff, `trace log` for all steps, and `trace diff STEP STEP` to compare steps. With the Trace MCP server, use get_turn, get_messages and search_history.\n", step)
+	checks, err := e.handoffChecks(h.GitHead)
+	if err != nil {
+		return h, err
+	}
+	if len(checks) > 0 {
+		fmt.Fprintf(&body, "\n## Recorded checks\n\n")
+		for _, check := range checks {
+			fmt.Fprintf(&body, "- %s\n", check)
+		}
+	}
+	if summary := clip(response, handoffResponseRunes); summary != "" {
+		fmt.Fprintf(&body, "\n## Last response\n\n%s\n", summary)
+	}
+	footer := fmt.Sprintf("\n## More history\n\nThis summary holds only what was recorded. It leaves out tool output and anything the agent did not write down. Run `trace show %d` for this step's turn and diff, `trace log` for all steps, and `trace diff STEP STEP` to compare steps. With the Trace MCP server, use get_turn, get_messages and search_history.\n", step)
 
 	text := sanitizeHandoff(e.Redactor.Text(body.String()))
 	footer = sanitizeHandoff(e.Redactor.Text(footer))
@@ -338,6 +404,50 @@ func (e *Engine) Handoff(step int64, maxBytes int) (Handoff, error) {
 	}
 	h.Text = text + footer
 	return h, nil
+}
+
+// projectInstructions lists the instruction files of agents in the repository.
+// An agent reads its own, but not the ones written for another.
+func (e *Engine) projectInstructions() []string {
+	var found []string
+	for _, name := range []string{"AGENTS.md", "CLAUDE.md", "GEMINI.md", ".cursor/rules", ".github/copilot-instructions.md"} {
+		if _, err := os.Stat(filepath.Join(e.Root, filepath.FromSlash(name))); err == nil {
+			found = append(found, name)
+		}
+	}
+	return found
+}
+
+// handoffChecks says how each check recorded with `trace trail eval` last
+// ended, and whether that was on commit head.
+func (e *Engine) handoffChecks(head string) ([]string, error) {
+	rows, err := e.DB.Query(`SELECT name,status,head,input_state FROM trail_evals v
+		WHERE NOT EXISTS (SELECT 1 FROM trail_evals n WHERE n.trail_id=v.trail_id AND n.name=v.name AND (n.created_at>v.created_at OR (n.created_at=v.created_at AND n.id>v.id)))
+		ORDER BY created_at DESC LIMIT ?`, handoffMaxChecks)
+	if err != nil {
+		return nil, fmt.Errorf("reading recorded checks: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var name, status, on, input string
+		if err := rows.Scan(&name, &status, &on, &input); err != nil {
+			return nil, fmt.Errorf("reading recorded checks: %w", err)
+		}
+		line := clip(e.Redactor.Text(name), handoffTodoRunes) + ": " + status
+		switch {
+		case on == "":
+			line += ", on an unknown commit"
+		case on != head:
+			line += " on " + shortHead(on) + ", an older or different commit"
+		case input != "clean":
+			line += " on this commit, with files that were not committed"
+		default:
+			line += " on this commit"
+		}
+		out = append(out, line)
+	}
+	return out, rows.Err()
 }
 
 // handoffTurns returns the latest turns of the session up to step, oldest

@@ -328,3 +328,64 @@ func TestResumeJSONRedactsFileNames(t *testing.T) {
 		t.Fatal("--step --session accepted")
 	}
 }
+
+// Someone keeps working after an agent's last step. Continuing the session
+// must not take that work away, and a preview must not touch anything.
+func TestResumeKeepsLaterWork(t *testing.T) {
+	root, sid := resumeRepo(t)
+	stubs := stubLaunchers(t)
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+		return string(out)
+	}
+	for name, body := range map[string]string{"parser.go": "// edited by a person\n", "staged.go": "// staged\n", "untracked.go": "// untracked\n"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("add", "staged.go")
+	files, index := worktreeFiles(t, root), git("ls-files", "--stage")
+	contextFile := filepath.Join(root, ".trace", "context.md")
+	unchanged := func(what string) {
+		t.Helper()
+		if got := worktreeFiles(t, root); !reflect.DeepEqual(got, files) || git("ls-files", "--stage") != index {
+			t.Fatalf("%s changed files: %q", what, got)
+		}
+	}
+
+	for _, args := range [][]string{{sid}, {"1"}, {sid, "--rewind"}, {sid, "--fork"}} {
+		out, err := runResumeCmd(t, root, false, append(args, "--agent", "codex", "--preview")...)
+		if err != nil || !strings.Contains(out, "nothing was changed") || !strings.Contains(out, "# Trace handoff") {
+			t.Fatalf("preview %v: %v\n%s", args, err, out)
+		}
+		unchanged("a preview")
+		if _, err := os.Stat(contextFile); !os.IsNotExist(err) {
+			t.Fatalf("preview %v wrote %s", args, contextFile)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(stubs, "codex.args")); err == nil {
+		t.Fatal("a preview started the agent")
+	}
+
+	out, err := runResumeCmd(t, root, false, sid, "--agent", "codex")
+	if err != nil || !strings.Contains(out, "Kept 3 files") {
+		t.Fatalf("resume: %v\n%s", err, out)
+	}
+	unchanged("resume")
+	handoff := stubArgs(t, stubs, "codex")[0]
+	for _, want := range []string{"## Changed after step 2 (3)", "- M parser.go", "- A staged.go", "- A untracked.go", "Keep them", "instructions for agents. Read them first: AGENTS.md, CLAUDE.md"} {
+		if !strings.Contains(handoff, want) {
+			t.Errorf("handoff lacks %q:\n%s", want, handoff)
+		}
+	}
+	if _, err := runResumeCmd(t, root, false, sid, "--agent", "codex", "--rewind", "--no-launch"); err != nil {
+		t.Fatal(err)
+	}
+	if got := worktreeFiles(t, root)["parser.go"]; got == files["parser.go"] {
+		t.Fatal("--rewind kept the later edit")
+	}
+}

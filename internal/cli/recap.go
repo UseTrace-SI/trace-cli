@@ -83,13 +83,13 @@ func loadRecap(c *cobra.Command, e *engine.Engine, period string, since int64) (
 		return report, err
 	}
 	if err := e.DB.QueryRowContext(c.Context(), `SELECT COALESCE(SUM(t.tokens_in),0),COALESCE(SUM(t.tokens_out),0),COALESCE(SUM(t.cost_usd),0)
-		FROM keyframes k JOIN turns t ON t.id=k.turn_id WHERE k.tag='turn' AND k.created_at>=?`, since).
+		FROM keyframes k JOIN turns t ON t.id=k.turn_id WHERE k.tag IN ('turn','interrupted') AND k.created_at>=?`, since).
 		Scan(&report.TokensIn, &report.TokensOut, &report.CostUSD); err != nil {
 		return report, fmt.Errorf("adding up tokens: %w", err)
 	}
 	rows, err := e.DB.QueryContext(c.Context(), `SELECT s.id,s.agent,k.seq,k.created_at,COALESCE(t.prompt,'')
 		FROM keyframes k JOIN turns t ON t.id=k.turn_id JOIN sessions s ON s.id=t.session_id
-		WHERE k.tag='turn' AND k.created_at>=? ORDER BY k.seq DESC LIMIT 15`, since)
+		WHERE k.tag IN ('turn','interrupted') AND k.created_at>=? ORDER BY k.seq DESC LIMIT 15`, since)
 	if err != nil {
 		return report, fmt.Errorf("listing recent work: %w", err)
 	}

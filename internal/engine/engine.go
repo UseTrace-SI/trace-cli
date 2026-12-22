@@ -159,6 +159,17 @@ func (e *Engine) EndSessions(ctx context.Context, id string, at int64) ([]string
 	if err != nil || len(ids) == 0 {
 		return nil, err
 	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, id := range ids {
+		ev := event.Event{Kind: event.SessionEnd, At: at}
+		if err := e.DB.QueryRowContext(ctx, "SELECT agent,COALESCE(agent_sid,'') FROM sessions WHERE id=?", id).Scan(&ev.Agent, &ev.AgentSessionID); err != nil {
+			return nil, fmt.Errorf("reading session %s: %w", id, err)
+		}
+		if err := e.finishTurn(ev, TagInterrupted); err != nil {
+			return nil, err
+		}
+	}
 	tx, err := e.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, fmt.Errorf("beginning session end: %w", err)
@@ -176,6 +187,9 @@ func (e *Engine) EndSessions(ctx context.Context, id string, at int64) ([]string
 }
 
 func (e *Engine) endSession(ev event.Event) error {
+	if err := e.finishTurn(ev, TagInterrupted); err != nil { // does nothing without an open turn
+		return err
+	}
 	tx, err := e.DB.Begin()
 	if err != nil {
 		return fmt.Errorf("beginning session end: %w", err)
@@ -322,13 +336,22 @@ func (e *Engine) turnStart(ev event.Event) error {
 	if err != nil {
 		return err
 	}
-	var open string
-	err = e.DB.QueryRow("SELECT id FROM turns WHERE session_id=? AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1", sid).Scan(&open)
-	if err == nil {
-		return nil
-	}
-	if err != sql.ErrNoRows {
+	var openPrompt string
+	var openedAt int64
+	err = e.DB.QueryRow("SELECT COALESCE(prompt,''),started_at FROM turns WHERE session_id=? AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1", sid).Scan(&openPrompt, &openedAt)
+	if err != nil && err != sql.ErrNoRows {
 		return fmt.Errorf("checking open turn: %w", err)
+	}
+	if err == nil {
+		if !isNextPrompt(openPrompt, openedAt, e.Redactor.Text(ev.Prompt), ev.At) {
+			return nil
+		}
+		// The agent was stopped, or was given a new prompt, before it
+		// reported the end of the turn. Without this the new prompt would be
+		// lost and its edits credited to the old one.
+		if err := e.finishTurn(ev, TagInterrupted); err != nil {
+			return err
+		}
 	}
 	tid, err := id.New()
 	if err != nil {
@@ -364,6 +387,17 @@ func (e *Engine) turnStart(ev event.Event) error {
 		}
 	}
 	return nil
+}
+
+// isNextPrompt tells a new prompt from a second report of the open turn's own
+// prompt, which some agents send through two hooks or a hook and a transcript.
+func isNextPrompt(open string, openedAt int64, next string, at int64) bool {
+	open, next = strings.Join(strings.Fields(open), " "), strings.Join(strings.Fields(next), " ")
+	if open == "" || next == "" || open == next || at <= openedAt {
+		return false
+	}
+	const sameReport = 10_000 // milliseconds
+	return at-openedAt > sameReport || !strings.Contains(open, next) && !strings.Contains(next, open)
 }
 
 // transcriptReader returns the adapter that reads the transcript of the
@@ -643,7 +677,17 @@ func (e *Engine) contested(path, sessionID string, at int64) (bool, error) {
 	return count > 0, nil
 }
 
-func (e *Engine) turnEnd(ev event.Event) error {
+// Keyframe tags of a turn. An interrupted turn has no end reported by its
+// agent: a new prompt came first, or the session ended. Its files are saved,
+// but the agent may not have finished the work.
+const (
+	TagTurn        = "turn"
+	TagInterrupted = "interrupted"
+)
+
+func (e *Engine) turnEnd(ev event.Event) error { return e.finishTurn(ev, TagTurn) }
+
+func (e *Engine) finishTurn(ev event.Event, tag string) error {
 	tid, err := e.openTurn(ev)
 	if err == sql.ErrNoRows {
 		return nil
@@ -771,7 +815,8 @@ func (e *Engine) turnEnd(ev event.Event) error {
 	if err := e.DB.QueryRow("SELECT COALESCE(MAX(seq),0)+1 FROM keyframes").Scan(&approxSeq); err != nil {
 		return fmt.Errorf("finding keyframe sequence: %w", err)
 	}
-	full := unknown || approxSeq%50 == 0 || forceErr == nil
+	// An interrupted agent may not have reported its last edits.
+	full := unknown || approxSeq%50 == 0 || forceErr == nil || tag == TagInterrupted
 	m, changes, err := e.prepareChanges(dirty, full)
 	if err != nil {
 		return err
@@ -839,7 +884,7 @@ func (e *Engine) turnEnd(ev event.Event) error {
 			return fmt.Errorf("saving Claude transcript offset: %w", err)
 		}
 	}
-	if _, err := tx.Exec("INSERT INTO keyframes(id,turn_id,seq,manifest_hash,git_head,tag,created_at) VALUES(?,?,?,?,?,?,?)", keyID, tid, seq, h, gitHead, "turn", ev.At); err != nil {
+	if _, err := tx.Exec("INSERT INTO keyframes(id,turn_id,seq,manifest_hash,git_head,tag,created_at) VALUES(?,?,?,?,?,?,?)", keyID, tid, seq, h, gitHead, tag, ev.At); err != nil {
 		return fmt.Errorf("saving keyframe: %w", err)
 	}
 	if err := finishTurnSpan(tx, turnSpanMeta{

@@ -1,6 +1,9 @@
 package why
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 func split(s string) []string {
 	if s == "" {
@@ -49,6 +52,34 @@ func MapLines(oldText, newText string) []Match {
 	}
 	matchNormalized(a, b, matches)
 	return matches
+}
+
+// Align matches identical lines of b to lines of a: out[j] is the index in a
+// of b[j], or -1. ok is false when the texts are too different to align
+// reliably. With fromEnd, repeated lines match the last candidate instead of
+// the first, so a caller can tell when that choice matters.
+func Align(a, b []string, fromEnd bool) (out []int, ok bool) {
+	if fromEnd {
+		a, b = slices.Clone(a), slices.Clone(b)
+		slices.Reverse(a)
+		slices.Reverse(b)
+	}
+	matches := mapExact(a, b)
+	out = make([]int, len(matches))
+	for j, match := range matches {
+		if match.Line < 0 {
+			return nil, false
+		}
+		if fromEnd {
+			out[len(out)-1-j] = -1
+			if match.Line > 0 {
+				out[len(out)-1-j] = len(a) - match.Line
+			}
+		} else {
+			out[j] = match.Line - 1
+		}
+	}
+	return out, true
 }
 
 // mapExact aligns identical lines. It keeps the established behaviour of
