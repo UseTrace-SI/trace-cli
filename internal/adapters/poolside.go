@@ -21,7 +21,18 @@ type poolsideAdapter struct {
 func (poolsideAdapter) Name() string { return "poolside" }
 
 func (poolsideAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "Poolside", Verification: Preview}
+	return Capabilities{
+		DisplayName: "Poolside",
+		Type:        Native,
+		Prompt:      Yes,
+		Tools:       Yes,
+		Reads:       Yes,
+		Response:    No,
+		Subagents:   No,
+		Usage:       No,
+		Snapshots:   Partial,
+		Limits:      "Pool sends no event for a cancelled turn or the end of a session.",
+	}
 }
 
 func (poolsideAdapter) ResolveHookRoot(c *HookCall) (string, error) {

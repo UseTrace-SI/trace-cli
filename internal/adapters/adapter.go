@@ -20,26 +20,58 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/event"
 )
 
-// Verification records how far an integration has been checked against the
-// real agent; see the README's integration table.
-type Verification string
+// Type says how an integration learns what an agent does.
+type Type string
 
 const (
-	// Verified integrations passed live capture with the real agent.
-	Verified Verification = "verified"
-	// Preview integrations are covered by offline tests only.
-	Preview Verification = "preview"
+	// Native integrations hear from the agent itself, through its hooks,
+	// plugins, extensions or session files.
+	Native Type = "native"
+	// Bridge integrations are registered in the user's own code.
+	Bridge Type = "bridge"
+	// Launched integrations record the runs `trace run` starts.
+	Launched Type = "launcher"
+	// GitHooks is Trace's own Git hooks. It is not an agent.
+	GitHooks Type = "git"
 )
 
-// Capabilities is documentation metadata about an agent. No command prints
-// it, so it can never change CLI output; TestVerifiedAgentsMatchReadme
-// keeps the README's integration table consistent with it, and
-// docs/adding-an-agent.md asks new adapters to fill it in.
+// Support says how much of something an integration records.
+type Support string
+
+const (
+	Yes     Support = "yes"
+	Partial Support = "partial"
+	No      Support = "no"
+)
+
+// Capabilities states what an integration records. It holds no claim about
+// live checks: internal/capability takes those from acceptance records, so
+// an adapter cannot call itself verified.
 type Capabilities struct {
 	// DisplayName is the agent's product name.
 	DisplayName string
-	// Verification is the live-coverage status of the integration.
-	Verification Verification
+	Type        Type
+	// Prompt is the text the user sent for a turn.
+	Prompt Support
+	// Tools is the tools a turn used. Partial has no file paths, so the
+	// turn's files come from a scan of the working tree.
+	Tools Support
+	// Reads is the files the agent read.
+	Reads Support
+	// Response is the agent's answer.
+	Response Support
+	// Subagents is work done by agents the main agent started. Partial
+	// credits it to the parent's turn.
+	Subagents Support
+	// Usage is the tokens a turn used. Partial depends on the agent
+	// sending them.
+	Usage Support
+	// Snapshots is one snapshot for each turn. Partial integrations send
+	// events through a queue or asynchronously, so a turn can be missed or
+	// include changes of the next one.
+	Snapshots Support
+	// Limits is the most important limit, one sentence.
+	Limits string
 }
 
 // Adapter is one agent integration. Every adapter receives hook callbacks;
@@ -409,5 +441,5 @@ type genericAdapter struct {
 
 func (a genericAdapter) Name() string { return a.name }
 func (genericAdapter) Capabilities() Capabilities {
-	return Capabilities{Verification: Preview}
+	return Capabilities{}
 }

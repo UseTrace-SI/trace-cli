@@ -10,7 +10,18 @@ type grokAdapter struct{ Hooks }
 func (grokAdapter) Name() string { return "grok" }
 
 func (grokAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "Grok Build", Verification: Preview}
+	return Capabilities{
+		DisplayName: "Grok Build",
+		Type:        Native,
+		Prompt:      Yes,
+		Tools:       Yes,
+		Reads:       Yes,
+		Response:    Yes,
+		Subagents:   No,
+		Usage:       No,
+		Snapshots:   Yes,
+		Limits:      "Needs folder trust in Grok.",
+	}
 }
 
 func (grokAdapter) DecodeHook(c *HookCall, body []byte, root string) ([]event.Event, error) {

@@ -7,7 +7,18 @@ type vibeAdapter struct{ GenericHooks }
 func (vibeAdapter) Name() string { return "vibe" }
 
 func (vibeAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "Mistral Vibe", Verification: Preview}
+	return Capabilities{
+		DisplayName: "Mistral Vibe",
+		Type:        Launched,
+		Prompt:      Yes,
+		Tools:       Partial,
+		Reads:       No,
+		Response:    Partial,
+		Subagents:   No,
+		Usage:       No,
+		Snapshots:   Yes,
+		Limits:      "Records only what `trace run vibe` starts; its output is kept when it is not a terminal.",
+	}
 }
 
 func (vibeAdapter) RunCommand(prompt string) (string, []string) {

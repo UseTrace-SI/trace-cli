@@ -15,7 +15,18 @@ type hermesAdapter struct {
 func (hermesAdapter) Name() string { return "hermes" }
 
 func (hermesAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "Hermes", Verification: Preview}
+	return Capabilities{
+		DisplayName: "Hermes",
+		Type:        Native,
+		Prompt:      Yes,
+		Tools:       Yes,
+		Reads:       Yes,
+		Response:    Yes,
+		Subagents:   No,
+		Usage:       No,
+		Snapshots:   Partial,
+		Limits:      "Needs TRACE_HERMES_REPO, and events wait in a queue that can lose some.",
+	}
 }
 
 func (hermesAdapter) StartsDaemon(hookEvent string) bool { return hookEvent == "pre_llm_call" }

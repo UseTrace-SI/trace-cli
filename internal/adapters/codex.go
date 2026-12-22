@@ -21,7 +21,18 @@ type codexAdapter struct {
 func (codexAdapter) Name() string { return "codex" }
 
 func (codexAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "Codex", Verification: Verified}
+	return Capabilities{
+		DisplayName: "Codex",
+		Type:        Native,
+		Prompt:      Yes,
+		Tools:       Partial,
+		Reads:       Partial,
+		Response:    Yes,
+		Subagents:   Yes,
+		Usage:       Yes,
+		Snapshots:   Yes,
+		Limits:      "In one repository Trace reads Codex's session file, which names tools but not files, so each turn's files come from a scan. User-level hooks report files. Sessions started with --ephemeral are not recorded.",
+	}
 }
 
 // HookResponse: Codex waits for a JSON reply to Stop.

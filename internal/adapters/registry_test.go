@@ -1,8 +1,6 @@
 package adapters
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -22,9 +20,6 @@ func TestRegistryNamesAreUnique(t *testing.T) {
 		}
 		if a.Capabilities().DisplayName == "" {
 			t.Errorf("%s has no display name", a.Name())
-		}
-		if v := a.Capabilities().Verification; v != Verified && v != Preview {
-			t.Errorf("%s has verification %q", a.Name(), v)
 		}
 	}
 }
@@ -164,24 +159,6 @@ func TestHookCallReadsBodyOnce(t *testing.T) {
 		b, err := c.Body()
 		if err != nil || string(b) != "payload" {
 			t.Fatalf("read %d: %q, %v", i, b, err)
-		}
-	}
-}
-
-// The README's integration table names the verified integrations.
-func TestVerifiedAgentsMatchReadme(t *testing.T) {
-	b, err := os.ReadFile(filepath.Join("..", "..", "README.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, a := range All() {
-		if a.Name() == "git" {
-			continue
-		}
-		caps := a.Capabilities()
-		row := "| " + caps.DisplayName + " | Real "
-		if got := strings.Contains(string(b), row); got != (caps.Verification == Verified) {
-			t.Errorf("%s: verification %s, README row with live coverage present=%t", a.Name(), caps.Verification, got)
 		}
 	}
 }

@@ -21,7 +21,18 @@ type auggieAdapter struct {
 func (auggieAdapter) Name() string { return "auggie" }
 
 func (auggieAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "Auggie", Verification: Preview}
+	return Capabilities{
+		DisplayName: "Auggie",
+		Type:        Native,
+		Prompt:      Yes,
+		Tools:       Yes,
+		Reads:       Yes,
+		Response:    Yes,
+		Subagents:   No,
+		Usage:       No,
+		Snapshots:   Partial,
+		Limits:      "Prompt and stop hooks run asynchronously and can arrive out of order. Sessions over several Git worktrees are skipped.",
+	}
 }
 
 func (auggieAdapter) ResolveHookRoot(c *HookCall) (string, error) {

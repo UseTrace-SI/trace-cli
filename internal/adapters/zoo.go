@@ -12,7 +12,18 @@ type zooAdapter struct {
 func (zooAdapter) Name() string { return "zoo" }
 
 func (zooAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "Zoo Code", Verification: Preview}
+	return Capabilities{
+		DisplayName: "Zoo Code",
+		Type:        Native,
+		Prompt:      Partial,
+		Tools:       Partial,
+		Reads:       No,
+		Response:    Yes,
+		Subagents:   No,
+		Usage:       No,
+		Snapshots:   Partial,
+		Limits:      "The prompt is the task's original text; feedback in the middle of a task joins the same turn.",
+	}
 }
 
 func (zooAdapter) ResolveHookRoot(c *HookCall) (string, error) {

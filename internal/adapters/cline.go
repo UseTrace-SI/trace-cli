@@ -17,7 +17,18 @@ type clineAdapter struct {
 func (clineAdapter) Name() string { return "cline" }
 
 func (clineAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "Cline CLI", Verification: Preview}
+	return Capabilities{
+		DisplayName: "Cline CLI",
+		Type:        Native,
+		Prompt:      Yes,
+		Tools:       Yes,
+		Reads:       Yes,
+		Response:    Yes,
+		Subagents:   No,
+		Usage:       No,
+		Snapshots:   Partial,
+		Limits:      "Lifecycle hooks may run asynchronously. The VS Code and JetBrains extensions are not covered.",
+	}
 }
 
 // ResolveHookRoot routes by the single workspace root. Project and global

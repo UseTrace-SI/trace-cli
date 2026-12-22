@@ -8,7 +8,18 @@ type aiderAdapter struct{ GenericHooks }
 func (aiderAdapter) Name() string { return "aider" }
 
 func (aiderAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "Aider", Verification: Preview}
+	return Capabilities{
+		DisplayName: "Aider",
+		Type:        Bridge,
+		Prompt:      Yes,
+		Tools:       Partial,
+		Reads:       No,
+		Response:    Partial,
+		Subagents:   No,
+		Usage:       No,
+		Snapshots:   Partial,
+		Limits:      "Covers Coder.run calls through the Python bridge and what `trace run aider` starts, not interactive sessions.",
+	}
 }
 
 func (aiderAdapter) InstallProject(root string) error { return aider.Install(root) }

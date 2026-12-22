@@ -4,7 +4,7 @@ This page is for maintainers. Users install Trace as one bundle of three
 programs (the CLI, Trace Brain and Trace Graph) with
 [the hosted installer or Homebrew](install.md). A release is "coordinated": the
 three programs are built together from pinned source commits and published
-under one version, for example `0.0.2` (tag `v0.0.2`).
+under one version, for example `0.0.3` (tag `v0.0.3`).
 
 The version users receive is the one the hosted `stack.json` names. This page
 describes the process and does not state which version is currently
@@ -42,10 +42,14 @@ Test and deploy that coordinated version first. Review the resulting public
 `stack.json` and checksum inventory, then generate the matching formula:
 
 ```sh
-go run ./scripts/homebrew --version 0.0.2 --checksums /private/path/checksums.txt --out Formula/trace.rb
+go run ./scripts/homebrew --version <version> --checksums /private/path/checksums.txt --out Formula/trace.rb
 ```
 
 Commit the formula and release tooling before creating a `vX.Y.Z` publication tag.
+In the same commit, date the version's heading in `CHANGELOG.md` and put the
+version in the README's status line and the install examples of the README,
+[install](install.md) and [Windows](windows.md); a test compares them with the
+changelog. Do not change `internal/` before the tag.
 The tag workflow applies the Workers static asset limit of 25 MiB per archive.
 It verifies the hashes, required binary members, compiler and source metadata,
 and embedded manifests. Missing targets and ambiguous checksums fail validation.
@@ -95,16 +99,33 @@ including its release-snapshot job (see Validation). A `v<version>` CLI publicat
 identifies the release tooling commit; the archived `stack.json` remains the
 source of truth for the exact binary revisions.
 
+## Record what was released
+
+After the tag, start the next cycle with one commit that keeps the capability
+manifest true. Nothing in it is written by hand except the version numbers:
+
+1. Add the version, its date and its trace-cli commit to `Releases` in
+   `internal/capability/capability.go`, set `Next`, and add the next
+   `## [Unreleased] - next: X.Y.Z` heading to `CHANGELOG.md`.
+2. Ask the published binary what it can do:
+   `python3 scripts/released_capabilities.py path/to/released/trace`.
+3. Add the live acceptance receipts of the release, failed ones too:
+   `python3 scripts/record_acceptance.py RECEIPT...`.
+4. Regenerate `docs/capabilities.json` and the agent tables:
+   `go test ./internal/cli -run TestCapabilityDocs -update-docs`.
+5. Copy `docs/capabilities.json` to the website (`npm run capabilities` in
+   trace-platform), which takes its agent names and counts from it.
+
 ## Windows, Scoop and Nix
 
-The coordinated 0.0.2 build publishes macOS, Linux and Windows archives.
+A coordinated build publishes macOS, Linux and Windows archives.
 Windows remains a preview:
 
 - `scripts/install.ps1` expects `trace_<version>_windows_amd64.zip` and
   `trace_<version>_windows_arm64.zip`, each with `trace.exe`,
   `trace-brain.exe` and `trace-graph.exe` at its root, and their lines in
   `checksums.txt`. It is hosted at `https://usetrace.si/install.ps1`.
-- After a release with Windows archives (0.0.2 is the first), start the
+- After a release with Windows archives (0.0.2 was the first), start the
   Packaging workflow by hand (`gh workflow run packaging.yml`); its
   `install-ps1-live` job runs the installer against the production site. It
   was skipped for the 0.0.2 run.

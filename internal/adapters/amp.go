@@ -11,7 +11,18 @@ type ampAdapter struct {
 func (ampAdapter) Name() string { return "amp" }
 
 func (ampAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "Amp", Verification: Preview}
+	return Capabilities{
+		DisplayName: "Amp",
+		Type:        Native,
+		Prompt:      Yes,
+		Tools:       Yes,
+		Reads:       No,
+		Response:    Yes,
+		Subagents:   No,
+		Usage:       No,
+		Snapshots:   Partial,
+		Limits:      "Events wait in a queue that can lose some when it fills or Amp exits.",
+	}
 }
 
 func (ampAdapter) HookAliases() []string { return []string{"amp-global"} }

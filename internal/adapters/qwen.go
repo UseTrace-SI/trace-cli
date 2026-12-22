@@ -16,7 +16,18 @@ type qwenAdapter struct {
 func (qwenAdapter) Name() string { return "qwen" }
 
 func (qwenAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "Qwen Code", Verification: Preview}
+	return Capabilities{
+		DisplayName: "Qwen Code",
+		Type:        Native,
+		Prompt:      Yes,
+		Tools:       Yes,
+		Reads:       Yes,
+		Response:    Yes,
+		Subagents:   No,
+		Usage:       No,
+		Snapshots:   Yes,
+		Limits:      "Events from subagents are ignored.",
+	}
 }
 
 func (qwenAdapter) HookAliases() []string { return []string{"qwen-global"} }

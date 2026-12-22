@@ -11,6 +11,11 @@ flags and file formats.
 
 ### Added
 
+- **`trace agent show`.** What Trace records for each of the 31 agents, its
+  main limit, and the latest live check with the real agent on each system.
+  The same facts are in `docs/capabilities.json`, with the release each command
+  and flag first appeared in. An agent is called verified only when a receipt
+  of a passing live run is recorded; a failed or missing run says so.
 - **Command groups.** `trace session list|info|current|tokens|stop|attach`,
   `trace checkpoint list|explain|diff|search|tokens|rewind|resume|push`,
   `trace auth login|logout|status`, `trace agent list`, `trace recap`,

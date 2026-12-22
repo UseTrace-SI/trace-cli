@@ -8,7 +8,7 @@ It is a single local program for macOS and Linux, with a [Windows preview](docs/
 
 The product is six pillars: **Capture** (`trace` records every agent turn), **Memory** (Trace Brain), **Code map** (Trace Graph), **Review** (`trace review` and the Trace VS Code extension), **Skills** (Trace Skills for agents) and **Distribution** (install script, Homebrew, Scoop, dev container feature, `setup-trace`).
 
-> **Project status:** 0.0.2 is the current public version and is early software. Claude Code (macOS and Linux), Codex (macOS and Linux), Factory Droid, OpenCode and Antigravity CLI (Linux) are verified against the real agents; every other integration is a Preview. Windows is a Preview with published archives: its CLI smoke test passes in CI, but live agent capture and the full test suite on Windows are not verified. [Status](docs/status.md) lists what has and has not been verified.
+> **Project status:** 0.0.3 is the current public version and is early software. Claude Code, Codex, Factory Droid, OpenCode and Antigravity CLI passed live checks with the real agents on Linux; every other integration is a Preview. Windows is a Preview with published archives: its CLI smoke test passes in CI, but live agent capture and the full test suite on Windows are not verified. [Status](docs/status.md) lists what has and has not been verified.
 
 ## Contents
 
@@ -21,7 +21,7 @@ The product is six pillars: **Capture** (`trace` records every agent turn), **Me
 - **Resume in a different agent.** Continue a Claude Code session in Codex, or the other way round, with a redacted handoff of the goal, the turns so far, the changed files and the open items.
 - **Local context for agents over MCP.** A read-only MCP server gives agents the recorded history. Two optional local companions add memory (Trace Brain) and a code map (Trace Graph).
 - **Attribution that travels with the code.** Signed Git notes carry each commit's line attribution to every clone and through a hosting service's squash merge. `trace report` shows the AI share by agent, model and path, and `trace policy check` gates pull requests in CI. In a [benchmark](docs/benchmark.md) against Git AI and agentdiff, Trace kept all 16 agent lines and marked none of 11 human lines as AI.
-- **Many agents, one history.** 32 integrations share one timeline: 5 verified against the real agents and 27 in Preview, plus any Agent Client Protocol agent.
+- **Many agents, one history.** 31 agents share one timeline: 5 verified against the real agents and 26 in Preview, plus any Agent Client Protocol agent. [What each one records](docs/agents.md#what-each-integration-records) is listed per agent.
 - **Local-first and open source.** No telemetry and no uploads unless you sign in to the optional hosted dashboard. Known secret formats are redacted before text is stored. Apache-2.0.
 
 ## Install
@@ -34,7 +34,7 @@ export PATH="$HOME/.local/bin:$PATH"
 trace version
 ```
 
-The installer verifies SHA-256 checksums and installs `trace`, its alias `trc`, and the companions `trace-brain` and `trace-graph` into `$HOME/.local/bin`, without `sudo` and without editing shell profiles. Pin a version with `sh -s -- --version v0.0.2`, or choose a directory with `--install-dir PATH`.
+The installer verifies SHA-256 checksums and installs `trace`, its alias `trc`, and the companions `trace-brain` and `trace-graph` into `$HOME/.local/bin`, without `sudo` and without editing shell profiles. Pin a version with `sh -s -- --version v0.0.3`, or choose a directory with `--install-dir PATH`.
 
 With Homebrew:
 
@@ -56,7 +56,7 @@ Do not use `go install ...@latest`: it resolves to an old standalone tag, not th
 
 With Nix, from the clone (flakes enabled; builds the CLI only): `nix build`, then `./result/bin/trace version`.
 
-**Windows (preview):** 0.0.2 publishes Windows archives for x64 and ARM64, and the PowerShell installer is hosted at `https://usetrace.si/install.ps1`. Install with `irm https://usetrace.si/install.ps1 | iex`; set `TRACE_VERSION` to pin a release. The CLI passes a smoke test on `windows-latest` in CI, but live agent capture and the full test suite on Windows have not been verified. [Windows](docs/windows.md) has the requirements and known limitations.
+**Windows (preview):** releases include Windows archives for x64 and ARM64, and the PowerShell installer is hosted at `https://usetrace.si/install.ps1`. Install with `irm https://usetrace.si/install.ps1 | iex`; set `TRACE_VERSION` to pin a release. The CLI passes a smoke test on `windows-latest` in CI, but live agent capture and the full test suite on Windows have not been verified. [Windows](docs/windows.md) has the requirements and known limitations.
 
 **Upgrade** by running the installer again, or `brew upgrade UseTrace-SI/tap/trace`. **Uninstall** with `trace uninstall` in each repository (add `--purge` to delete its history), `trace setup --remove` for user-level hooks, then delete the installed programs. [Install](docs/install.md) covers every option, signature verification with cosign, upgrade and uninstall in detail.
 
@@ -173,15 +173,15 @@ A terminal view of the timeline, diffs, line lookups, Brain, Graph, sync and sta
 
 ## Supported agents
 
-**Verified** integrations passed live capture with the real agent:
+**Verified** integrations passed live capture with the real agent, and a receipt of the latest run is recorded ([which versions](docs/agents.md#live-checks)):
 
 | Integration | Verified coverage | Not yet verified |
 | --- | --- | --- |
-| Claude Code | Real macOS and Linux capture, file edit, completed turn and keyframe | Interruption and resume with the real agent |
+| Claude Code | Real Linux capture, file edit, completed turn and keyframe | Interruption and resume with the real agent; a repeat of the earlier macOS run, which has no kept receipt |
 | Factory Droid | Real Linux capture with `droid exec`, file edit, completed turn and keyframe | Any live run on macOS; interruption, resume and subagents; project and user-wide hooks together |
 | OpenCode | Real Linux capture of OpenCode 2.x with `opencode run` through the per-repository database reader (`trace init --agent opencode`), file edit, completed turn and keyframe | Any live run on macOS; interruption and resume; the user-wide observer plugin (`trace setup --agent opencode`), which records the prompt but does not close the turn |
 | Antigravity CLI | Real Linux capture in an interactive session, file edit, completed turn and keyframe | Any live run on macOS; interruption and resume; print mode (`agy -p`), which exits before the hooks that end a turn |
-| Codex | Real macOS and Linux rollout capture, file edit, completed turn and keyframe | Interruption and resume on Linux; a separate acceptance run in trusted-hook mode |
+| Codex | Real Linux rollout capture, file edit, completed turn and keyframe | Interruption and resume on Linux; a separate acceptance run in trusted-hook mode; a repeat of the earlier macOS run, which has no kept receipt |
 
 **Preview** integrations are implemented and covered by offline tests, but not verified against the live agent in this release; expect gaps.
 

@@ -17,7 +17,18 @@ type kiloAdapter struct {
 func (kiloAdapter) Name() string { return "kilo" }
 
 func (kiloAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "Kilo", Verification: Preview}
+	return Capabilities{
+		DisplayName: "Kilo",
+		Type:        Native,
+		Prompt:      Yes,
+		Tools:       Yes,
+		Reads:       Yes,
+		Response:    Yes,
+		Subagents:   No,
+		Usage:       No,
+		Snapshots:   Partial,
+		Limits:      "Events wait in a queue that can lose some when it fills or Kilo exits.",
+	}
 }
 
 func (kiloAdapter) HookAliases() []string { return []string{"kilo-global"} }

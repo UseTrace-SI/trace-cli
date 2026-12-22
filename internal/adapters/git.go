@@ -22,7 +22,7 @@ type gitAdapter struct{ GenericHooks }
 func (gitAdapter) Name() string { return "git" }
 
 func (gitAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "Git", Verification: Verified}
+	return Capabilities{DisplayName: "Git", Type: GitHooks, Limits: "Links commits and rewrites to turns; it records no agent activity."}
 }
 
 // FramePerEvent keeps a long rebase within the daemon's frame limits.

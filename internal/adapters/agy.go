@@ -10,7 +10,18 @@ type agyAdapter struct{ Hooks }
 func (agyAdapter) Name() string { return "agy" }
 
 func (agyAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "Antigravity CLI", Verification: Verified}
+	return Capabilities{
+		DisplayName: "Antigravity CLI",
+		Type:        Native,
+		Prompt:      Yes,
+		Tools:       Yes,
+		Reads:       Yes,
+		Response:    Yes,
+		Subagents:   No,
+		Usage:       No,
+		Snapshots:   Yes,
+		Limits:      "Print mode (agy -p) exits before its last hooks, so that turn stays open.",
+	}
 }
 
 // HookResponse: Antigravity waits for a reply to every hook and an explicit

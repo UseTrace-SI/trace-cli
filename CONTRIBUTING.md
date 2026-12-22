@@ -114,10 +114,20 @@ git diff cmd/trace/testdata/golden
 
 ### Tests that read the documentation
 
-`TestVerifiedAgentsMatchReadme` (in `internal/adapters`) requires the README to
-contain a table row starting with `| <Display name> | Real ` for every adapter
-marked `Verified`, and no such row for a `Preview` adapter. Keep the README's
-"Supported agents" tables in that shape.
+What each agent integration records, whether it was checked live, and since
+when each command exists come from one manifest (`internal/capability`).
+`TestCapabilityDocs` keeps `docs/capabilities.json` and the tables in
+`docs/agents.md` equal to it. After an intended change, regenerate them and
+review the diff:
+
+```sh
+go test ./internal/cli -run TestCapabilityDocs -update-docs
+```
+
+`TestDocsQuoteTheManifest` compares the README's agent counts and lists, the
+current version in the install instructions and every command the README names.
+Whether an agent is "Verified" follows from recorded receipts and is never
+edited by hand; see [adding an agent](docs/adding-an-agent.md).
 
 ## Repository layout
 
@@ -127,6 +137,7 @@ marked `Verified`, and no such row for a `Preview` adapter. Keep the README's
 | `internal/cli` | Commands |
 | `internal/daemon`, `internal/engine` | The local daemon, event intake and history |
 | `internal/adapters` | Agent integrations: one adapter file per agent implementing `adapters.Adapter` and its optional capabilities, listed in `registry.go`; parsers, installers and plugin sources live in `internal/adapters/<agent>` |
+| `internal/capability` | The manifest of what each integration records and its live checks |
 | `internal/redact` | Secret redaction; every stored text passes through it |
 | `internal/platform` | Per-operating-system primitives, each with a Unix and a Windows implementation |
 | `internal/syncclient` | The optional sync client |

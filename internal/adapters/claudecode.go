@@ -23,7 +23,18 @@ type claudeCode struct {
 func (claudeCode) Name() string { return "claude-code" }
 
 func (claudeCode) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "Claude Code", Verification: Verified}
+	return Capabilities{
+		DisplayName: "Claude Code",
+		Type:        Native,
+		Prompt:      Yes,
+		Tools:       Yes,
+		Reads:       Yes,
+		Response:    Yes,
+		Subagents:   Partial,
+		Usage:       Yes,
+		Snapshots:   Yes,
+		Limits:      "Edits made by subagents are credited to the parent's turn; their start and end are not recorded.",
+	}
 }
 
 func (claudeCode) ResolveHookRoot(c *HookCall) (string, error) {

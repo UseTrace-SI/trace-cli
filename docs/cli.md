@@ -34,6 +34,7 @@ Contents: [commands](#commands) · [search and line lookup](#search-and-line-loo
 | `trace enable [AGENT ...] [--agent NAME,...] [--all]` | Enable user-level integrations across projects and resume recording |
 | `trace disable [AGENT ...] [--agent NAME,...]` | Pause recording and automatic uploads across projects, or for the named agents, without removing the login or history |
 | `trace agents` | List user-level integrations with their detected, configured and paused state |
+| `trace agent show [NAME]` | Show what Trace records for each agent, its main limit and the latest live check with the real agent, per system |
 | `trace agent add NAME [--force]` | Enable one more agent adapter in an initialized repository |
 | `trace agent remove NAME` | Remove one agent adapter and its installed hooks |
 | `trace status` | Show daemon, session and storage status |
@@ -405,6 +406,8 @@ Each advisory has `id` (at most 64 letters, digits, `.`, `_`, `:` or `-`, starti
 | `plugins` | `trace-*` programs on `PATH` that run as `trace NAME` (such as `brain` and `graph`) |
 
 Check for a capability instead of comparing versions, for example `trace version --json | jq -e '.capabilities | index("why --rev")'`.
+
+`trace agent show --json` prints the integrations: for each agent its kind, where it can be enabled, what it records (`yes`, `partial` or `no`), its limits, and the latest live check per system (`verified`, `failed` or `no_receipt`) with the versions used. [`docs/capabilities.json`](capabilities.json) adds since which release each command and flag exists (`commands`); a version that is not in `releases` is not published yet.
 
 ## Safe restore workflow
 

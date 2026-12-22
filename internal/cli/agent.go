@@ -12,7 +12,7 @@ import (
 )
 
 func agentCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
-	cmd := &cobra.Command{Use: "agent", Short: "Add, remove or list the agents Trace records"}
+	cmd := &cobra.Command{Use: "agent", Short: "Add, remove, list or explain the agents Trace records"}
 	var force bool
 	add := &cobra.Command{Use: "add <name>", Short: "Install an agent's hooks in this repository", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
 		root, err := initializedRoot(*repoPath)
@@ -74,7 +74,7 @@ func agentCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		_, err = fmt.Fprintf(c.OutOrStdout(), "Removed agent %s.\n", name)
 		return err
 	}}
-	cmd.AddCommand(remove, under(agentsCommand(jsonOutput), "list", ""))
+	cmd.AddCommand(remove, under(agentsCommand(jsonOutput), "list", ""), agentShowCommand(jsonOutput))
 	return cmd
 }
 

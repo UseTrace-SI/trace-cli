@@ -1,8 +1,8 @@
 # Windows (preview)
 
-Windows support in Trace 0.0.2 is a **preview**. The `trace` CLI and daemon
-compile for `windows/amd64` and `windows/arm64`, and 0.0.2 publishes archives
-for both. The `windows` CI job has run on `windows-latest` and passed, but it
+Windows support in Trace is a **preview**. The `trace` CLI and daemon
+compile for `windows/amd64` and `windows/arm64`, and releases since 0.0.2
+include archives for both. The `windows` CI job has run on `windows-latest` and passed, but it
 covers a build, the Windows-compatible package tests and a CLI smoke test, not
 live agents or the full test suite.
 
@@ -39,7 +39,7 @@ Treat live agent behavior and the full test suite on Windows as unverified.
 
 ### Installer (recommended)
 
-0.0.2 publishes Windows archives, and the PowerShell installer is hosted at
+Releases include Windows archives, and the PowerShell installer is hosted at
 `https://usetrace.si/install.ps1`:
 
 ```powershell
@@ -53,9 +53,9 @@ installation untouched if a step fails. Set `TRACE_VERSION` to pin a release,
 or download the script and pass `-Version`:
 
 ```powershell
-$env:TRACE_VERSION = 'v0.0.2'; irm https://usetrace.si/install.ps1 | iex
+$env:TRACE_VERSION = 'v0.0.3'; irm https://usetrace.si/install.ps1 | iex
 Invoke-WebRequest https://usetrace.si/install.ps1 -OutFile install.ps1
-.\install.ps1 -Version v0.0.2
+.\install.ps1 -Version v0.0.3
 ```
 
 `-AddToPath` adds the directory to the current user's `PATH`; without it the
@@ -86,14 +86,14 @@ The installer is written for Windows PowerShell 5.1 and PowerShell 7 or newer
 on x64 and ARM64. It can also be run from a clone or a downloaded copy:
 
 ```powershell
-.\scripts\install.ps1 -Version v0.0.2
-.\scripts\install.ps1 -Version v0.0.2 -InstallDir D:\Tools\Trace -AddToPath
+.\scripts\install.ps1 -Version v0.0.3
+.\scripts\install.ps1 -Version v0.0.3 -InstallDir D:\Tools\Trace -AddToPath
 .\scripts\install.ps1 -Help
 ```
 
 | Parameter | Environment variable | Effect |
 | --- | --- | --- |
-| `-Version VERSION` | `TRACE_VERSION` | Release to install, for example `v0.0.2`. Default: the latest release |
+| `-Version VERSION` | `TRACE_VERSION` | Release to install, for example `v0.0.3`. Default: the latest release |
 | `-InstallDir PATH` | `TRACE_INSTALL_DIR` | Directory for the executables. Default: `%LOCALAPPDATA%\Programs\Trace\bin` |
 | `-AddToPath` | | Add the directory to the `PATH` of the current user. Without it `PATH` is not modified, and the installer prints the line to run for the current session |
 | `-Help` | | Show usage |
@@ -108,7 +108,7 @@ How the installer is designed to behave:
   anything is installed.
 - A failed install leaves the existing installation untouched.
 - Run as a file (`powershell -NoProfile -ExecutionPolicy Bypass -File
-  scripts\install.ps1 -Version v0.0.2`), it exits non-zero for every failure,
+  scripts\install.ps1 -Version v0.0.3`), it exits non-zero for every failure,
   including a misspelled parameter.
 
 See [what is verified](#what-is-and-is-not-verified) for the fixture tests on
@@ -116,7 +116,7 @@ See [what is verified](#what-is-and-is-not-verified) for the fixture tests on
 
 ### Scoop (not yet available)
 
-0.0.2 has the Windows archives a Scoop manifest needs, but there is no Scoop
+Releases have the Windows archives a Scoop manifest needs, but there is no Scoop
 bucket yet, so there is no `scoop install` command. The manifest generator is
 in the repository.
 
@@ -169,7 +169,7 @@ in the repository.
   `checksums.txt`, never written by hand:
 
   ```sh
-  go run ./scripts/scoop --version 0.0.2 --checksums checksums.txt --out bucket/trace.json
+  go run ./scripts/scoop --version 0.0.3 --checksums checksums.txt --out bucket/trace.json
   ```
 
   The command fails with `missing checksum for

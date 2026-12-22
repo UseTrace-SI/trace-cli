@@ -13,7 +13,18 @@ type copilotAdapter struct {
 func (copilotAdapter) Name() string { return "copilot" }
 
 func (copilotAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "Copilot CLI", Verification: Preview}
+	return Capabilities{
+		DisplayName: "Copilot CLI",
+		Type:        Native,
+		Prompt:      Yes,
+		Tools:       Yes,
+		Reads:       Yes,
+		Response:    No,
+		Subagents:   No,
+		Usage:       Partial,
+		Snapshots:   Yes,
+		Limits:      "Copilot's hooks do not include the final response.",
+	}
 }
 
 func (copilotAdapter) HookAliases() []string { return []string{"copilot-global"} }

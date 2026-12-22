@@ -18,7 +18,7 @@ from automated offline checks, so you can judge how much to rely on each part.
 
 | Platform | Status |
 | --- | --- |
-| macOS, Intel and Apple silicon | Supported. CI runs on `macos-latest`; live agent verification was done on macOS |
+| macOS, Intel and Apple silicon | Supported. CI runs on `macos-latest`. Claude Code and Codex were run live on macOS before receipts were kept, so no current live check is recorded for macOS |
 | Linux, x86-64 and ARM64 | Supported. CI runs on `ubuntu-latest`; live agent verification was done on Linux (see the runs below) |
 | Windows, x64 and ARM64 | Preview. Windows archives are published for 0.0.2. The `windows` CI job passed on the 0.0.2 source (`234cb99`): it builds and vets for Windows, runs the Windows-compatible package tests and a CLI smoke test on `windows-latest`. The full `go test ./...` suite has not run on Windows (`windows-full` was skipped; it is manual and now also nightly), and live agent capture on Windows has not been verified. See [Windows](windows.md) |
 
@@ -26,15 +26,16 @@ from automated offline checks, so you can judge how much to rely on each part.
 
 | Integration | Verified coverage | Not yet verified |
 | --- | --- | --- |
-| Claude Code | Real macOS and Linux capture, file edit, completed turn and keyframe | Interruption and resume with the real agent |
+| Claude Code | Real Linux capture, file edit, completed turn and keyframe | A repeat of the earlier macOS run, which has no kept receipt; interruption and resume with the real agent |
 | Factory Droid | Real Linux capture with `droid exec` (Droid 1.29.0, two self-hosted models), file edit, completed turn and keyframe | Any live run on macOS; interruption, resume and subagents; project and user-wide hooks together |
 | OpenCode | Real Linux capture of OpenCode 2.4.5 through the per-repository database reader, file edit, completed turn and keyframe | Any live run on macOS; interruption and resume; the user-wide observer plugin |
 | Antigravity CLI | Real Linux capture of 1.5.26 in an interactive session, file edit, completed turn and keyframe | Any live run on macOS; interruption and resume; print mode (`agy -p`) |
-| Codex | Real macOS rollout capture, active-turn interruption, daemon crash and restart, same-thread resume and exact file restoration. Real Linux rollout capture of codex-cli 0.174.0 (file edit, completed turn and keyframe) and of codex-cli 0.178.0 on 21 December 2026 (`scripts/live_acceptance.py`, rollout mode) | Interruption and resume on Linux; a separate acceptance run in trusted-hook mode |
+| Codex | Real Linux rollout capture: file edit, completed turn and keyframe with codex-cli 0.178.0. A run with 0.174.0 failed on 0.0.2 and led to a parser fix. Before receipts were kept, a macOS run also covered active-turn interruption, a daemon crash and restart, resume in the same thread and exact file restoration | A repeat of the macOS run; interruption and resume on Linux; a separate acceptance run in trusted-hook mode; the published 0.0.3 build, since the last run used a build from the day before |
 | All other adapters, SDK bridges, headless launchers and the ACP proxy | Preview | The same live lifecycle and delivery checks, required before an integration is labeled Verified |
 
-[Agent integrations](agents.md) lists every adapter with its setup and known
-limits. A failed provider turn does not certify an integration. Before a status
+[Agent integrations](agents.md) lists every adapter with its setup, known
+limits and [latest live check](agents.md#live-checks), and
+[`capabilities.json`](capabilities.json) has the same facts for programs. A failed provider turn does not certify an integration. Before a status
 in this table changes, successful, interrupted, resumed and parallel-worktree
 sessions are repeated on macOS and Linux.
 
@@ -62,7 +63,9 @@ authentication without changing global hook configuration or bypassing hook
 trust, so it consumes provider usage. It checks that the agent exited
 successfully, that the expected file bytes were written, and that a completed
 turn and a keyframe were recorded. The receipt records versions and capture
-assertions, never prompts or responses. For Codex it uses normal rollout
+assertions, never prompts or responses. `scripts/record_acceptance.py RECEIPT`
+adds its result, passed or failed, to the capability manifest, which decides
+whether an integration is called Verified; the receipt itself stays private. For Codex it uses normal rollout
 persistence and waits for Trace's initial adapter baseline before starting a
 turn; `--ephemeral` sessions omit the rollout file and are outside this capture
 mode.
