@@ -58,7 +58,7 @@
             ];
           };
 
-          vendorHash = "sha256-H1NYvJ4RQP0DhkABiINNApxbDFxGX8rTAV64sJX+rDM=";
+          vendorHash = "sha256-O8+lFhLXriL4TVKjx9KVnKYkg0X+XYYFBOaHupKQltw=";
 
           subPackages = [ "cmd/trace" ];
           env.CGO_ENABLED = 0;
