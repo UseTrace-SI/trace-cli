@@ -1,34 +1,54 @@
-# Terminal UI Command Center
+# Terminal UI
 
-`trace tui` opens the interactive Trace terminal command center. Running bare
-`trace` with no arguments in an interactive terminal launches the same view;
-in a pipe, script, or when `ACCESSIBLE=1` is set, bare `trace` prints CLI help
-instead.
+`trace tui` is Trace for people: a terminal screen that works like a coding
+agent, with a transcript, one status line and a prompt. Running bare `trace` in
+an interactive terminal opens the same view; in a pipe, in a script or with
+`ACCESSIBLE=1`, bare `trace` prints CLI help instead.
+
+Agents do not use this view. They have the CLI with `--json`, `trace agent-help`
+and the [MCP server](mcp.md).
 
 ```sh
 trace tui
 ```
 
 The TUI reads local history and runs the same commands as the CLI. It works
-inside an uninitialized repository and suggests `/init` or `/setup` right away.
+inside an uninitialized repository and suggests `/init` right away.
 
 ## Layout
 
-Every view shares a persistent three-region chrome:
+- **Home (`1 Hub`)** shows the logo, the next useful step and recent turns.
+  Once you run something, it becomes a transcript of commands and results.
+- **Status line** above the prompt: project and branch on the left, recording
+  and account state on the right. Progress and messages appear here too.
+- **Prompt**: type a question, or start with `/`, `@`, `#`, `$` or `!`.
+- **Other screens** (`2 Timeline` to `7 System`) open with `Alt+1` to `Alt+7`,
+  `Tab` or their command, and show their tabs at the top. Press `/`, `:`,
+  `Ctrl+K` or `Ctrl+P` there for the prompt, and `` ` `` to go back home.
 
-- **Top bar (line 1)** — `TRACE` badge, repository name, current Git branch,
-  and 7 clickable workspace tabs (`1 Hub`, `2 Timeline`, `3 Trails`, `4 Brain`,
-  `5 Graph`, `6 Sync`, `7 System`).
-- **Live telemetry strip (line 2)** — daemon state, cloud sync / pending rows,
-  live coding agents, Brain/Graph companion status, open review findings count,
-  and active spinner or status toast.
-- **Persistent bottom omnibar** — focused by default in `1 Hub` and instantly
-  focusable from any workspace with `/`, `:`, `Ctrl+K`, or `Ctrl+P` without
-  leaving your workspace or losing scroll position.
+`Ctrl+B` shows a sidebar with counts and live agents on Home. `?` opens help.
 
-## Zero-Memorization Omnibar Grammar
+## Account
 
-The omnibar understands six input forms:
+`/account` is the one place for your connection to the Trace platform:
+
+| You want to | Do this |
+| --- | --- |
+| Sign in | `/login`, or **Sign in** in `/account`. Trace shows a one-time code and opens your browser; approve it there |
+| Connect one project only | `/connect` |
+| Start recording after the first sign-in | **Turn on recording**. Nothing uploads before that |
+| Upload now, or turn automatic upload on or off | **Sync now**, **Turn on/off automatic upload** |
+| See what an upload would send | **Preview the upload** |
+| Open the dashboard | **Open dashboard** |
+| Sign out | `/logout`, or **Sign out**. Trace asks first, then revokes access on the server |
+
+While waiting for approval, `enter` opens the browser again, `c` copies the
+code, `u` copies the link and `Esc` cancels. Over SSH, open the link on any
+device. Signing in is optional; everything else works offline.
+
+## Prompt
+
+The prompt understands six forms of input:
 
 | Input | Effect |
 | --- | --- |
@@ -39,7 +59,7 @@ The omnibar understands six input forms:
 | `!command` | Sandboxed shell execution in the repository (64 KiB cap, 20s timeout, automatic secret redaction, `Esc`-cancelable) |
 | Plain text | Parallel unified search across History + Brain + Graph; highlight any result and press `Enter` to jump directly into Timeline, Brain, or Graph |
 
-The omnibar supports full cursor editing (`←`/`→`, `Home`/`End`, `Ctrl+A`/`Ctrl+E`,
+The prompt supports full cursor editing (`←`/`→`, `Home`/`End`, `Ctrl+A`/`Ctrl+E`,
 `Ctrl+W`, `Ctrl+U`, `Backspace`/`Delete`, safe bracketed paste) and deduplicated
 command history (`Ctrl+R` or `↑` on empty input).
 
@@ -60,7 +80,7 @@ workspace. Press `[` / `]` (or click sub-tab labels) to switch sub-tabs.
 1. **1 Hub** — Activity stream, Welcome & Quick-Launch strip (`[a]` quick-launch
    agent via `trace run`), selectable unified search results, live agent
    monitor, and toggleable Context sidebar (`Ctrl+B`). Pressing `Tab` on an
-   empty omnibar jumps to `2 Timeline`.
+   empty prompt jumps to `2 Timeline`.
 2. **2 Timeline** — Sub-tabs:
    - **Steps**: Bounded keyframe list (`m` loads more), filter (`f`), split
      detail + diff + messages, full colorized diff (`d`/`Enter`, `n`/`N` hunk
@@ -92,7 +112,7 @@ workspace. Press `[` / `]` (or click sub-tab labels) to switch sub-tabs.
    - **Audits**: Run `dead-code`, `boundaries`, `complexity`, `cochange`,
      `refresh`, or HTML/Markdown `report`.
 6. **6 Sync** — Cloud connection status, `[P]` push, `[p]` dry-run preview,
-   `[u]` guided pull, `[a]` auto-sync toggle, `[v]` whoami, `[L]` interactive
+   `[u]` guided pull, `[a]` auto-sync toggle, `[v]` whoami, `[A]` account and
    login, `[X]` logout, Git Notes (`[w]` write, `[N]` push, `[V]` verify),
    daemon start/stop (`[S]`), and `[W]` web dashboard.
 7. **7 System** — Sub-tabs:
@@ -111,14 +131,14 @@ workspace. Press `[` / `]` (or click sub-tab labels) to switch sub-tabs.
 | --- | --- |
 | `1`–`7` / `` ` `` | Switch workspace / toggle Hub ↔ last workspace |
 | `[` / `]` | Switch sub-tab within active workspace |
-| `/` or `Ctrl+K` | Focus the omnibar from any workspace |
+| `/` or `Ctrl+K` | Open the prompt from any screen |
 | `h` / `l` | Focus left list or right detail pane |
 | `j` / `k`, `↑` / `↓` | Move selection or scroll detail pane (mouse click & wheel supported) |
 | `g` / `G` | Jump to top / bottom (strictly clamped) |
 | `PgUp` / `PgDn` | Fast scroll (`n` / `N` jumps diff hunks in Full Diff) |
 | `Y` or `/copy` | Copy active Hub card, step, diff, memory, symbol, finding, or output via OSC-52 |
 | `t` / `Ctrl+T` | Cycle color theme (`dark`, `light`, `mono`) |
-| `Esc` | Cancel an in-flight command, close omnibar/overlay, or clear filter/toast |
+| `Esc` | Cancel an in-flight command, close the prompt or panel, or clear filter/toast |
 | `?` / `q` / `Ctrl+C` | Help overlay / Quit |
 
 All rewind operations preview a dry-run plan first and confirm with an explicit

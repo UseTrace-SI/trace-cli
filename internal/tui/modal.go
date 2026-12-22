@@ -18,6 +18,7 @@ const (
 	OverlayForm
 	OverlayConfirm
 	OverlayQuickPicker
+	OverlayAccount
 )
 
 // ConfirmModal displays a dry-run preview and requires explicit [y]/Enter confirmation
@@ -58,6 +59,11 @@ func (a *App) RenderOverlay(width, height int) string {
 			return a.Form.Render(th, width, height)
 		}
 		return ""
+
+	case OverlayAccount:
+		content, clamped, _ := RenderWrappedViewport(a.renderAccount(innerW), a.OverlayScroll, innerW, max(3, height))
+		a.OverlayScroll = clamped
+		return th.PanelFocus.Width(width - 2).Height(height).Render(content)
 
 	case OverlayConfirm:
 		if a.Confirm == nil {
@@ -169,27 +175,30 @@ func (a *App) RenderOverlay(width, height int) string {
 
 func renderHelpText(th Theme) string {
 	var b strings.Builder
-	b.WriteString(th.Title.Render("Trace Command Center — Shortcuts & /commands") + "\n\n")
+	b.WriteString(th.Title.Render("Shortcuts & /commands") + "\n\n")
 
-	b.WriteString(th.Title.Render("7 Workspaces") + "  (press 1-7 or click top bar; ` toggles Hub <-> last workspace)\n")
-	b.WriteString("  1 Hub       Unified search, activity stream, quick-launch agent [a], Context sidebar (Ctrl+B)\n")
-	b.WriteString("  2 Timeline  Steps (diff/why/rewind/fork/resume) · Sessions & Tree · Oplog & Undo\n")
-	b.WriteString("  3 Trails    Active trails · Findings triage [r/d] · Evals & Stack · guided /review\n")
-	b.WriteString("  4 Brain     Memories (/remember form) · Facts & Drift · Consolidation · Patterns\n")
-	b.WriteString("  5 Graph     Symbols · Impact Tree (d direction, +/- depth) · Diff Changes · Audits\n")
-	b.WriteString("  6 Sync      Cloud login/push/pull/preview · Git Notes · Daemon · Web Dashboard\n")
-	b.WriteString("  7 System    Agents & Config (Space toggles) · Attribution & Tokens · Health & GC\n\n")
+	b.WriteString(th.Title.Render("Prompt") + "  (press / from any screen)\n")
+	b.WriteString("  /command    Every Trace command, with completion\n")
+	b.WriteString("  @file       A file's history, memories and symbols\n")
+	b.WriteString("  #step       A recorded step; add diff, rewind, resume or fork\n")
+	b.WriteString("  $symbol     Callers and impact of a symbol\n")
+	b.WriteString("  !command    Shell command (20 s limit, secrets redacted)\n")
+	b.WriteString("  plain text  Search history, Brain and Graph\n\n")
 
-	b.WriteString(th.Title.Render("Zero-Memorization Omnibar") + "  (/ or Ctrl+K from ANY workspace; Esc closes)\n")
-	b.WriteString("  /command    Fuzzy + synonym command palette (Native + all Cobra CLI + Brain & Graph tools)\n")
-	b.WriteString("  @file       Fuzzy repo file picker — inspect history, blame, Brain memories & Graph symbols\n")
-	b.WriteString("  #step       Step picker — jump to keyframe, inspect diff, rewind, resume, or fork\n")
-	b.WriteString("  $symbol     Graph symbol picker — jump straight to callers & transitive impact\n")
-	b.WriteString("  !shell      Sandboxed shell command (64 KiB cap, 20s timeout, secret-redacted, Esc-cancelable)\n")
-	b.WriteString("  plain text  Parallel unified search across History + Brain + Graph (Enter jumps to result)\n\n")
+	b.WriteString(th.Title.Render("Account") + "\n")
+	b.WriteString("  /account    Sign in or out, connect a project, sync, open the dashboard\n\n")
+
+	b.WriteString(th.Title.Render("Screens") + "  (Alt+1-7, or 1-7 when the prompt is not active)\n")
+	b.WriteString("  1 Hub       Home: prompt, search results and command output\n")
+	b.WriteString("  2 Timeline  Steps, sessions and local operations\n")
+	b.WriteString("  3 Trails    Trails, review findings and evals\n")
+	b.WriteString("  4 Brain     Memories, facts and patterns\n")
+	b.WriteString("  5 Graph     Symbols, impact and audits\n")
+	b.WriteString("  6 Sync      Uploads, Git notes and the daemon\n")
+	b.WriteString("  7 System    Agents, settings, usage and health\n\n")
 
 	b.WriteString(th.Title.Render("Navigation & Global Keys") + "\n")
-	b.WriteString("  1-7 / `       Switch workspace 1..7 / toggle Hub <-> last workspace\n")
+	b.WriteString("  1-7 / `       Switch screen / go back to the last one\n")
 	b.WriteString("  [ / ]         Switch sub-tab within active workspace\n")
 	b.WriteString("  h / l         Focus left list or right detail pane\n")
 	b.WriteString("  j / k / ↑ / ↓ Move selection or scroll detail pane (mouse click & wheel supported)\n")

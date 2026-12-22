@@ -79,7 +79,7 @@ var synonymMap = map[string][]string{
 	"ui":        {"dashboard", "theme"},
 	"signin":    {"login"},
 	"signout":   {"logout"},
-	"auth":      {"login", "logout", "whoami"},
+	"auth":      {"account", "login", "logout", "whoami"},
 	"drift":     {"stale", "brain-stale"},
 }
 
@@ -123,7 +123,9 @@ func defaultNativeCommands() []CommandSpec {
 
 		// Interactive Launchers (tea.ExecProcess)
 		{Name: "/run", Usage: "/run [agent]", Category: "agent", Desc: "Launch a coding agent interactively (trace run)", Keywords: []string{"launch", "start", "chat", "claude", "codex"}, Tier: TierNative, Badge: "[interactive]", ActionID: "run"},
-		{Name: "/login", Usage: "/login", Category: "auth", Desc: "Sign in to connect this computer to Trace", Keywords: []string{"signin", "auth", "connect"}, Tier: TierNative, Badge: "[interactive]", ActionID: "login"},
+		{Name: "/account", Usage: "/account", Category: "auth", Desc: "Sign in or out, connect this project, sync, open the dashboard", Keywords: []string{"login", "logout", "connect", "platform", "cloud", "profile"}, Tier: TierNative, ActionID: "account"},
+		{Name: "/login", Usage: "/login", Category: "auth", Desc: "Sign in to Trace and connect this computer", Keywords: []string{"signin", "auth", "connect"}, Tier: TierNative, ActionID: "login"},
+		{Name: "/connect", Usage: "/connect", Category: "auth", Desc: "Connect only this project to your dashboard", Keywords: []string{"platform", "project", "pair"}, Tier: TierNative, ActionID: "connect"},
 		{Name: "/dashboard", Usage: "/dashboard", Category: "sync", Desc: "Launch local read-only Trace web dashboard", Keywords: []string{"web", "ui", "browser"}, Tier: TierNative, Badge: "[interactive]", ActionID: "dashboard"},
 
 		// Guided Forms & High-Value Actions
@@ -154,7 +156,7 @@ func defaultNativeCommands() []CommandSpec {
 		{Name: "/sync-preview", Usage: "/sync-preview", Category: "sync", Desc: "Preview upload scope & redaction (dry-run)", Keywords: []string{"dry-run", "audit"}, Tier: TierNative, ActionID: "sync-preview"},
 		{Name: "/auto-sync", Usage: "/auto-sync on|off", Category: "sync", Desc: "Enable or disable background uploads for this repo", Keywords: []string{"background"}, Tier: TierNative, ActionID: "auto-sync"},
 		{Name: "/whoami", Usage: "/whoami", Category: "auth", Desc: "Verify live connection, device, and token expiry", Keywords: []string{"auth", "status", "account"}, Tier: TierNative, ActionID: "whoami"},
-		{Name: "/logout", Usage: "/logout", Category: "auth", Desc: "Revoke server token and clear saved login", Keywords: []string{"signout", "disconnect"}, Tier: TierNative, ActionID: "logout"},
+		{Name: "/logout", Usage: "/logout", Category: "auth", Desc: "Sign out and revoke this computer's access", Keywords: []string{"signout", "disconnect"}, Tier: TierNative, ActionID: "logout"},
 		{Name: "/notes", Usage: "/notes [write|push|verify]", Category: "sync", Desc: "Write, push, or verify Git attribution notes", Keywords: []string{"git", "attribution"}, Tier: TierNative, ActionID: "notes"},
 		{Name: "/daemon", Usage: "/daemon [start|stop|status]", Category: "system", Desc: "Start, stop, or inspect the local Trace daemon", Keywords: []string{"service", "background"}, Tier: TierNative, ActionID: "daemon"},
 
@@ -403,6 +405,7 @@ func (r *CommandRegistry) Suggested(ctx ContextState) []CommandSpec {
 			add("/gc")
 			add("/tokens")
 		default: // Hub
+			add("/account")
 			add("/run")
 			add("/review")
 			add("/why")

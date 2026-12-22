@@ -14,6 +14,13 @@ Changes after the 0.0.2 source (`234cb99`, pinned in the platform's
 
 ### Added
 
+- **The TUI works like a coding agent's terminal.** Home is now a transcript
+  with a status line and a prompt instead of boxed panels, and completions are
+  a plain list. All screens fit the terminal exactly, down to 60 columns.
+- **`/account` in the TUI.** Sign in, sign out, connect one project, sync, turn
+  recording or automatic upload on and open the dashboard from one place.
+  `/login` and `/connect` show the one-time code inside the TUI, and `/logout`
+  asks before revoking access.
 - **New commands.** `trace session intents` shows the latest recorded
   intent per session (active first, `--active-only`); `trace enable --global`
   records in every repository with `--org` allowlists and `--exclude` folder

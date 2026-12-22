@@ -97,6 +97,8 @@ type fakeService struct {
 	detailCalls   []int64
 	whyCalls      []string
 	searchResults []UnifiedResult
+	login         func(project bool) (LoginFlow, error)
+	opened        []string
 }
 
 func newFakeService() *fakeService {
@@ -209,6 +211,13 @@ func (s *fakeService) CopyToClipboard(text string) error {
 	s.mu.Unlock()
 	return nil
 }
+func (s *fakeService) StartLogin(_ context.Context, project bool) (LoginFlow, error) {
+	return s.login(project)
+}
+func (s *fakeService) OpenURL(target string) bool {
+	s.opened = append(s.opened, target)
+	return true
+}
 func (s *fakeService) InteractiveExec(args ...string) tea.Cmd {
 	s.mu.Lock()
 	s.execCalls = append(s.execCalls, append([]string(nil), args...))
@@ -233,9 +242,16 @@ func TestRegressionHubMouseClickNeverHijacksView(t *testing.T) {
 		t.Fatalf("Hub body click hijacked workspace to %d", app.Workspace)
 	}
 
-	// Clicking every measured header tab on line 0 lands on the EXACT workspace.
+	// Home has no tabs, so its first line is not clickable either.
 	spans := app.TabSpans()
+	app.Update(tea.MouseMsg{X: spans[WsGraph][0] + 1, Y: 0, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	if app.Workspace != WsHub {
+		t.Fatalf("a click on the first line of Home opened workspace %d", app.Workspace)
+	}
+
+	// Clicking every measured header tab on line 0 lands on the EXACT workspace.
 	for ws := Workspace(0); ws < workspaceCount; ws++ {
+		app.SwitchWorkspace(WsSystem)
 		mid := (spans[ws][0] + spans[ws][1]) / 2
 		app.Update(tea.MouseMsg{X: mid, Y: 0, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
 		if app.Workspace != ws {
@@ -1006,6 +1022,7 @@ func TestRegressionDashDashAndTrailArgsAndOverlayFocusAndSmallSize(t *testing.T)
 	// #21: True watermark step count shown in Hub sidebar & System Attribution.
 	app.Steps = []Step{{Seq: 2, Prompt: "two"}, {Seq: 1, Prompt: "one"}}
 	app.Watermark.StepCount = 350
+	app.SidebarOpen = true
 	if hubView := app.View(); !strings.Contains(hubView, "Steps     350") {
 		t.Fatalf("Hub sidebar should show Watermark.StepCount 350:\n%s", hubView)
 	}

@@ -123,7 +123,7 @@ func (a *App) renderTimelineSteps(width, height int) string {
 		if a.FilterQuery != "" {
 			right = th.Dim.Render(fmt.Sprintf("No steps match %q. Press [Esc] or run /clear to reset.", a.FilterQuery))
 		} else {
-			right = a.renderWelcomeCard(rightInner)
+			right = a.emptyTimeline()
 		}
 	} else {
 		combined := a.DetailText
@@ -331,4 +331,12 @@ func (a *App) renderTimelineOplog(width, height int) string {
 		leftStyle.Width(leftW).Height(panelH).Render(left.String()),
 		rightStyle.Width(rightW).Height(panelH).Render(right),
 	)
+}
+
+func (a *App) emptyTimeline() string {
+	th := a.Theme
+	if a.Uninitialized {
+		return th.Dim.Render("Trace is not recording here yet. Run ") + th.Key.Render("/init") + th.Dim.Render(" to start.")
+	}
+	return th.Dim.Render("No steps yet. Start an agent with ") + th.Key.Render("/run") + th.Dim.Render("; every turn appears here.")
 }
