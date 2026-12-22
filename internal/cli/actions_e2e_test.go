@@ -210,6 +210,8 @@ esac
 		"CARRY_BEFORE="+baseSHA,
 		"CARRY_AFTER="+squashSHA,
 		"GITHUB_REPOSITORY=UseTrace-SI/demo",
+		// CI may itself run for a pull request; the script accepts only pushes.
+		"GITHUB_EVENT_NAME=push",
 		"CARRY_REMOTE=origin",
 	)
 	if out, err := carryCmd.CombinedOutput(); err != nil {

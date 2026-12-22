@@ -50,14 +50,27 @@ func RenderStatusBar(app *App) string {
 		return render(" Tab/↑/↓ field   ←/→/Space toggle   enter submit   esc cancel")
 	case OverlayConfirm:
 		return render(" y/enter confirm   n/esc cancel")
+	case OverlayAccount:
+		switch app.Account.Phase {
+		case accountStarting:
+			return render(" esc cancel")
+		case accountWaiting:
+			return render(" enter open browser   c copy code   u copy link   esc cancel")
+		case accountSignOut:
+			return render(" y sign out   n keep signed in")
+		}
+		return render(" ↑/↓ choose   enter select   esc back")
 	case OverlayQuickPicker:
 		return render(" ↑/↓ choose   enter launch   esc cancel")
 	case OverlayRewind:
 		return render(" y apply rewind   c code-only   ↑/↓ scroll   esc cancel")
 	}
 
+	if app.Omnibar.Focused && app.Workspace == WsHub && app.Omnibar.Input.Value == "" {
+		return render(" / commands   @ files   # steps   $ symbols   ! shell   tab timeline   ? help")
+	}
 	if app.Omnibar.Focused {
-		return render(" ↑/↓ select   tab complete   enter run   ctrl+r history   esc close   /cmd · @file · #step · $symbol · !shell")
+		return render(" ↑/↓ select   tab complete   enter run   ctrl+r history   esc close")
 	}
 	if app.FilterActive {
 		return render(" type to filter   enter apply   esc cancel")
@@ -74,7 +87,7 @@ func RenderStatusBar(app *App) string {
 
 	switch app.Workspace {
 	case WsHub:
-		return render(" / commands   @ file   # step   $ symbol   ! shell   a run agent   tab explorer   Ctrl+B sidebar   1-7 tabs   Ctrl+C quit")
+		return render(" / commands   @ file   # step   $ symbol   ! shell   a run agent   tab timeline   Ctrl+B sidebar   1-7 screens   Ctrl+C quit")
 	case WsTimeline:
 		switch app.SubTab[WsTimeline] {
 		case 1:
@@ -116,7 +129,7 @@ func RenderStatusBar(app *App) string {
 			return render(" / commands   [/] sub-tabs   f query   enter impact tree   e html report   R re-index   Y copy   ? help")
 		}
 	case WsSync:
-		return render(" / commands   P push   p preview   u pull   a auto-sync   v whoami   L login   X logout   w/N/V notes   S daemon   W dashboard")
+		return render(" / commands   P push   p preview   u pull   a auto-sync   v check   A account   X sign out   w/N/V notes   S daemon   W dashboard")
 	case WsSystem:
 		switch app.SubTab[WsSystem] {
 		case 1:

@@ -14,6 +14,7 @@ import (
 
 func (a *App) quit() (tea.Model, tea.Cmd) {
 	a.cancelActive()
+	a.cancelLogin()
 	return a, tea.Quit
 }
 
@@ -145,6 +146,7 @@ func (a *App) SwitchWorkspace(ws Workspace) (tea.Model, tea.Cmd) {
 		a.LastWorkspace = a.Workspace
 	}
 	a.Workspace = ws
+	a.cancelLogin()
 	a.Overlay = OverlayNone
 	a.FilterActive = false
 	a.Pane = 0
@@ -297,7 +299,7 @@ func (a *App) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			return a, nil
 		}
 		// Line 0: Persistent 7-workspace top bar (lipgloss.Width-measured spans).
-		if msg.Y == 0 {
+		if msg.Y == 0 && a.Workspace != WsHub {
 			spans := a.TabSpans()
 			for i := Workspace(0); i < workspaceCount; i++ {
 				if msg.X >= spans[i][0] && msg.X < spans[i][1] {
@@ -308,7 +310,7 @@ func (a *App) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		}
 		// Bottom omnibar region: focus omnibar in place (never hijacks workspace!).
 		if msg.Y >= h-4 && msg.Y <= h-2 {
-			if a.Overlay == OverlayForm || a.Overlay == OverlayConfirm || a.Overlay == OverlayQuickPicker || a.Overlay == OverlayRewind {
+			if a.Overlay == OverlayForm || a.Overlay == OverlayConfirm || a.Overlay == OverlayQuickPicker || a.Overlay == OverlayRewind || a.Overlay == OverlayAccount {
 				return a, nil
 			}
 			a.Omnibar.Focused = true
@@ -552,7 +554,7 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 
 	// Blocking modal overlays always own keyboard input regardless of Hub omnibar focus.
-	if a.Overlay == OverlayForm || a.Overlay == OverlayConfirm || a.Overlay == OverlayQuickPicker || a.Overlay == OverlayRewind {
+	if a.Overlay == OverlayForm || a.Overlay == OverlayConfirm || a.Overlay == OverlayQuickPicker || a.Overlay == OverlayRewind || a.Overlay == OverlayAccount {
 		return a.handleOverlayKey(msg)
 	}
 	// Other overlays (Help, Diff, Output, WhyResult) take priority unless user opened the omnibar.
@@ -575,6 +577,9 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (a *App) handleOverlayKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch a.Overlay {
+	case OverlayAccount:
+		return a.handleAccountKey(msg)
+
 	case OverlayForm:
 		if a.Form == nil {
 			a.closeOverlay()
@@ -892,6 +897,10 @@ func (a *App) handleOmnibarKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	default:
 		// Prevent double leading slash "//" when opened via `/`.
 		if a.Omnibar.Input.Value == "/" && msg.Type == tea.KeyRunes && string(msg.Runes) == "/" {
+			return a, nil
+		}
+		if a.Omnibar.Input.Value == "" && msg.Type == tea.KeyRunes && string(msg.Runes) == "?" {
+			a.openOverlay(OverlayHelp)
 			return a, nil
 		}
 		if changed, _ := a.Omnibar.Input.HandleKey(msg); changed {
@@ -1453,10 +1462,10 @@ func (a *App) handleSyncKey(key string) (tea.Model, tea.Cmd) {
 		return a.startBinaryCmd("Updating auto-sync...", "", []string{"sync", sub}, true, false, -1)
 	case "v":
 		return a.startBinaryCmd("Verifying live connection...", "", []string{"whoami"}, false, false, -1)
-	case "L":
-		return a.launchInteractive("trace login", "login")
+	case "L", "A":
+		return a.openAccount()
 	case "X":
-		return a.startBinaryCmd("Logging out...", "", []string{"logout"}, true, false, -1)
+		return a.confirmSignOut()
 	case "w":
 		return a.startBinaryCmd("Writing Git notes...", "", []string{"notes", "write"}, true, false, -1)
 	case "N":
@@ -1659,8 +1668,33 @@ func (a *App) dispatchCommandSpec(spec CommandSpec, rest string, intoHub bool) (
 				return a.launchInteractive("trace "+strings.Join(args, " "), args...)
 			}
 			return a.openAgentLauncherPicker()
+		case "account":
+			return a.openAccount()
 		case "login":
-			return a.launchInteractive("trace login", "login")
+			if rest != "" {
+				extra, ok := a.splitArgs(rest)
+				if !ok {
+					return a, nil
+				}
+				return a.launchInteractive("trace login", append([]string{"login"}, extra...)...)
+			}
+			if a.SyncInfo.Configured && !a.SyncInfo.Expired {
+				return a.openAccount()
+			}
+			return a.startLogin(false)
+		case "connect":
+			if rest != "" {
+				extra, ok := a.splitArgs(rest)
+				if !ok {
+					return a, nil
+				}
+				return a.launchInteractive("trace connect", append([]string{"connect"}, extra...)...)
+			}
+			if a.Uninitialized {
+				a.Toast, a.ToastErr = "run /init first, then /connect", true
+				return a, nil
+			}
+			return a.startLogin(true)
 		case "dashboard":
 			return a.launchInteractive("trace dashboard", "dashboard")
 		case "why":
@@ -1816,7 +1850,14 @@ func (a *App) dispatchCommandSpec(spec CommandSpec, rest string, intoHub bool) (
 		case "whoami":
 			return a.startBinaryCmd("Checking connection...", "", []string{"whoami"}, false, intoHub, -1)
 		case "logout":
-			return a.startBinaryCmd("Logging out...", "", []string{"logout"}, true, intoHub, -1)
+			if rest != "" {
+				extra, ok := a.splitArgs(rest)
+				if !ok {
+					return a, nil
+				}
+				return a.startBinaryCmd("Signing out...", "", append([]string{"logout"}, extra...), true, intoHub, -1)
+			}
+			return a.confirmSignOut()
 		case "notes":
 			sub := strings.TrimSpace(rest)
 			if sub == "" {

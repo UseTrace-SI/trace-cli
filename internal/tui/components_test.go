@@ -162,15 +162,15 @@ func TestOmnibarANSISafeAlignmentAndSingleHistory(t *testing.T) {
 		{Mode: OmniSlash, Primary: "/rewind-code [step]", Category: "history", Desc: "Code-only rewind"},
 	}
 	rendered := renderOmnibarDropdown(items, 0, "p", OmniSlash, 90, 86, th)
-	lines := strings.Split(strings.TrimSpace(rendered), "\n")
-	if len(lines) < 4 {
+	lines := strings.Split(strings.TrimSuffix(rendered, "\n"), "\n")
+	if len(lines) != len(items) {
 		t.Fatalf("unexpected dropdown render:\n%s", rendered)
 	}
-	// Every border line in the box must have identical display width (no broken borders!).
+	// Every row must have the same display width, or the columns drift.
 	topW := lipgloss.Width(lines[0])
 	for i, l := range lines {
 		if w := lipgloss.Width(l); w != topW {
-			t.Fatalf("line %d display width %d != border width %d:\n%s", i, w, topW, rendered)
+			t.Fatalf("line %d display width %d != first row width %d:\n%s", i, w, topW, rendered)
 		}
 	}
 

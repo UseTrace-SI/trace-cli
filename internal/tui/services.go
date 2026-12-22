@@ -299,6 +299,11 @@ type Service interface {
 	UpdateFindingStatus(ctx context.Context, trailID, findingID, status string) error
 	CopyToClipboard(text string) error
 
+	// StartLogin begins a browser sign-in for this computer, or for this
+	// repository only.
+	StartLogin(ctx context.Context, project bool) (LoginFlow, error)
+	OpenURL(target string) bool
+
 	InteractiveExec(args ...string) tea.Cmd
 	Runner() Runner
 	CobraCommands() []CobraCmdMeta

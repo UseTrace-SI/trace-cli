@@ -237,12 +237,12 @@ func (a *App) RenderOmnibar(width int) string {
 				OmniStep:   "  No matching recorded steps",
 				OmniSymbol: "  No indexed symbols loaded yet (open 5 Graph or run /refresh)",
 			}[mode]
-			popup = th.Panel.Width(innerW).Render(th.Dim.Render(Truncate(hint, contentW))) + "\n"
+			popup = th.Dim.Render(Truncate(hint, contentW)) + "\n"
 		}
 	}
 
 	mode, _, _ := a.Omnibar.ActiveToken()
-	prefix := th.Accent.Render("› ")
+	prefix := th.Accent.Render("> ")
 	boxStyle := th.Bar
 	if a.Omnibar.Focused {
 		boxStyle = th.BarActive
@@ -254,9 +254,9 @@ func (a *App) RenderOmnibar(width int) string {
 
 	var line string
 	if a.Omnibar.Focused {
-		placeholder := "Ask history/Brain/Graph, /command, @file, #step, $symbol, or !shell…"
+		placeholder := "Ask about your history, or type / for commands"
 		if a.Workspace != WsHub && a.Omnibar.Input.Value == "" {
-			placeholder = "Type /command, @file, #step, $symbol, !shell, or search…"
+			placeholder = "Search, or type / for commands"
 		}
 		// Render input value (when mode is shell, show text without duplicating '!')
 		in := a.Omnibar.Input
@@ -267,11 +267,15 @@ func (a *App) RenderOmnibar(width int) string {
 			line = prefix + in.Render(th, placeholder, max(10, contentW-3), true)
 		}
 	} else {
-		hint := Truncate("Type / for commands  (/run, /review, /push, /why, /impact, /remember, /rewind, /help)  ·  Ctrl+K", max(12, contentW-3))
+		hint := Truncate("Press / for commands", max(12, contentW-3))
 		line = prefix + th.Dim.Render(hint)
 	}
 
-	return popup + boxStyle.Width(innerW).Render(line)
+	status := ""
+	if a.Workspace == WsHub {
+		status = a.renderPromptStatus(width) + "\n"
+	}
+	return popup + status + boxStyle.Width(innerW).Render(line)
 }
 
 func renderOmnibarDropdown(items []OmnibarItem, cursor int, query string, mode OmnibarMode, innerW, contentW int, th Theme) string {
@@ -283,11 +287,11 @@ func renderOmnibarDropdownBounded(items []OmnibarItem, cursor int, query string,
 	if len(items) == 0 {
 		clean := strings.TrimSpace(query)
 		if clean == "" {
-			pb.WriteString(th.Dim.Render("  Type a command name…"))
+			pb.WriteString(th.Dim.Render("  Type a command name"))
 		} else {
 			pb.WriteString(th.Dim.Render(Truncate("  Run custom command: trace "+clean, contentW)))
 		}
-		return th.Panel.Width(innerW).Render(pb.String()) + "\n"
+		return pb.String() + "\n"
 	}
 
 	if maxShown < 1 {
@@ -304,6 +308,9 @@ func renderOmnibarDropdownBounded(items []OmnibarItem, cursor int, query string,
 	// Column widths computed on plain text before any ANSI styling!
 	colPrimary := min(26, max(16, contentW*34/100))
 	colCat := 9
+	if mode == OmniSlash {
+		colCat = 0 // the description already says what a command is about
+	}
 	colDesc := max(12, contentW-colPrimary-colCat-6)
 
 	shownSuggestedHeader := false
@@ -313,7 +320,7 @@ func renderOmnibarDropdownBounded(items []OmnibarItem, cursor int, query string,
 		it := items[i]
 		if mode == OmniSlash && strings.TrimSpace(query) == "" {
 			if it.Suggested && !shownSuggestedHeader {
-				pb.WriteString(th.BadgeCat.Render("  Suggested right now") + "\n")
+				pb.WriteString(th.BadgeCat.Render("  Suggested") + "\n")
 				shownSuggestedHeader = true
 			} else if !it.Suggested && shownSuggestedHeader && !shownAllHeader {
 				pb.WriteString(th.Subtle.Render("  All commands") + "\n")
@@ -331,20 +338,23 @@ func renderOmnibarDropdownBounded(items []OmnibarItem, cursor int, query string,
 		if it.Badge != "" {
 			descText = it.Badge + " " + descText
 		}
-		descPlain := Truncate(descText, colDesc)
+		descPlain := PadRight(Truncate(descText, colDesc), colDesc)
+		middle := " "
+		if colCat > 0 {
+			middle = " " + catPlain + " "
+		}
 
 		if i == cursor {
-			row := marker + primaryPlain + " " + catPlain + " " + descPlain
-			pb.WriteString(th.Select.Width(contentW).Render(row) + "\n")
+			pb.WriteString(th.Accent.Render(marker+primaryPlain) + th.Title.Render(middle+descPlain) + "\n")
 		} else {
-			styled := marker + th.Key.Render(primaryPlain) + " " + th.BadgeCat.Render(catPlain) + " " + th.Dim.Render(descPlain)
+			styled := marker + th.Key.Render(primaryPlain) + th.BadgeCat.Render(middle) + th.Dim.Render(descPlain)
 			pb.WriteString(styled + "\n")
 		}
 	}
 
 	if len(items) > maxShown {
-		footer := fmt.Sprintf("  … %d matches (↑/↓ select · tab complete · enter run)", len(items))
+		footer := fmt.Sprintf("  %d of %d", cursor+1, len(items))
 		pb.WriteString(th.Subtle.Render(Truncate(footer, contentW)))
 	}
-	return th.Panel.Width(innerW).Render(strings.TrimRight(pb.String(), "\n")) + "\n"
+	return strings.TrimRight(pb.String(), "\n") + "\n"
 }

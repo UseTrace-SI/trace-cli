@@ -25,6 +25,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/companions"
 	"github.com/UseTrace-SI/trace-cli/internal/daemon"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
+	"github.com/UseTrace-SI/trace-cli/internal/gitx"
 	"github.com/UseTrace-SI/trace-cli/internal/oplog"
 	"github.com/UseTrace-SI/trace-cli/internal/repo"
 	"github.com/UseTrace-SI/trace-cli/internal/syncclient"
@@ -530,11 +531,7 @@ func loginCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	}}
 	cmd.Flags().StringVar(&remote, "remote", "", "GitHub owner/repo")
 	cmd.Flags().StringVar(&mode, "mode", "personal", "personal computer login, or legacy pro/team GitHub sync")
-	defaultEndpoint := os.Getenv("TRACE_SYNC_URL")
-	if defaultEndpoint == "" {
-		defaultEndpoint = defaultSyncEndpoint
-	}
-	cmd.Flags().StringVar(&endpoint, "endpoint", defaultEndpoint, "Trace sync server HTTPS URL")
+	cmd.Flags().StringVar(&endpoint, "endpoint", defaultEndpointURL(), "Trace sync server HTTPS URL")
 	cmd.Flags().StringVar(&clientID, "client-id", os.Getenv("TRACE_GITHUB_CLIENT_ID"), "GitHub client ID")
 	cmd.Flags().BoolVar(&githubApp, "github-app", false, "use fine-grained GitHub App authorization")
 	cmd.Flags().BoolVar(&autoSync, "auto-sync", false, "opt in to background upload after login")
@@ -756,7 +753,13 @@ func pullCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if err := addExclude(target); err != nil {
 			return err
 		}
-		client := &syncclient.Client{Config: cfg, Token: token, TokenProvider: tokenProvider}
+		// Objects from an interrupted download stay inside the Git directory,
+		// where they are neither committed nor recorded.
+		resumeDir, err := gitx.GitPath(target, "trace-pull")
+		if err != nil {
+			return err
+		}
+		client := &syncclient.Client{Config: cfg, Token: token, TokenProvider: tokenProvider, ResumeDir: resumeDir}
 		ctx, stop := signal.NotifyContext(c.Context(), os.Interrupt)
 		defer stop()
 		blobs, rows, err := client.Pull(ctx, repo.TraceDir(target), os.Getenv("TRACE_SYNC_PASSPHRASE"))

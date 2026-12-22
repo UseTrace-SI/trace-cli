@@ -8,160 +8,211 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-func (a *App) renderHub(width, height int) string {
-	th := a.Theme
-	showSidebar := a.SidebarOpen && width >= 92
-	streamW := width - 2
-	sideW := 0
-	if showSidebar {
-		sideW = width * 28 / 100
-		if sideW < 28 {
-			sideW = 28
-		}
-		if sideW > 38 {
-			sideW = 38
-		}
-		streamW = width - sideW - 5
-	}
-
-	panelH := max(6, height-2)
-	streamContent := a.renderHubStream(max(20, streamW-4), max(4, panelH-1))
-	streamBox := th.Panel.Width(streamW).Height(panelH).Render(streamContent)
-
-	if showSidebar {
-		sideContent := a.renderHubSidebar(max(18, sideW-4), max(4, panelH-1))
-		sideBox := th.Panel.Width(sideW).Height(panelH).Render(sideContent)
-		return lipgloss.JoinHorizontal(lipgloss.Top, streamBox, sideBox)
-	}
-	return streamBox
+// logo is drawn on the home screen until the first command runs.
+var logo = []string{
+	"████████ ██████   █████   ██████ ███████",
+	"   ██    ██   ██ ██   ██ ██      ██     ",
+	"   ██    ██████  ███████ ██      █████  ",
+	"   ██    ██   ██ ██   ██ ██      ██     ",
+	"   ██    ██   ██ ██   ██  ██████ ███████",
 }
 
+func (a *App) renderHub(width, height int) string {
+	th := a.Theme
+	streamW, side := width-2, ""
+	if a.SidebarOpen && width >= 92 {
+		sideW := min(38, max(28, width*28/100))
+		streamW = width - sideW - 4
+		side = th.Panel.Width(sideW).Height(max(4, height-2)).Render(a.renderHubSidebar(max(18, sideW-4), max(4, height-3)))
+	}
+	var lines []string
+	if len(a.Stream) == 0 {
+		lines = a.renderWelcome(streamW, height)
+	} else {
+		lines = strings.Split(a.renderHubStream(streamW, height), "\n")
+		// The newest output sits right above the prompt.
+		if gap := height - len(lines); gap > 0 {
+			lines = append(make([]string, gap), lines...)
+		}
+	}
+	for i, line := range lines {
+		lines[i] = " " + TruncateANSI(line, streamW)
+	}
+	for len(lines) < height {
+		lines = append(lines, "")
+	}
+	body := strings.Join(lines[:height], "\n")
+	if side == "" {
+		return body
+	}
+	return lipgloss.JoinHorizontal(lipgloss.Top, lipgloss.NewStyle().Width(streamW+2).Render(body), side)
+}
+
+// renderHubStream shows what was typed and what came back, like the
+// transcript of a coding agent. The newest lines stay at the bottom.
 func (a *App) renderHubStream(innerW, maxLines int) string {
 	th := a.Theme
 	var doc strings.Builder
-
-	if len(a.Stream) == 0 {
-		doc.WriteString(a.renderWelcomeCard(innerW))
-		if len(a.Steps) > 0 {
-			doc.WriteString("\n" + th.Title.Render("Recent Activity") + "\n")
-			for i, st := range a.Steps {
-				if i >= 6 {
-					break
-				}
-				promptW := max(12, innerW-28)
-				fmt.Fprintf(&doc, "  %s #%-3d %-10s %-4s %s\n",
-					th.Subtle.Render("·"),
-					st.Seq,
-					Truncate(NonEmpty(st.Agent, "agent"), 10),
-					ShortAge(st.CreatedAt),
-					Truncate(strings.ReplaceAll(st.Prompt, "\n", " "), promptW),
-				)
-			}
+	for idx, entry := range a.Stream {
+		if idx > 0 {
+			doc.WriteByte('\n')
 		}
-	} else {
-		accentBar := th.AccentBar.Render("│ ")
-		errBar := th.ErrBar.Render("│ ")
-		for idx, entry := range a.Stream {
-			if idx > 0 {
-				doc.WriteByte('\n')
+		doc.WriteString(th.Accent.Render("> ") + th.Title.Render(Truncate(entry.Title, max(14, innerW-24))))
+		if entry.Meta != "" {
+			style := th.Dim
+			if entry.IsErr {
+				style = th.Err
 			}
-			dot := th.Ok.Render("●")
-			bar := accentBar
-			switch {
-			case entry.IsErr:
-				dot = th.Err.Render("●")
-				bar = errBar
-			case entry.Kind == "shell":
-				dot = th.Warn.Render("!")
-			case entry.Kind == "search":
-				dot = th.Accent.Render("⌕")
-			}
-			head := dot + " " + th.Title.Render(Truncate(entry.Title, max(14, innerW-24)))
-			if entry.Meta != "" {
-				head += "  " + th.Dim.Render(entry.Meta)
-			}
-			doc.WriteString(head + "\n")
+			doc.WriteString("  " + style.Render(entry.Meta))
+		}
+		doc.WriteByte('\n')
 
-			// If this is the latest search card and has selectable results, render
-			// interactive jump rows!
-			if idx == len(a.Stream)-1 && len(entry.Results) > 0 {
-				for ri, res := range entry.Results {
-					marker := "  "
-					if ri == a.SearchCursor {
-						marker = "› "
-					}
-					srcBadge := PadRight("["+res.Source+"]", 9)
-					lineText := Truncate(strings.ReplaceAll(res.Title, "\n", " "), max(12, innerW-18))
-					if ri == a.SearchCursor {
-						doc.WriteString(bar + th.Select.Width(max(12, innerW-4)).Render(marker+srcBadge+" "+lineText) + "\n")
-					} else {
-						doc.WriteString(bar + marker + th.BadgeCat.Render(srcBadge) + " " + lineText + "\n")
-					}
-				}
-				doc.WriteString(bar + th.Dim.Render("  Press Enter on highlighted result to jump directly to workspace") + "\n")
-			} else {
-				for _, line := range WrapText(entry.Body, max(12, innerW-4)) {
-					doc.WriteString(bar + line + "\n")
+		if idx == len(a.Stream)-1 && len(entry.Results) > 0 {
+			for ri, res := range entry.Results {
+				source := PadRight(res.Source, 8)
+				text := Truncate(strings.ReplaceAll(res.Title, "\n", " "), max(12, innerW-14))
+				if ri == a.SearchCursor {
+					doc.WriteString("  " + th.Accent.Render("› "+source) + " " + th.Title.Render(text) + "\n")
+				} else {
+					doc.WriteString("    " + th.BadgeCat.Render(source) + " " + text + "\n")
 				}
 			}
+			doc.WriteString(th.Dim.Render("  ↑/↓ choose   enter open") + "\n")
+			continue
+		}
+		for _, line := range WrapText(entry.Body, max(12, innerW-2)) {
+			if entry.IsErr {
+				line = th.Err.Render(line)
+			}
+			doc.WriteString("  " + line + "\n")
 		}
 	}
 
 	all := strings.Split(strings.TrimRight(doc.String(), "\n"), "\n")
-	if maxLines < 1 {
-		maxLines = 1
-	}
-	if len(all) <= maxLines {
-		a.StreamScroll = 0
-		return strings.Join(all, "\n")
-	}
-	maxOff := len(all) - maxLines
-	if a.StreamScroll > maxOff {
-		a.StreamScroll = maxOff
-	}
-	if a.StreamScroll < 0 {
-		a.StreamScroll = 0
-	}
-	// Bottom-anchored scroll: StreamScroll==0 shows newest lines.
+	maxLines = max(1, maxLines)
+	a.StreamScroll = max(0, min(a.StreamScroll, len(all)-maxLines))
 	end := len(all) - a.StreamScroll
-	start := end - maxLines
-	if start < 0 {
-		start = 0
-	}
-	return strings.Join(all[start:end], "\n")
+	return strings.Join(all[max(0, end-maxLines):end], "\n")
 }
 
-func (a *App) renderWelcomeCard(innerW int) string {
+// renderWelcome centers the logo, the most useful next step and recent turns.
+func (a *App) renderWelcome(width, height int) []string {
 	th := a.Theme
-	check := func(ok bool) string {
-		if ok {
-			return th.Ok.Render("✓")
-		}
-		return th.Subtle.Render("○")
+	var lines []string
+	center := func(styled string) {
+		pad := max(0, (width-lipgloss.Width(styled))/2)
+		lines = append(lines, strings.Repeat(" ", pad)+styled)
 	}
-	var b strings.Builder
-	b.WriteString(th.Title.Render("Welcome to Trace Command Center") + "\n")
-	b.WriteString(th.Dim.Render(Truncate("Every coding-agent turn, remembered locally — zero Git pollution.", innerW)) + "\n\n")
 
-	b.WriteString(th.Title.Render("Quick Launch") + "\n")
-	b.WriteString("  " + th.Key.Render("[a]") + " /run      Launch agent   " +
-		th.Key.Render("/review") + " Multi-agent review   " +
-		th.Key.Render("/why") + " Line blame   " +
-		th.Key.Render("/impact") + " Caller blast radius\n\n")
+	if height >= 18 && width >= lipgloss.Width(logo[0])+4 {
+		for _, row := range logo {
+			center(th.Accent.Render(row))
+		}
+	} else {
+		center(th.Accent.Render("T R A C E"))
+	}
+	lines = append(lines, "")
+	if a.Version != "" {
+		center(th.Dim.Render(a.Version))
+	}
+	center(th.Dim.Render("Every coding-agent turn, remembered on this computer"))
+	lines = append(lines, "")
 
-	b.WriteString(th.Title.Render("Quick Start Checklist") + "\n")
-	fmt.Fprintf(&b, "  %s Repository initialized   %s\n", check(!a.Uninitialized), th.Dim.Render("run /init (or press i)"))
-	fmt.Fprintf(&b, "  %s Local daemon & hooks     %s\n", check(a.SyncInfo.DaemonUp), th.Dim.Render("run /enable or open 7 System"))
-	fmt.Fprintf(&b, "  %s Optional cloud sync      %s\n\n", check(a.SyncInfo.Configured), th.Dim.Render("run /login (or stay 100% local)"))
+	command, what := "/run", "start a coding agent, or just ask about your history"
+	switch {
+	case a.Uninitialized:
+		command, what = "/init", "start recording in this repository"
+	case a.SyncInfo.Configured && a.SyncInfo.Expired:
+		command, what = "/account", "sign in again; your sign-in expired"
+	case a.SyncInfo.Paused:
+		command, what = "/enable", "recording is paused; turn it on"
+	case !a.SyncInfo.Configured:
+		what = "start a coding agent    " + th.Key.Render("/account") + th.Dim.Render("  sign in to your dashboard")
+	}
+	center(th.Key.Render(command) + th.Dim.Render("  "+what))
 
-	b.WriteString(th.Title.Render("Omnibar Grammar") + "\n")
-	b.WriteString("  " + th.Key.Render("/") + " command   " +
-		th.Key.Render("@") + " file   " +
-		th.Key.Render("#") + " step   " +
-		th.Key.Render("$") + " symbol   " +
-		th.Key.Render("!") + " shell   " +
-		th.Dim.Render("or plain words to search History + Brain + Graph\n"))
-	return b.String()
+	if !a.Uninitialized {
+		counts := countOf(max(a.Watermark.StepCount, int64(len(a.Steps))), "step") + " · " + countOf(int64(a.SessionCount), "session")
+		if a.OpenFindings > 0 {
+			counts += " · " + countOf(int64(a.OpenFindings), "open finding")
+		}
+		center(th.Subtle.Render(counts))
+	}
+
+	if room := height - len(lines) - 4; len(a.Steps) > 0 && room > 0 {
+		blockW := min(width-4, 84)
+		pad := strings.Repeat(" ", max(0, (width-blockW)/2))
+		lines = append(lines, "", pad+th.Dim.Render("Recent"))
+		for _, st := range a.Steps[:min(len(a.Steps), 5, room)] {
+			prompt := Truncate(strings.ReplaceAll(NonEmpty(st.Prompt, NonEmpty(st.Tag, "(no prompt)")), "\n", " "), max(10, blockW-27))
+			lines = append(lines, pad+th.Accent.Render(PadRight(fmt.Sprintf("#%d", st.Seq), 6))+
+				th.BadgeCat.Render(PadRight(Truncate(NonEmpty(st.Agent, "agent"), 12), 13))+
+				prompt+"  "+th.Subtle.Render(ShortAge(st.CreatedAt)))
+		}
+	}
+
+	if top := (height - len(lines)) / 3; top > 0 {
+		lines = append(make([]string, top), lines...)
+	}
+	return lines
+}
+
+func countOf(n int64, noun string) string {
+	if n != 1 {
+		noun += "s"
+	}
+	return fmt.Sprintf("%d %s", n, noun)
+}
+
+// renderPromptStatus is the line above the prompt: where you are on the left,
+// recording and account state on the right.
+func (a *App) renderPromptStatus(width int) string {
+	th := a.Theme
+	sep := th.Subtle.Render(" · ")
+	left := " " + th.Accent.Render("TRACE") + " " + th.Repo.Render(Truncate(NonEmpty(filepath.Base(a.Root), "workspace"), 24))
+	if a.Branch != "" {
+		left += " " + th.Branch.Render("⑂ "+Truncate(a.Branch, 24))
+	}
+	switch {
+	case a.Busy:
+		left += "  " + th.Accent.Render(SpinnerFrames[a.SpinFrame%len(SpinnerFrames)]+" "+Truncate(a.BusyLabel, 40))
+	case a.Toast != "" && a.ToastErr:
+		left += "  " + th.Err.Render("! "+Truncate(a.Toast, 60))
+	case a.Toast != "":
+		left += "  " + th.Dim.Render(Truncate(a.Toast, 60))
+	}
+
+	var right []string
+	if n := len(a.ActiveAgents); n > 0 {
+		right = append(right, th.Ok.Render(fmt.Sprintf("● %d live", n)))
+	}
+	switch {
+	case a.Uninitialized:
+		right = append(right, th.Dim.Render("not recording"))
+	case a.SyncInfo.Paused:
+		right = append(right, th.Warn.Render("recording paused"))
+	case a.SyncInfo.DaemonUp:
+		right = append(right, th.Ok.Render("●")+th.Dim.Render(" recording"))
+	default:
+		right = append(right, th.Dim.Render("recorder idle"))
+	}
+	switch {
+	case !a.SyncInfo.Configured:
+		right = append(right, th.Dim.Render("local only"))
+	case a.SyncInfo.Expired:
+		right = append(right, th.Err.Render("sign-in expired"))
+	case a.SyncInfo.Pending > 0:
+		right = append(right, th.Dim.Render(fmt.Sprintf("signed in ↑%d", a.SyncInfo.Pending)))
+	default:
+		right = append(right, th.Ok.Render("●")+th.Dim.Render(" signed in"))
+	}
+	r := strings.Join(right, sep) + " "
+	room := width - lipgloss.Width(r) - 1
+	if room < 24 {
+		return TruncateANSI(left, width)
+	}
+	left = TruncateANSI(left, room)
+	return left + strings.Repeat(" ", width-lipgloss.Width(left)-lipgloss.Width(r)) + r
 }
 
 func (a *App) renderHubSidebar(innerW, maxLines int) string {

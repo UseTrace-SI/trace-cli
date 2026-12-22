@@ -39,7 +39,19 @@ func sanitizeDeviceName(raw string) string {
 	return out
 }
 
-func runDeviceLogin(c *cobra.Command, endpoint, device string, noBrowser, jsonOutput bool) error {
+// beginDeviceLogin asks the platform for a one-time code that connects every
+// traced project on this computer.
+func beginDeviceLogin(ctx context.Context, endpoint, device string) (syncclient.Config, syncclient.Pairing, error) {
+	if device == "" {
+		device, _ = os.Hostname()
+	}
+	cfg := syncclient.Config{Endpoint: endpoint, Remote: "device/all-projects", Mode: "personal", Device: true, AutoSync: true}
+	flow, err := syncclient.StartDeviceLogin(ctx, nil, cfg, sanitizeDeviceName(device))
+	return cfg, flow, err
+}
+
+// finishDeviceLogin waits for approval and saves the connection.
+func finishDeviceLogin(ctx context.Context, cfg syncclient.Config, flow syncclient.Pairing) error {
 	path, err := userstate.Path("device.json")
 	if err != nil {
 		return err
@@ -48,32 +60,7 @@ func runDeviceLogin(c *cobra.Command, endpoint, device string, noBrowser, jsonOu
 	if statErr != nil && !os.IsNotExist(statErr) {
 		return statErr
 	}
-	if device == "" {
-		device, _ = os.Hostname()
-	}
-	device = sanitizeDeviceName(device)
-	cfg := syncclient.Config{Endpoint: endpoint, Remote: "device/all-projects", Mode: "personal", Device: true, AutoSync: true}
-	ctx, stop := signal.NotifyContext(c.Context(), os.Interrupt)
-	defer stop()
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-	defer cancel()
-	flow, err := syncclient.StartDeviceLogin(ctx, nil, cfg, device)
-	if err != nil {
-		return err
-	}
-	if jsonOutput {
-		if err := json.NewEncoder(c.ErrOrStderr()).Encode(map[string]any{"status": "authorization_pending", "user_code": flow.UserCode, "verification_uri": flow.VerificationURI, "expires_at": flow.ExpiresAt, "scope": "account"}); err != nil {
-			return err
-		}
-	} else {
-		if _, err := fmt.Fprintf(c.ErrOrStderr(), "Your one-time code: %s\nOpen %s and enter this code to approve this computer.\nApproval connects all traced projects to your private dashboard. When enabled, existing history and future turns upload automatically. Source bytes may contain credentials and are server-encrypted.\n", flow.UserCode, flow.VerificationURI); err != nil {
-			return err
-		}
-	}
-	if !noBrowser {
-		_ = openLoginBrowser(flow.VerificationURI)
-	}
-	credentials, err := syncclient.WaitPairing(ctx, nil, endpoint, flow)
+	credentials, err := syncclient.WaitPairing(ctx, nil, cfg.Endpoint, flow)
 	if err != nil {
 		return err
 	}
@@ -90,6 +77,33 @@ func runDeviceLogin(c *cobra.Command, endpoint, device string, noBrowser, jsonOu
 	}
 	if err := writeSyncConfig(path, cfg); err != nil {
 		return fmt.Errorf("saving computer connection: %w", err)
+	}
+	return nil
+}
+
+func runDeviceLogin(c *cobra.Command, endpoint, device string, noBrowser, jsonOutput bool) error {
+	ctx, stop := signal.NotifyContext(c.Context(), os.Interrupt)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	cfg, flow, err := beginDeviceLogin(ctx, endpoint, device)
+	if err != nil {
+		return err
+	}
+	if jsonOutput {
+		if err := json.NewEncoder(c.ErrOrStderr()).Encode(map[string]any{"status": "authorization_pending", "user_code": flow.UserCode, "verification_uri": flow.VerificationURI, "expires_at": flow.ExpiresAt, "scope": "account"}); err != nil {
+			return err
+		}
+	} else {
+		if _, err := fmt.Fprintf(c.ErrOrStderr(), "Your one-time code: %s\nOpen %s and enter this code to approve this computer.\nApproval connects all traced projects to your private dashboard. When enabled, existing history and future turns upload automatically. Source bytes may contain credentials and are server-encrypted.\n", flow.UserCode, flow.VerificationURI); err != nil {
+			return err
+		}
+	}
+	if !noBrowser {
+		_ = openLoginBrowser(flow.VerificationURI)
+	}
+	if err := finishDeviceLogin(ctx, cfg, flow); err != nil {
+		return err
 	}
 	if jsonOutput {
 		return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"logged_in": true, "scope": "account", "dashboard": strings.TrimRight(endpoint, "/") + "/workspace", "enabled": !userstate.Disabled()})

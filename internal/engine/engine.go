@@ -25,6 +25,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/repo"
 	"github.com/UseTrace-SI/trace-cli/internal/restore"
 	"github.com/UseTrace-SI/trace-cli/internal/store"
+	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 )
 
 type Engine struct {
@@ -193,10 +194,9 @@ func (e *Engine) session(ev event.Event) (string, error) {
 	var sid string
 	err := e.DB.QueryRow("SELECT id FROM sessions WHERE agent=? AND agent_sid=? AND worktree=? AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1", ev.Agent, ev.AgentSessionID, e.Root).Scan(&sid)
 	if err == nil {
-		if parentSID != "" && parentSID != sid {
-			_, _ = e.DB.Exec("UPDATE sessions SET parent_session_id=? WHERE id=? AND COALESCE(parent_session_id,'')=''", parentSID, sid)
+		if err := e.continueSession(sid, parentSID, ev); err != nil {
+			return "", err
 		}
-		_, _, _ = e.ensureSessionSpan(sid, parentSID, ev.Agent, ev.Traceparent, ev.At)
 		return sid, nil
 	}
 	if err != sql.ErrNoRows {
@@ -207,10 +207,9 @@ func (e *Engine) session(ev event.Event) (string, error) {
 	// the same row instead of starting a duplicate one.
 	err = e.DB.QueryRow("SELECT id FROM sessions WHERE agent=? AND agent_sid=? AND worktree=? AND agent_sid<>'' ORDER BY started_at DESC LIMIT 1", ev.Agent, ev.AgentSessionID, e.Root).Scan(&sid)
 	if err == nil {
-		if parentSID != "" && parentSID != sid {
-			_, _ = e.DB.Exec("UPDATE sessions SET parent_session_id=? WHERE id=? AND COALESCE(parent_session_id,'')=''", parentSID, sid)
+		if err := e.continueSession(sid, parentSID, ev); err != nil {
+			return "", err
 		}
-		_, _, _ = e.ensureSessionSpan(sid, parentSID, ev.Agent, ev.Traceparent, ev.At)
 		return sid, e.reopenSession(sid)
 	}
 	if err != sql.ErrNoRows {
@@ -235,6 +234,18 @@ func (e *Engine) session(ev event.Event) (string, error) {
 		return "", err
 	}
 	return sid, nil
+}
+
+// continueSession fills in what an existing session is still missing: its
+// parent, when a later event names it, and its span.
+func (e *Engine) continueSession(sid, parentSID string, ev event.Event) error {
+	if parentSID != "" && parentSID != sid {
+		if _, err := e.DB.Exec("UPDATE sessions SET parent_session_id=? WHERE id=? AND COALESCE(parent_session_id,'')=''", parentSID, sid); err != nil {
+			return fmt.Errorf("saving parent session: %w", err)
+		}
+	}
+	_, _, err := e.ensureSessionSpan(sid, parentSID, ev.Agent, ev.Traceparent, ev.At)
+	return err
 }
 
 func (e *Engine) reopenSession(sid string) error {
@@ -544,6 +555,22 @@ func splitFilesOverflow(stored []string) (files []string, overflow int) {
 	return files, overflow
 }
 
+const (
+	maxTurnContext = 256 << 10
+	contextOmitted = "\n\n[... earlier text omitted ...]\n\n"
+)
+
+// boundContext keeps the start and the end of a long turn's text: the start
+// says what the agent set out to do and the end holds its answer.
+func boundContext(text string) string {
+	if len(text) <= maxTurnContext {
+		return text
+	}
+	const head = maxTurnContext / 4
+	const tail = maxTurnContext - head - len(contextOmitted)
+	return textutil.TruncateBytes(text, head) + contextOmitted + strings.ToValidUTF8(text[len(text)-tail:], "")
+}
+
 func (e *Engine) turnContext(ev event.Event) error {
 	if ev.Text == "" {
 		return nil
@@ -568,7 +595,7 @@ func (e *Engine) turnContext(ev event.Event) error {
 	if current != "" {
 		current += "\n\n"
 	}
-	current += label + ": " + e.Redactor.Text(ev.Text)
+	current = boundContext(current + label + ": " + e.Redactor.Text(ev.Text))
 	if _, err := e.DB.Exec("UPDATE turns SET reasoning=? WHERE id=?", current, tid); err != nil {
 		return fmt.Errorf("saving turn context: %w", err)
 	}

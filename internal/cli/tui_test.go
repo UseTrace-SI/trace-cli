@@ -187,9 +187,9 @@ func TestAgentComposerTUIWorkflow(t *testing.T) {
 	app.RepoFiles = []string{"cmd/trace/main.go", "internal/cli/tui.go", "internal/syncclient/pair.go"}
 	app.Steps = []tui.Step{{Seq: 4, Agent: "claude-code", Prompt: "Add sliding refresh"}}
 
-	// 1. Landing Hub view renders welcome strip, recent activity, context sidebar, and omnibar.
+	// 1. Home shows the project, recent turns, account state and the prompt.
 	v := app.View()
-	for _, want := range []string{"TRACE", "Context", "Recent Activity", "Ask history/Brain/Graph"} {
+	for _, want := range []string{"TRACE", "agent-demo", "Recent", "Add sliding refresh", "/account", "Ask about your history"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("Hub landing view missing %q:\n%s", want, v)
 		}
@@ -222,8 +222,8 @@ func TestAgentComposerTUIWorkflow(t *testing.T) {
 
 	// 4. Ctrl+B toggles sidebar; Ctrl+T cycles theme; Esc + Tab switches to 2 Timeline.
 	app.Update(tea.KeyMsg{Type: tea.KeyCtrlB})
-	if app.SidebarOpen {
-		t.Fatal("expected Ctrl+B to hide sidebar")
+	if !app.SidebarOpen || !strings.Contains(app.View(), "Context") {
+		t.Fatal("expected Ctrl+B to show the sidebar")
 	}
 	app.Update(tea.KeyMsg{Type: tea.KeyCtrlT})
 	if app.Theme.Name != "light" {

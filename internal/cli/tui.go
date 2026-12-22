@@ -85,11 +85,17 @@ func runTUI(repoPath string, rootCmd *cobra.Command) error {
 		initialTheme = "mono"
 	}
 	svc := newCLITUIService(root, uninit, discoverCobraCommands(rootCmd))
+	version := ""
+	// root.Version reads "trace 0.0.3 (commit, date)".
+	if fields := strings.Fields(rootCmd.Version); len(fields) > 1 {
+		version = fields[1]
+	}
 	app := tui.New(svc, tui.Options{
 		ThemeName:      initialTheme,
 		StartWorkspace: tui.WsHub,
 		Width:          104,
 		Height:         32,
+		Version:        version,
 	})
 	p := tea.NewProgram(app, tea.WithAltScreen(), tea.WithMouseCellMotion())
 	_, err := p.Run()

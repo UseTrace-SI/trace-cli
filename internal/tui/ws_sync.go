@@ -16,7 +16,7 @@ func (a *App) renderSync(width, height int) string {
 
 	if !a.SyncInfo.Configured {
 		b.WriteString(th.Subtle.Render("○ ") + "Not connected — running 100% locally.\n\n")
-		b.WriteString(th.Dim.Render("Your history, Brain memories, and Graph index stay on this machine.\nPress [L] or run /login whenever you want optional encrypted sync to your Trace dashboard.\n"))
+		b.WriteString(th.Dim.Render("Your history, Brain memories, and Graph index stay on this machine.\nPress [A] or run /account to sign in and sync to your Trace dashboard.\n"))
 	} else {
 		dot := th.Ok.Render("● Connected")
 		if a.SyncInfo.Expired {
@@ -58,8 +58,8 @@ func (a *App) renderSync(width, height int) string {
 	b.WriteString("  " + th.Key.Render("[u]") + " /pull          Recover synced history into a fresh checkout (form)\n")
 	b.WriteString("  " + th.Key.Render("[a]") + " /auto-sync     Toggle background uploads for this project\n")
 	b.WriteString("  " + th.Key.Render("[v]") + " /whoami        Verify live token & device with server\n")
-	b.WriteString("  " + th.Key.Render("[L]") + " /login         Connect this computer via browser code\n")
-	b.WriteString("  " + th.Key.Render("[X]") + " /logout        Revoke server token & wipe local credentials\n")
+	b.WriteString("  " + th.Key.Render("[A]") + " /account       Sign in, connect this project, manage the connection\n")
+	b.WriteString("  " + th.Key.Render("[X]") + " /logout        Sign out and revoke this computer's access\n")
 	b.WriteString("  " + th.Key.Render("[W]") + " /dashboard     Launch local read-only web dashboard\n")
 
 	out, clamped, _ := RenderWrappedViewport(b.String(), a.RightScroll, innerW, max(3, panelH-1))

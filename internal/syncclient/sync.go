@@ -132,6 +132,12 @@ type Client struct {
 	TraceDir      string
 	DB            *sql.DB
 	Blobs         *blob.Store
+	// ResumeDir, when set, keeps the objects of an interrupted Pull so the
+	// next one does not download them again. It must be private and outside
+	// version control.
+	ResumeDir string
+	// retryDelay replaces the first wait between download attempts in tests.
+	retryDelay time.Duration
 }
 
 func (c *Client) validate() error {

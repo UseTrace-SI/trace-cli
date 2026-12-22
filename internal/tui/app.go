@@ -23,6 +23,7 @@ type Options struct {
 	Width            int
 	Height           int
 	DisableFocusInit bool
+	Version          string
 }
 
 // App is the root Bubble Tea model for the Unified Trace TUI Command Center.
@@ -34,6 +35,7 @@ type App struct {
 	Registry *CommandRegistry
 	Omnibar  Omnibar
 
+	Version       string
 	Root          string
 	Branch        string
 	Width         int
@@ -49,6 +51,7 @@ type App struct {
 	Form          *FormModal
 	Confirm       *ConfirmModal
 	Picker        *QuickPicker
+	Account       accountPanel
 
 	// Repository snapshot & watermark
 	Watermark     Watermark
@@ -194,6 +197,7 @@ func New(svc Service, opts Options) *App {
 		Svc:             svc,
 		Theme:           ThemeByName(opts.ThemeName),
 		Registry:        NewCommandRegistry(cobraCmds),
+		Version:         opts.Version,
 		Root:            root,
 		Branch:          branch,
 		Width:           w,
@@ -202,7 +206,6 @@ func New(svc Service, opts Options) *App {
 		LastWorkspace:   WsTimeline,
 		Uninitialized:   uninit,
 		StepLimit:       DefaultStepLimit,
-		SidebarOpen:     true,
 		ImpactDirection: "callers",
 		ImpactDepth:     2,
 	}
@@ -210,7 +213,7 @@ func New(svc Service, opts Options) *App {
 		app.Omnibar.Focused = true
 	}
 	if uninit {
-		app.Toast = "Repo not initialized — type /init or /login"
+		app.Toast = "not recording here yet; type /init"
 	}
 	return app
 }
@@ -292,7 +295,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case TickMsg:
 		a.TickCount++
-		if a.Busy {
+		if a.Busy || a.Overlay == OverlayAccount {
 			a.SpinFrame = (a.SpinFrame + 1) % len(SpinnerFrames)
 		}
 		// Incremental watermark poll every ~5s when idle and not inside a blocking modal.
@@ -728,6 +731,12 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return a, nil
 
+	case LoginStartedMsg:
+		return a.handleLoginStarted(msg)
+
+	case LoginDoneMsg:
+		return a.handleLoginDone(msg)
+
 	case ToastMsg:
 		a.Toast = msg.Text
 		a.ToastErr = msg.IsErr
@@ -742,47 +751,50 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return a, nil
 }
 
-// View renders the complete Unified TUI Command Center:
-// Persistent 2-line Header + Active Workspace/Overlay + Persistent Bottom Omnibar + Status Bar.
+// View renders the active screen. Home looks like a coding agent's terminal:
+// transcript, status line, prompt and key hints. The other workspaces add a
+// header with their tabs.
 func (a *App) View() string {
 	w, h := a.effectiveSize()
 	if w < minViableWidth || h < minViableHeight {
 		return a.renderTooSmallNotice(w, h)
 	}
 
-	headerStr, tabSpans := RenderHeader(HeaderState{
-		Root:          a.Root,
-		Branch:        a.Branch,
-		Workspace:     a.Workspace,
-		Uninitialized: a.Uninitialized,
-		SyncInfo:      a.SyncInfo,
-		ActiveAgents:  a.ActiveAgents,
-		Companions: struct{ Brain, Graph string }{
-			Brain: a.CompanionInfo.Brain.Status,
-			Graph: a.CompanionInfo.Graph.Status,
-		},
-		OpenFindings: a.OpenFindings,
-		Busy:         a.Busy,
-		BusyLabel:    a.BusyLabel,
-		SpinFrame:    a.SpinFrame,
-		Toast:        a.Toast,
-		ToastIsErr:   a.ToastErr,
-		Width:        w,
-	}, a.Theme)
-	a.tabSpans = tabSpans
+	headerStr := ""
+	if a.Workspace != WsHub {
+		header, tabSpans := RenderHeader(HeaderState{
+			Root:          a.Root,
+			Branch:        a.Branch,
+			Workspace:     a.Workspace,
+			Uninitialized: a.Uninitialized,
+			SyncInfo:      a.SyncInfo,
+			ActiveAgents:  a.ActiveAgents,
+			Companions: struct{ Brain, Graph string }{
+				Brain: a.CompanionInfo.Brain.Status,
+				Graph: a.CompanionInfo.Graph.Status,
+			},
+			OpenFindings: a.OpenFindings,
+			Busy:         a.Busy,
+			BusyLabel:    a.BusyLabel,
+			SpinFrame:    a.SpinFrame,
+			Toast:        a.Toast,
+			ToastIsErr:   a.ToastErr,
+			Width:        w,
+		}, a.Theme)
+		a.tabSpans = tabSpans
+		headerStr = header + "\n"
+	}
 
 	omnibarStr := a.RenderOmnibar(w)
 	statusStr := RenderStatusBar(a)
 
-	chrome := strings.Count(headerStr, "\n") + 1 + strings.Count(omnibarStr, "\n") + 1 + 1
-	bodyH := h - chrome
-	if bodyH < 4 {
-		bodyH = 4
-	}
+	chrome := strings.Count(headerStr, "\n") + strings.Count(omnibarStr, "\n") + 1 + 1
+	bodyH := max(4, h-chrome)
 
 	var body string
 	if a.Overlay != OverlayNone {
-		body = a.RenderOverlay(w, bodyH)
+		// The panel border adds two rows.
+		body = a.RenderOverlay(w, bodyH-2)
 	} else {
 		switch a.Workspace {
 		case WsHub:
@@ -802,7 +814,14 @@ func (a *App) View() string {
 		}
 	}
 
-	return headerStr + "\n" + body + "\n" + omnibarStr + "\n" + statusStr
+	// A line wider than the terminal would wrap and push the prompt off screen.
+	lines := strings.Split(body, "\n")
+	for i, line := range lines {
+		lines[i] = TruncateANSI(line, w)
+	}
+	body = strings.Join(lines, "\n")
+
+	return headerStr + body + "\n" + omnibarStr + "\n" + statusStr
 }
 
 func (a *App) renderTooSmallNotice(w, h int) string {
