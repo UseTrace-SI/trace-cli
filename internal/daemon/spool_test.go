@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -950,5 +951,40 @@ func TestOverflowInvalidQuarantineRedactsSecretsAndRemovesPending(t *testing.T) 
 	}
 	if !strings.Contains(string(data), "redacted") {
 		t.Fatalf("expected redaction marker in .invalid quarantine file: %s", data)
+	}
+}
+
+// Two frames written within one step of the clock, or after it was set back,
+// keep their order.
+func TestOverflowKeepsItsOrderWhenTheClockStands(t *testing.T) {
+	dir := t.TempDir()
+	pending := filepath.Join(dir, "spool-pending")
+	if err := os.MkdirAll(pending, 0700); err != nil {
+		t.Fatal(err)
+	}
+	frame := func(at int64) []byte {
+		b, err := encodeBatch([]event.Event{{Kind: event.ToolEdit, At: at, Text: strings.Repeat("x", int(10*(9-at)))}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	// The first frame is an hour ahead of the clock, as after it was set back.
+	first := frame(1)
+	name := fmt.Sprintf("%020d-%d-1.ready", time.Now().Add(time.Hour).UnixNano(), len(first))
+	if err := os.WriteFile(filepath.Join(pending, name), first, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for at := int64(2); at <= 8; at++ {
+		if err := appendOverflow(dir, frame(at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got []int64
+	if err := ingestSpool(dir, func(ev event.Event) { got = append(got, ev.At) }); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, []int64{1, 2, 3, 4, 5, 6, 7, 8}) {
+		t.Errorf("order %v", got)
 	}
 }

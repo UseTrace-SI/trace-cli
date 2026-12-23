@@ -140,7 +140,7 @@ func TestOverflowFullResistsHugeClaimedSizes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if !overflowFull(pending, 1) {
+	if full, _ := overflowState(pending, 1); !full {
 		t.Fatal("overflowed size total let a frame through")
 	}
 }

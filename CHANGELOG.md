@@ -141,6 +141,8 @@ flags and file formats.
 
 ### Fixed
 
+- **Events queued while Trace was busy could be read in the wrong order**, mostly
+  on Windows, whose clock moves in steps, or after the clock was set back.
 - **A file written within milliseconds of a prompt** could be recorded as a
   person's change, because Linux dates files by a clock that is slightly behind.
 - **Test results kept the local path of a test file** when the repository was
