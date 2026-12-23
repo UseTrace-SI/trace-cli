@@ -370,17 +370,14 @@ func (in *intake) line(line []byte, rules Rules) error {
 
 // keep stores one signed statement.
 func (in *intake) keep(s Signed) error {
-	subject := ""
-	if s.Finding != nil {
-		subject = Subject(s.Finding.Trail, s.Finding.ID)
-	}
+	subject, after := columns(s)
 	signer, unsigned := s.Signer(), s.Signer()
 	own := in.r.Key != nil && in.r.Key.Equal(s.Key)
 	if own {
 		unsigned = ""
 	}
-	var stored string
-	err := in.tx.QueryRowContext(in.ctx, "SELECT body FROM evidence WHERE id=? AND signer IN (?,?) ORDER BY signer LIMIT 1", s.ID, signer, unsigned).Scan(&stored)
+	var stored, was string
+	err := in.tx.QueryRowContext(in.ctx, "SELECT body,subject FROM evidence WHERE id=? AND signer IN (?,?) ORDER BY signer LIMIT 1", s.ID, signer, unsigned).Scan(&stored, &was)
 	switch {
 	case err == nil:
 		in.report.Known++
@@ -392,11 +389,19 @@ func (in *intake) keep(s Signed) error {
 		if own || !Fuller(s, Signed{Statement: old, Line: []byte(stored)}) {
 			return nil
 		}
-		if err := in.remember(subject); err != nil {
-			return err
+		// A signer can give one ID to two different statements. The columns
+		// follow the body, or the log would name a finding that is none.
+		for _, about := range []string{was, subject} {
+			if err := in.remember(about); err != nil {
+				return err
+			}
 		}
-		if _, err := in.tx.ExecContext(in.ctx, "UPDATE evidence SET body=?,expires_at=? WHERE signer=? AND id=?", string(s.Line), s.ExpiresAt, signer, s.ID); err != nil {
+		if _, err := in.tx.ExecContext(in.ctx, "UPDATE evidence SET kind=?,revision=?,subject=?,after=?,at=?,expires_at=?,body=? WHERE signer=? AND id=?",
+			s.Kind, s.Revision, subject, after, s.At, s.ExpiresAt, string(s.Line), signer, s.ID); err != nil {
 			return fmt.Errorf("storing evidence: %w", err)
+		}
+		if s.Withdrawal != nil {
+			return in.takeBack(s)
 		}
 		return nil
 	case !errors.Is(err, sql.ErrNoRows):
@@ -517,11 +522,16 @@ func (in *intake) trailRows() (map[string]string, error) {
 	return out, rows.Err()
 }
 
-func insert(ctx context.Context, tx Execer, s Signed, source string, now int64) error {
-	subject, after := "", ""
-	if s.Finding != nil {
-		subject, after = Subject(s.Finding.Trail, s.Finding.ID), strings.Join(s.Finding.After, " ")
+// columns gives what the table keeps of a finding besides its body.
+func columns(s Signed) (subject, after string) {
+	if s.Finding == nil {
+		return "", ""
 	}
+	return Subject(s.Finding.Trail, s.Finding.ID), strings.Join(s.Finding.After, " ")
+}
+
+func insert(ctx context.Context, tx Execer, s Signed, source string, now int64) error {
+	subject, after := columns(s)
 	_, err := tx.ExecContext(ctx, `INSERT INTO evidence(signer,id,kind,revision,subject,after,at,expires_at,body,source,received_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
 		s.Signer(), s.ID, s.Kind, s.Revision, subject, after, s.At, s.ExpiresAt, string(s.Line), source, now)
 	if err != nil {

@@ -80,7 +80,48 @@ func decode(note []byte) (map[string]any, error) {
 	if rec == nil {
 		return nil, errors.New("note is not a JSON object")
 	}
+	if err := uniqueNames(json.NewDecoder(bytes.NewReader(note))); err != nil {
+		return nil, err
+	}
 	return rec, nil
+}
+
+// uniqueNames rejects an object that has a name twice. The signature covers
+// the last of the two, while another reader can merge them or take the first,
+// and would then trust what was never signed.
+func uniqueNames(dec *json.Decoder) error {
+	token, err := dec.Token()
+	if err != nil {
+		return fmt.Errorf("parsing note: %w", err)
+	}
+	switch token {
+	case json.Delim('{'):
+		seen := map[string]bool{}
+		for dec.More() {
+			name, err := dec.Token()
+			if err != nil {
+				return fmt.Errorf("parsing note: %w", err)
+			}
+			key := fmt.Sprint(name)
+			if seen[key] {
+				return fmt.Errorf("note has the name %q twice", name)
+			}
+			seen[key] = true
+			if err := uniqueNames(dec); err != nil {
+				return err
+			}
+		}
+	case json.Delim('['):
+		for dec.More() {
+			if err := uniqueNames(dec); err != nil {
+				return err
+			}
+		}
+	default:
+		return nil
+	}
+	_, err = dec.Token() // the end of the object or list
+	return err
 }
 
 // canonical encodes v with object keys sorted, no insignificant whitespace,

@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -197,7 +198,8 @@ const (
 // Signed is a statement with the line it came in and whose key signed it.
 type Signed struct {
 	Statement
-	// Line is the signed line, or the bare statement when Key is nil.
+	// Line is the signed line in its canonical form, or the bare statement when
+	// Key is nil.
 	Line []byte
 	// Key is nil for a statement that this computer has not signed yet.
 	Key ed25519.PublicKey
@@ -252,6 +254,12 @@ func Parse(line []byte) (Signed, error) {
 	case notesig.Invalid:
 		return Signed{}, ErrForged
 	default:
+		// The signature covers this form. A repeated field would hide its first
+		// value from every check, yet be stored with the line.
+		record, line, err := canonical(line)
+		if err != nil || len(line) > MaxLine {
+			return Signed{}, ErrDamaged
+		}
 		s, err := decode(line)
 		if err != nil {
 			return Signed{}, err
@@ -261,7 +269,7 @@ func Parse(line []byte) (Signed, error) {
 		}
 		// Whoever signed it had to mask secrets. Keeping one would put it into
 		// this history too, and masking it here would break the signature.
-		if (redact.Redactor{}).Text(s.words()) != s.words() {
+		if (redact.Redactor{}).Text(s.words()) != s.words() || holdsSecret(record) {
 			return Signed{}, ErrSecret
 		}
 		return Signed{Statement: s, Line: line, Key: result.Key}, nil
@@ -310,6 +318,56 @@ func (s Statement) words() string {
 		parts = []string{s.Decision.Reason}
 	}
 	return strings.Join(parts, "\n")
+}
+
+// canonical reads a line and writes it as SignRecord does.
+func canonical(line []byte) (map[string]any, []byte, error) {
+	dec := json.NewDecoder(bytes.NewReader(line))
+	dec.UseNumber()
+	var record map[string]any
+	if err := dec.Decode(&record); err != nil {
+		return nil, nil, err
+	}
+	b, err := encode(record)
+	return record, b, err
+}
+
+// holdsSecret looks through the whole record, because fields that this version
+// does not know are stored and passed on like all others. It takes what was
+// verified out of the record's signature.
+func holdsSecret(record map[string]any) bool {
+	if sig, ok := record["signature"].(map[string]any); ok {
+		// These were checked, and random characters can look like a secret.
+		for _, known := range []string{"alg", "key_id", "public_key", "value"} {
+			delete(sig, known)
+		}
+	}
+	before, err := json.Marshal(record)
+	if err != nil {
+		return true
+	}
+	after, err := (redact.Redactor{}).JSON(before)
+	if err != nil || !bytes.Equal(before, after) {
+		return true
+	}
+	keys := strings.Join(fieldNames(record, nil), "\n")
+	return (redact.Redactor{}).Text(keys) != keys
+}
+
+// fieldNames lists the names of all fields inside v. Some are free text, such
+// as the agents of an authorship summary.
+func fieldNames(v any, names []string) []string {
+	switch v := v.(type) {
+	case []any:
+		for _, item := range v {
+			names = fieldNames(item, names)
+		}
+	case map[string]any:
+		for _, name := range slices.Sorted(maps.Keys(v)) {
+			names = fieldNames(v[name], append(names, name))
+		}
+	}
+	return names
 }
 
 // validate checks the rules that every reader relies on.
@@ -399,6 +457,10 @@ func ContentID(parts ...any) (string, error) {
 // ID: it withholds less, may be shown to more people, or lasts longer. Any
 // two computers choose the same one.
 func Fuller(a, b Signed) bool {
+	// What was taken back must not return under the ID of its withdrawal.
+	if (a.Withdrawal != nil) != (b.Withdrawal != nil) {
+		return a.Withdrawal != nil
+	}
 	if len(a.Withheld) != len(b.Withheld) {
 		return len(a.Withheld) < len(b.Withheld)
 	}
@@ -412,11 +474,13 @@ func Fuller(a, b Signed) bool {
 }
 
 // Encode writes a statement as one line, with characters such as < as they are.
-func Encode(s Statement) ([]byte, error) {
+func Encode(s Statement) ([]byte, error) { return encode(s) }
+
+func encode(v any) ([]byte, error) {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
-	if err := enc.Encode(s); err != nil {
+	if err := enc.Encode(v); err != nil {
 		return nil, err
 	}
 	return bytes.TrimSpace(b.Bytes()), nil
