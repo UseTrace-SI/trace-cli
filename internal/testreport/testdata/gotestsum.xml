@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="10" failures="3" errors="1" time="0.622193">
+	<testsuite tests="0" failures="0" time="0.000000" name="" timestamp="0001-01-01T00:00:00Z">
+		<properties>
+			<property name="go.version" value="go1.27.5 linux/amd64"></property>
+		</properties>
+	</testsuite>
+	<testsuite tests="0" failures="0" time="0.000000" name="example.com/shop/broken" timestamp="2026-12-23T05:06:25+05:30">
+		<properties>
+			<property name="go.version" value="go1.27.5 linux/amd64"></property>
+		</properties>
+		<testcase classname="" name="TestMain" time="0.000000">
+			<failure message="Failed" type="">FAIL&#x9;example.com/shop/broken [build failed]&#xA;</failure>
+		</testcase>
+	</testsuite>
+	<testsuite tests="0" failures="0" time="0.000000" name="example.com/shop/none" timestamp="2026-12-23T05:06:25+05:30">
+		<properties>
+			<property name="go.version" value="go1.27.5 linux/amd64"></property>
+		</properties>
+	</testsuite>
+	<testsuite tests="10" failures="2" skipped="1" time="0.025000" name="example.com/shop/pay" timestamp="2026-12-23T05:06:26+05:30">
+		<properties>
+			<property name="go.version" value="go1.27.5 linux/amd64"></property>
+		</properties>
+		<testcase classname="example.com/shop/pay" name="TestBroken/a" time="0.000000">
+			<failure message="Failed" type="">=== RUN   TestBroken/a&#xA;    pay_test.go:14: no&#xA;--- FAIL: TestBroken/a (0.00s)&#xA;</failure>
+		</testcase>
+		<testcase classname="example.com/shop/pay" name="TestBroken" time="0.000000">
+			<failure message="Failed" type="">=== RUN   TestBroken&#xA;--- FAIL: TestBroken (0.00s)&#xA;</failure>
+		</testcase>
+		<testcase classname="example.com/shop/pay" name="TestLater" time="0.000000">
+			<skipped message="=== RUN   TestLater&#xA;    pay_test.go:13: later&#xA;--- SKIP: TestLater (0.00s)&#xA;"></skipped>
+		</testcase>
+		<testcase classname="example.com/shop/pay" name="TestRetry/times_1/x" time="0.000000"></testcase>
+		<testcase classname="example.com/shop/pay" name="TestRetry/times_2/x" time="0.000000"></testcase>
+		<testcase classname="example.com/shop/pay" name="TestRetry" time="0.000000"></testcase>
+		<testcase classname="example.com/shop/pay" name="TestBroken/b" time="0.000000"></testcase>
+		<testcase classname="example.com/shop/pay" name="FuzzRetry/seed#0" time="0.000000"></testcase>
+		<testcase classname="example.com/shop/pay" name="FuzzRetry" time="0.010000"></testcase>
+		<testcase classname="example.com/shop/pay" name="ExampleRetry" time="0.000000"></testcase>
+	</testsuite>
+</testsuites>

@@ -76,7 +76,7 @@ adapter; `trace uninstall` removes all integrations of the repository.
 | `trace activity [--days N]` | Summarize local turns, sessions, changed files and agent activity |
 | `trace dispatch [--limit N]` | Print a chronological summary of recent local turns, without generating new text |
 | `trace report [--rev COMMIT\|A..B] [--since 30d\|DATE\|all] [--path P] [--depth N] [--format text\|json\|markdown]` | Report the AI share of committed lines by agent, model and path, how long AI lines last, and acceptance; see [AI-share report](#ai-share-report) |
-| `trace verify [--rev BASE..HEAD] [--github DIR] [--approved] [--format text\|json\|markdown\|sarif]` | Say whether a change is proven ready to review: required checks on its last commit, policy, approval, open findings and who wrote the lines |
+| `trace verify [--rev BASE..HEAD] [--github DIR] [--tests PATH --tests-commit COMMIT] [--approved] [--format text\|json\|markdown\|sarif] [--save DIR]` | Say whether a change is proven ready to review: required checks on its last commit, [tests of the changed code](#tests-of-the-changed-code), policy, approval, open findings and who wrote the lines |
 | `trace policy check --rev BASE..HEAD [--approved] [--policy FILE\|--policy-rev REV] [--graph-impact FILE] [--format text\|json\|sarif]` | Check the lines a range added against the committed `.trace-policy`; exits 2 when a rule is broken; see [Policy check](#policy-check) |
 | `trace stats [--ai-attribution]` | Summarize local history, optionally with per-agent code attribution |
 | `trace tokens` | Analyze token usage across sessions and keyframes |
@@ -291,6 +291,7 @@ require-review crypto/**          # AI lines need --approved from a verified rev
 max-unreviewed-ai-callers 10      # unreviewed AI edits cannot touch symbols with >10 transitive callers (via --graph-impact or trace-graph; fails closed if unavailable)
 require-tests-on-ai-impact src/** # unreviewed AI edits to production code require some test file to change too; it does not show that a test ran
 require-check unit tests          # this check passed on the last commit (the rest of the line is its name); an approval does not replace it
+require-relevant-tests src/**     # for each changed function, a test that uses it passed on the last commit; an approval does not replace it
 protect-agent-configs             # unreviewed AI edits cannot modify agent rules/config or policy files (.cursor/**, .claude/**, .windsurf/**, .gemini/**, .codex/**, .factory/**, .opencode/**, .kiro/**, .clinerules, .mcp.json, .trace-policy, .trace-keys)
 ```
 
@@ -322,7 +323,54 @@ A result counts only for the exact commit it ran on. Required checks are the `re
 
 Without `--github`, results come from `trace trail eval` on this machine. With it, they come from GitHub's API responses saved in a directory, as the [pull request action](../actions/pull-request/README.md) does; Trace itself makes no request. Reports hold paths, line numbers, agent and model names, turn references and results. They never hold prompts, code or review text.
 
-A passing check does not show that it exercised a particular line, and a signature or an attribution says nothing about tests.
+A passing check does not show that it exercised a particular line, and a signature or an attribution says nothing about tests. `--save DIR` also writes the report as `trace-verify.json`, `trace-report.md` and, when the base has a policy, `trace-policy.sarif`.
+
+### Tests of the changed code
+
+A check can pass without running any test of the code that changed. With test reports, `trace verify` answers for each changed function: did a test that uses it pass on this commit?
+
+```sh
+trace trail eval <trail> --name unit --report - -- go test -json ./...
+trace trail eval <trail> --name unit --report junit.xml -- pytest --junitxml junit.xml
+trace verify
+```
+
+```
+Tests of the changed code: 1 not run, 1 passed
+  not run      billing/retry.go:4 Retry: TestRetry passed on d20ca781, not on this commit
+                 TestRetry (billing/retry_test.go:5) calls it; known from types
+  passed       billing/charge.go:9 Charge: TestCharge passed
+                 TestCharge (billing/charge_test.go:7) calls it; known from types
+```
+
+[Trace Graph](companions.md) compares the two commits, lists the changed functions and follows their callers to the tests, up to five calls away. Trace then looks for those tests in the reports. No test is run and no coverage is measured: a test that passed was run, which does not show which lines it covered.
+
+| State (`--json`) | Meaning |
+|---|---|
+| `passed` | A test that uses the code passed, and none of those found failed |
+| `failed` | A test that uses it failed. The change is `blocked`, whichever check ran the test |
+| `not run` (`not_run`) | Tests use it, and none passed or failed on this commit. The reason says whether they were skipped, ran only on another commit or with uncommitted changes, or are in no report |
+| `no test` (`no_test`) | No test was found that uses it |
+| `unsure` (`possible`) | The tests found may not use it: a call through an interface that can lead elsewhere, a file that only loads the code or has a matching name, or no more than an equal name |
+| `unknown` | Trace Graph does not read calls in this language |
+| `nothing to run` (`no_code`) | A type without code |
+
+The report says for each test why it was selected and how that is known, from strong to weak: types, a compiler's index (SCIP), imports, the code's text, a possible target of a dynamic call, file names, an equal name. An unrelated test that passed proves nothing here, and neither does editing a test. When a report names only a package or a file, the result stays that of the package or file.
+
+A result counts only when its run had exactly this commit checked out, without uncommitted changes. Of several runs, a test's newest pass or failure counts. If runs with different names disagree, such as those of two systems, the failure counts. A later run that failed without leaving a report voids the passes before it, because nobody knows what failed.
+
+| Tests | Report |
+|---|---|
+| Go | `--report - -- go test -json ./...`, or JUnit XML from gotestsum or go-junit-report |
+| Python | `--report junit.xml -- pytest --junitxml junit.xml` |
+| Jest | `--report jest.json -- jest --json --outputFile jest.json`, or jest-junit with `JEST_JUNIT_ADD_FILE_ATTRIBUTE=true` |
+| Vitest | `--report vitest.json -- vitest run --reporter json --outputFile vitest.json`, or its `junit` reporter |
+| Mocha | `--report mocha.json -- mocha --reporter json --reporter-option output=mocha.json` |
+| Others | JUnit XML. Tests that it reports without their file, as Node's own runner does, are only matched by name and stay `not run` |
+
+In CI, `--tests PATH --tests-commit COMMIT` reads the reports that a test job saved, so nothing runs twice; the [pull request action](../actions/pull-request/README.md#tests-of-the-changed-code) passes them on. The commit is what that job had checked out, because a report does not say. A merge of the change with its base counts for the change, as GitHub makes one for each pull request. A report is as trustworthy as the job that wrote it.
+
+`require-relevant-tests [GLOB]` in `.trace-policy` makes this a rule: every changed function under the path must be `passed`. Files without functions, such as documents, do not count; source files that Trace Graph skipped do. Without Trace Graph or without reports the rule is not met. Without the rule, everything but a failure is for information. The older `require-tests-on-ai-impact` only asks that some test file changed too.
 
 ## Turn intent
 
@@ -500,7 +548,7 @@ It works from the contents recorded before and after the turn, and follows the t
 
 Renames made by the turn are undone with later edits kept, and a file moved after the turn is found under its new name. A preview writes only to `.trace`. `--apply` fails if the commit, the branch or an affected file changed after the preview, never touches the Git index, puts the files back if writing fails, and is undone with `trace undo`. `--branch` commits in a new worktree and prints the commands to push it; Trace pushes nothing. A new worktree does not have ignored files, such as installed packages.
 
-Taking lines out can leave code that no longer builds, for example when later work calls a function the turn added. Run your tests on the result.
+Taking lines out can leave code that no longer builds, for example when later work calls a function the turn added. Run your tests on the result. With [Trace Graph](companions.md) installed, the preview, `--worktree` and `--branch` name the functions that change, who calls them and the tests that can reach them.
 
 ## Cross-agent resume
 
@@ -569,7 +617,11 @@ trace trail stack <trail>
 `trail eval` runs the command locally (no model call) and appends one record
 with pass/fail, exit code, duration, the redacted command and the current Git
 head; it returns the command's exit status after recording. `--optional`
-keeps a result out of the gate. `trail gate` exits 2 while the latest required
+keeps a result out of the gate. `--report` names the test report the command
+writes, a file, a directory, or `-` for its output, and keeps the names and
+results of the tests for [`trace verify`](#tests-of-the-changed-code). A report
+that was there before the run, or that is damaged, does not count, and a report
+file is no uncommitted change. `trail gate` exits 2 while the latest required
 result for an eval name is failing or was recorded at another head, and
 `trail evals` prints the timeline.
 

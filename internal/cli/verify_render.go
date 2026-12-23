@@ -128,10 +128,11 @@ func (r *verifyReport) text() string {
 			fmt.Fprintf(&b, "  %-12s %s\n", c.State, c.Name)
 		}
 	}
+	r.testsText(&b)
 	fmt.Fprintf(&b, "Approval: %s\n", r.approvalLine())
 	if r.Policy != nil {
 		fmt.Fprintf(&b, "Policy: %s\n", r.PolicyStatus)
-		for _, v := range r.Policy.Violations {
+		for _, v := range r.brokenRules() {
 			fmt.Fprintf(&b, "  %s: %s\n", v.Rule, v.Message)
 		}
 	}
@@ -150,6 +151,91 @@ func (r *verifyReport) text() string {
 		fmt.Fprintf(&b, "Note: %s\n", n)
 	}
 	return b.String()
+}
+
+// brokenRules are the violations to show people. The code without a passing
+// test is listed with its tests, so each such rule takes one line here.
+func (r *verifyReport) brokenRules() []policy.Violation {
+	var out []policy.Violation
+	untested := map[int]int{} // places by policy line
+	for _, v := range r.Policy.Violations {
+		if kind, _, _ := strings.Cut(v.Rule, " "); kind == policy.RequireRelevantTests && r.Tests != nil {
+			if untested[v.PolicyLine]++; untested[v.PolicyLine] > 1 {
+				continue
+			}
+			v = policy.Violation{Rule: v.Rule, PolicyLine: v.PolicyLine}
+		}
+		out = append(out, v)
+	}
+	for i := range out {
+		if n := untested[out[i].PolicyLine]; n > 0 {
+			out[i].Message = count(n, "changed place") + " without a passing test, see above"
+		}
+	}
+	return out
+}
+
+func (r *verifyReport) testsText(b *strings.Builder) {
+	if r.TestsProblem != "" {
+		fmt.Fprintf(b, "Tests of the changed code: not known (%s)\n", r.TestsProblem)
+	}
+	if r.Tests == nil {
+		return
+	}
+	fmt.Fprintf(b, "Tests of the changed code: %s\n", testCounts(r.Tests))
+	rows, more := testRows(r.Tests)
+	for _, c := range rows {
+		fmt.Fprintf(b, "  %-12s %s %s: %s\n", stateNames[c.State], codePlace(c), c.Title(), c.Reason)
+		if why := whyTest(c); why != "" {
+			fmt.Fprintf(b, "  %-12s   %s\n", "", why)
+		}
+	}
+	if more > 0 {
+		fmt.Fprintf(b, "  and %d more (see --json)\n", more)
+	}
+	if names := editedWithoutResult(r.Tests); names != "" {
+		fmt.Fprintf(b, "  edited, without a result here: %s\n", names)
+	}
+	if names := unreadCode(r.Tests); names != "" {
+		fmt.Fprintf(b, "  not read by Trace Graph: %s\n", names)
+	}
+	for _, line := range runLines(r.Tests) {
+		fmt.Fprintf(b, "  %s\n", line)
+	}
+	fmt.Fprintf(b, "  %s\n", ranOnly)
+}
+
+func (r *verifyReport) testsMarkdown(b *strings.Builder) {
+	md := review.MarkdownInline
+	if r.TestsProblem != "" {
+		fmt.Fprintf(b, "**Tests of the changed code:** not known (%s)\n\n", md(r.TestsProblem))
+	}
+	if r.Tests == nil {
+		return
+	}
+	fmt.Fprintf(b, "**Tests of the changed code:** %s\n\n", testCounts(r.Tests))
+	rows, more := testRows(r.Tests)
+	if len(rows) > 0 {
+		b.WriteString("| Changed code | Result | Evidence | Why this test |\n|---|---|---|---|\n")
+		for _, c := range rows {
+			fmt.Fprintf(b, "| %s<br>%s | %s | %s | %s |\n", md(c.Title()), md(codePlace(c)), stateNames[c.State], md(c.Reason), md(whyTest(c)))
+		}
+		b.WriteString("\n")
+	}
+	var lines []string
+	if more > 0 {
+		lines = append(lines, fmt.Sprintf("%d more places are not shown", more))
+	}
+	if names := editedWithoutResult(r.Tests); names != "" {
+		lines = append(lines, "edited, without a result here: "+names)
+	}
+	if names := unreadCode(r.Tests); names != "" {
+		lines = append(lines, "not read by Trace Graph: "+names)
+	}
+	for _, line := range append(lines, runLines(r.Tests)...) {
+		fmt.Fprintf(b, "- %s\n", md(line))
+	}
+	fmt.Fprintf(b, "\n%s\n\n", ranOnly)
 }
 
 func (r *verifyReport) markdown() string {
@@ -184,17 +270,22 @@ func (r *verifyReport) markdown() string {
 		}
 		fmt.Fprintf(&b, "Other checks, which do not prove a required one passed: %s.\n\n", strings.Join(names, ", "))
 	}
+	r.testsMarkdown(&b)
 	fmt.Fprintf(&b, "**Approval:** %s\n\n", md(r.approvalLine()))
 	if r.Policy != nil {
 		fmt.Fprintf(&b, "**Policy:** %s\n\n", r.PolicyStatus)
-		for _, v := range r.Policy.Violations[:min(len(r.Policy.Violations), maxVerifyRows)] {
+		broken := r.brokenRules()
+		for _, v := range broken[:min(len(broken), maxVerifyRows)] {
 			where := ""
 			if v.Path != "" {
 				where = fmt.Sprintf(" at %s:%d", v.Path, v.StartLine)
 			}
 			fmt.Fprintf(&b, "- %s\n", md(v.Rule+where+": "+v.Message))
 		}
-		if len(r.Policy.Violations) > 0 {
+		if n := len(broken) - maxVerifyRows; n > 0 {
+			fmt.Fprintf(&b, "- and %d more\n", n)
+		}
+		if len(broken) > 0 {
 			b.WriteString("\n")
 		}
 	}

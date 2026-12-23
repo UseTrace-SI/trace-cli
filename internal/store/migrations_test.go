@@ -72,7 +72,7 @@ func TestTrailFindingsMigration(t *testing.T) {
 				t.Fatalf("trail_findings is missing %s: %v", name, columns)
 			}
 		}
-		if err := db.QueryRow("SELECT COUNT(*) FROM pragma_table_info('trail_evals')").Scan(&n); err != nil || n != 12 {
+		if err := db.QueryRow("SELECT COUNT(*) FROM pragma_table_info('trail_evals')").Scan(&n); err != nil || n != 13 {
 			t.Fatalf("trail_evals table: %d, %v", n, err)
 		}
 	}
@@ -316,6 +316,7 @@ func TestReleasedDatabaseIsUpgraded(t *testing.T) {
 	if _, err := db.Exec(`DROP INDEX turns_session; DROP INDEX ops_at; DROP INDEX ops_unrecorded;
 		ALTER TABLE imported_attributions DROP COLUMN evidence;
 		ALTER TABLE trail_evals DROP COLUMN input_state;
+		ALTER TABLE trail_evals DROP COLUMN results;
 		DELETE FROM schema_version WHERE version>31;
 		INSERT INTO sessions(id,agent,worktree,started_at) VALUES('s','codex','/w',1);
 		INSERT INTO turns(id,session_id,seq,prompt,started_at) VALUES('t','s',1,'keep me',1);`); err != nil {
@@ -337,10 +338,10 @@ func TestReleasedDatabaseIsUpgraded(t *testing.T) {
 			t.Fatalf("history after the upgrade: %q, %v", prompt, err)
 		}
 		var added int
-		if err := db.QueryRow(`SELECT (SELECT COUNT(*) FROM pragma_table_info('trail_evals') WHERE name='input_state')
+		if err := db.QueryRow(`SELECT (SELECT COUNT(*) FROM pragma_table_info('trail_evals') WHERE name IN ('input_state','results'))
 			+(SELECT COUNT(*) FROM pragma_table_info('imported_attributions') WHERE name='evidence')
-			+(SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name IN ('turns_session','ops_at','ops_unrecorded'))`).Scan(&added); err != nil || added != 5 {
-			t.Fatalf("%d of 4 schema additions, %v", added, err)
+			+(SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name IN ('turns_session','ops_at','ops_unrecorded'))`).Scan(&added); err != nil || added != 6 {
+			t.Fatalf("%d of 6 schema additions, %v", added, err)
 		}
 		if !isSchemaCurrent(db.DB) {
 			t.Fatal("the upgraded database does not count as current")

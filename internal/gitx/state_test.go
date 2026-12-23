@@ -3,6 +3,8 @@ package gitx
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -62,6 +64,27 @@ func TestReadWorktreeState(t *testing.T) {
 	step("untracked")
 	write("new file ", "m")
 	step("untracked content")
+	// A report that a command wrote is not an input of it.
+	named := func(ignore ...string) WorktreeState {
+		t.Helper()
+		s, err := ReadWorktreeState(t.Context(), root, ignore...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	without := named("new file ")
+	write("new file ", "k")
+	write("report.xml", "<a/>")
+	if s := named("report.xml", "new file "); s != without || s.Clean {
+		t.Fatalf("ignored files count: %+v, want %+v", s, without)
+	}
+	if named("report.xml") == without || named("a.txt", "file", "new file ", "report.xml") != without {
+		t.Fatal("only untracked files with exactly this name may be ignored")
+	}
+	if err := os.Remove(filepath.Join(root, "report.xml")); err != nil {
+		t.Fatal(err)
+	}
 	git("add", ".")
 	git("commit", "-qm", "next")
 	if s := read(); !s.Clean || s.Fingerprint == clean.Fingerprint {
@@ -119,5 +142,40 @@ func TestTrustedBase(t *testing.T) {
 	git("update-ref", "refs/remotes/origin/main", base)
 	if sha, named, err := TrustedBase(root); err != nil || sha != base || named != "origin/main" {
 		t.Fatalf("with a remote: %s %q %v", sha, named, err)
+	}
+}
+
+func TestFilesAt(t *testing.T) {
+	root := t.TempDir()
+	git := func(args ...string) string { return notesGit(t, root, args...) }
+	gitIdentity(t)
+	git("init", "-q", "-b", "main")
+	git("commit", "-q", "--allow-empty", "-m", "empty")
+	empty := git("rev-parse", "HEAD")
+	want := []string{"a.txt", "dir/ü b.go"}
+	if err := os.Mkdir(filepath.Join(root, "dir"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range want {
+		if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(name)), []byte("x\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("add", ".")
+	git("commit", "-qm", "files")
+	head := git("rev-parse", "HEAD")
+	if err := os.WriteFile(filepath.Join(root, "later.txt"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := FilesAt(t.Context(), root, head); err != nil || !slices.Equal(got, want) {
+		t.Errorf("got %q, %v; want %q", got, err, want)
+	}
+	if got, err := FilesAt(t.Context(), root, empty); err != nil || len(got) != 0 {
+		t.Errorf("an empty commit has %q, %v", got, err)
+	}
+	for _, rev := range []string{"HEAD", "", "--help", strings.Repeat("0", 40)} {
+		if got, err := FilesAt(t.Context(), root, rev); err == nil {
+			t.Errorf("%q gave %q", rev, got)
+		}
 	}
 }

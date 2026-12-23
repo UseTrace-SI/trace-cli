@@ -21,6 +21,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 	"github.com/UseTrace-SI/trace-cli/internal/repo"
 	"github.com/UseTrace-SI/trace-cli/internal/store"
+	"github.com/UseTrace-SI/trace-cli/internal/testreport"
 )
 
 type importReport struct {
@@ -284,11 +285,15 @@ func mergeHistory(ctx context.Context, root, source string) (importReport, error
 				return report, err
 			}
 			for i, col := range cols {
+				text, ok := values[i].(string)
+				if !ok {
+					continue
+				}
 				switch col {
-				case "prompt", "reasoning", "tool_calls", "files_read", "detail", "content", "body", "title", "actor":
-					if text, ok := values[i].(string); ok {
-						values[i] = (redact.Redactor{}).Text(text)
-					}
+				case "prompt", "reasoning", "tool_calls", "files_read", "detail", "content", "body", "title", "actor", "goal", "summary", "name", "command":
+					values[i] = (redact.Redactor{}).Text(text)
+				case "results":
+					values[i] = redactedResults(text)
 				}
 			}
 			for i, col := range cols {
@@ -388,6 +393,29 @@ func mergeHistory(ctx context.Context, root, source string) (importReport, error
 		return report, fmt.Errorf("committing imported history: %w", err)
 	}
 	return report, nil
+}
+
+// redactedResults masks secrets in the names of stored tests. Results that
+// cannot be read are dropped, which leaves an eval without a test report. Text
+// without a secret stays as it is, so that a second import finds the same row.
+func redactedResults(text string) string {
+	reports, err := testreport.Unpack(text)
+	if err != nil {
+		return ""
+	}
+	masked := false
+	testreport.Map(reports, func(name string) string {
+		clean := (redact.Redactor{}).Text(name)
+		masked = masked || clean != name
+		return clean
+	})
+	if !masked {
+		return text
+	}
+	if text, err = testreport.Pack(reports); err != nil {
+		return ""
+	}
+	return text
 }
 
 // historyObjects opens the source and destination object stores on first

@@ -17,6 +17,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/id"
 	"github.com/UseTrace-SI/trace-cli/internal/oplog"
 	"github.com/UseTrace-SI/trace-cli/internal/policy"
+	"github.com/UseTrace-SI/trace-cli/internal/testreport"
 	"github.com/UseTrace-SI/trace-cli/internal/verify"
 	"github.com/spf13/cobra"
 )
@@ -37,9 +38,13 @@ type trailEval struct {
 	CreatedAt  int64  `json:"created_at"`
 	// InputState says whether the command read exactly the files of Head.
 	InputState string `json:"input_state,omitempty"`
+	// Tests counts the single tests that its reports gave, and results holds
+	// them, as testreport.Pack wrote them.
+	Tests   *testreport.Counts `json:"tests,omitempty"`
+	results string
 }
 
-const trailEvalColumns = `id,trail_id,name,status,exit_code,duration_ms,command,head,step,required,created_at,input_state`
+const trailEvalColumns = `id,trail_id,name,status,exit_code,duration_ms,command,head,step,required,created_at,input_state,results`
 
 // queryTrailEvals lists a trail's evidence oldest first.
 func queryTrailEvals(db *sql.DB, trailID string) ([]trailEval, error) {
@@ -56,7 +61,7 @@ func scanTrailEvals(rows *sql.Rows) ([]trailEval, error) {
 	for rows.Next() {
 		var e trailEval
 		if err := rows.Scan(&e.ID, &e.TrailID, &e.Name, &e.Status, &e.ExitCode, &e.DurationMS,
-			&e.Command, &e.Head, &e.Step, &e.Required, &e.CreatedAt, &e.InputState); err != nil {
+			&e.Command, &e.Head, &e.Step, &e.Required, &e.CreatedAt, &e.InputState, &e.results); err != nil {
 			return nil, err
 		}
 		evals = append(evals, e)
@@ -89,8 +94,9 @@ func latestRequiredEvals(evals []trailEval) []trailEval {
 func trailEvalCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var name string
 	var optional, isolated bool
+	var reportPaths []string
 	cmd := &cobra.Command{
-		Use:           "eval <trail> --name NAME [--optional] [--isolated] -- COMMAND [ARG...]",
+		Use:           "eval <trail> --name NAME [--optional] [--isolated] [--report FILE] -- COMMAND [ARG...]",
 		Short:         "Run a command and attach its pass/fail result to a trail",
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -100,7 +106,12 @@ func trailEvalCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			"It also records whether the files matched that commit: `trail gate --strict` does not accept a pass " +
 			"from a modified working tree, or one whose files changed during the run. --isolated runs the command in a " +
 			"temporary checkout of the commit, without ignored files such as installed packages. " +
-			"The command's exit status is returned after the result is recorded.",
+			"The command's exit status is returned after the result is recorded.\n\n" +
+			"--report names the test report the command writes: a file, a directory, or - when the command prints it, as `go test -json` does. " +
+			"Trace reads go test -json, JUnit XML (pytest --junitxml, Vitest, gotestsum and others) and the JSON of Jest, Vitest and Mocha, and " +
+			"keeps the names and results of the tests, not their output. `trace verify` then says whether the tests of the changed code ran.",
+		Example: "  trace trail eval T --name unit --report - -- go test -json ./...\n" +
+			"  trace trail eval T --name unit --report junit.xml -- pytest --junitxml junit.xml",
 		Args: cobra.MinimumNArgs(2),
 		RunE: func(c *cobra.Command, args []string) error {
 			if name == "" {
@@ -120,9 +131,8 @@ func trailEvalCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			// Outside a Git repository the state stays unknown, and says so.
-			before, stateErr := gitx.ReadWorktreeState(c.Context(), root)
-			head, dir, input := before.Head, root, verify.InputUnknown
+			head, _ := gitx.Head(root)
+			dir, input := root, verify.InputUnknown
 			if isolated {
 				if head == "" {
 					return errors.New("--isolated needs a commit to check out")
@@ -134,9 +144,15 @@ func trailEvalCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				if err := gitx.CloneAt(c.Context(), root, head, dir); err != nil {
 					return err
 				}
-				if before, stateErr = gitx.ReadWorktreeState(c.Context(), dir); stateErr != nil {
-					return stateErr
-				}
+			}
+			watch, err := watchReports(dir, reportPaths)
+			if err != nil {
+				return err
+			}
+			// Outside a Git repository the state stays unknown, and says so.
+			before, stateErr := gitx.ReadWorktreeState(c.Context(), dir, watch.reports...)
+			if isolated && stateErr != nil {
+				return stateErr
 			}
 			command := e.Redactor.Text(strings.Join(commandArgs, " "))
 			evalName := e.Redactor.Text(name)
@@ -147,9 +163,9 @@ func trailEvalCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			if *jsonOutput {
 				// Keep stdout machine-readable; the command's own output
 				// still reaches the user on stderr.
-				process.Stdout = c.ErrOrStderr()
+				process.Stdout = watch.stdout(c.ErrOrStderr())
 			} else {
-				process.Stdout = c.OutOrStdout()
+				process.Stdout = watch.stdout(c.OutOrStdout())
 			}
 			process.Stderr = c.ErrOrStderr()
 			started := time.Now()
@@ -164,8 +180,23 @@ func trailEvalCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 					exitCode = exit.ExitCode()
 				}
 			}
+			var counts *testreport.Counts
+			results := ""
+			if len(reportPaths) > 0 {
+				reports, err := watch.read()
+				if err == nil {
+					n := testreport.Count(reports)
+					counts = &n
+					testreport.Map(reports, e.Redactor.Text)
+					results, err = testreport.Pack(reports)
+				}
+				if err != nil {
+					counts = nil
+					fmt.Fprintf(c.ErrOrStderr(), "No test results were recorded: %v\n", err)
+				}
+			}
 			if stateErr == nil {
-				input = evalInput(c.Context(), dir, before)
+				input = evalInput(c.Context(), dir, before, watch.reports)
 			}
 			evalID, err := id.New()
 			if err != nil {
@@ -173,7 +204,7 @@ func trailEvalCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			}
 			now := time.Now().UnixMilli()
 			record := trailEval{ID: evalID, TrailID: trailID, Name: evalName, Status: status, ExitCode: exitCode,
-				DurationMS: duration, Command: command, Head: head, Step: trail.HeadStep, Required: !optional, CreatedAt: now, InputState: string(input)}
+				DurationMS: duration, Command: command, Head: head, Step: trail.HeadStep, Required: !optional, CreatedAt: now, InputState: string(input), Tests: counts, results: results}
 			tx, err := e.DB.Begin()
 			if err != nil {
 				return err
@@ -183,9 +214,9 @@ func trailEvalCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if _, err := tx.Exec(`INSERT INTO trail_evals(`+trailEvalColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+			if _, err := tx.Exec(`INSERT INTO trail_evals(`+trailEvalColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 				record.ID, record.TrailID, record.Name, record.Status, record.ExitCode, record.DurationMS,
-				record.Command, record.Head, record.Step, record.Required, record.CreatedAt, record.InputState); err != nil {
+				record.Command, record.Head, record.Step, record.Required, record.CreatedAt, record.InputState, record.results); err != nil {
 				return fmt.Errorf("recording eval: %w", err)
 			}
 			after, err := oplog.SnapshotRow(c.Context(), tx, "trail_evals", map[string]any{"id": evalID})
@@ -203,9 +234,15 @@ func trailEvalCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				if err := json.NewEncoder(c.OutOrStdout()).Encode(record); err != nil {
 					return err
 				}
-			} else if _, err := fmt.Fprintf(c.OutOrStdout(), "Eval %s: %s (exit %d, %dms) at %s%s\n",
-				record.Name, record.Status, record.ExitCode, record.DurationMS, shortHead(record.Head), evalInputNote(input)); err != nil {
-				return err
+			} else {
+				tests := ""
+				if counts != nil {
+					tests = "; tests: " + describeCounts(*counts)
+				}
+				if _, err := fmt.Fprintf(c.OutOrStdout(), "Eval %s: %s (exit %d, %dms) at %s%s%s\n",
+					record.Name, record.Status, record.ExitCode, record.DurationMS, shortHead(record.Head), evalInputNote(input), tests); err != nil {
+					return err
+				}
 			}
 			if exitCode < 0 {
 				return fmt.Errorf("running eval %s: %w", record.Name, runErr)
@@ -219,12 +256,14 @@ func trailEvalCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	cmd.Flags().StringVar(&name, "name", "", "eval name the gate checks")
 	cmd.Flags().BoolVar(&optional, "optional", false, "record the result without gating the trail")
 	cmd.Flags().BoolVar(&isolated, "isolated", false, "run in a temporary checkout of the current commit")
+	cmd.Flags().StringArrayVar(&reportPaths, "report", nil, "test report the command writes: a file, a directory, or - for its output (repeatable)")
 	return cmd
 }
 
-// evalInput compares the files after a run with those before it.
-func evalInput(ctx context.Context, dir string, before gitx.WorktreeState) verify.Input {
-	after, err := gitx.ReadWorktreeState(ctx, dir)
+// evalInput compares the files after a run with those before it. The reports
+// it wrote do not count.
+func evalInput(ctx context.Context, dir string, before gitx.WorktreeState, reports []string) verify.Input {
+	after, err := gitx.ReadWorktreeState(ctx, dir, reports...)
 	switch {
 	case err != nil:
 		return verify.InputUnknown
@@ -280,6 +319,12 @@ func trailEvalsCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("reading trail evals: %w", err)
 			}
+			for i := range evals {
+				if reports, err := testreport.Unpack(evals[i].results); err == nil && reports != nil {
+					n := testreport.Count(reports)
+					evals[i].Tests = &n
+				}
+			}
 			if *jsonOutput {
 				return json.NewEncoder(c.OutOrStdout()).Encode(evals)
 			}
@@ -292,9 +337,13 @@ func trailEvalsCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				if !ev.Required {
 					required = "optional"
 				}
-				if _, err := fmt.Fprintf(c.OutOrStdout(), "%s  %-16s %-4s exit=%-3d %5dms  %s  %s  %s\n",
+				tests := ""
+				if ev.Tests != nil {
+					tests = "  (" + describeCounts(*ev.Tests) + ")"
+				}
+				if _, err := fmt.Fprintf(c.OutOrStdout(), "%s  %-16s %-4s exit=%-3d %5dms  %s  %s  %s%s\n",
 					time.UnixMilli(ev.CreatedAt).UTC().Format(time.RFC3339), ev.Name, ev.Status, ev.ExitCode,
-					ev.DurationMS, shortHead(ev.Head), required, ev.Command); err != nil {
+					ev.DurationMS, shortHead(ev.Head), required, ev.Command, tests); err != nil {
 					return err
 				}
 			}

@@ -64,6 +64,10 @@ For Claude Code and Antigravity CLI, the daemon reads newly appended assistant t
 
 Codex assistant output and reasoning summaries, Cursor Agent CLI response and thought hooks, Windsurf Cascade response summaries, and Qwen Code final responses pass through the same redactor before storage. Copilot CLI hooks record prompts, tool names, and safe paths without raw tool arguments or results. Windsurf's full transcript file is not read by the hook. The available context depends on what each agent actually emits.
 
+## Test reports
+
+`trace trail eval --report` keeps the name, file, result and duration of each test in `.trace/trace.db`. It keeps no output, no failure message and no local path outside the repository, and redacts the names like other text. Evals stay on this computer: they are not uploaded, and they leave it only in a bundle or database you export yourself. `trace verify` prints test names, which are part of your code, so mind where you post its report.
+
 ## File exclusions and removal
 
 Trace does not read `.env*`, `*.pem`, `*.key`, SSH key files (`id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`), `.aws/`, `.ssh/`, key stores (`*.p12`, `*.pfx`, `*.jks`, `*.keystore`), credential files (`.npmrc`, `.pypirc`, `.netrc`, `_netrc`, `.git-credentials`, `.pgpass`, `credentials.json`, `service-account*.json`), Terraform state (`*.tfstate`, `*.tfstate.backup`), or cluster and registry configs (`kubeconfig`, `kubeconfig.yaml`, `*.kubeconfig`, `.kube/config`, `.docker/config.json`); these names match in any directory and letter case. Excluded files are also never restored by rewind.

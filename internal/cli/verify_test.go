@@ -193,7 +193,7 @@ func TestVerifyEscapesNamesFromThePullRequest(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	r, err := buildVerifyReport(t.Context(), p.root, p.base+".."+p.b, dir, "", false, os.Stderr)
+	r, err := buildVerifyReport(t.Context(), p.root, p.base+".."+p.b, dir, "", false, savedReports{}, os.Stderr)
 	if err != nil {
 		t.Fatal(err)
 	}

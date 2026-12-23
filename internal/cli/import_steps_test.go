@@ -12,6 +12,7 @@ import (
 
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/store"
+	"github.com/UseTrace-SI/trace-cli/internal/testreport"
 )
 
 func execHistory(t *testing.T, e *engine.Engine, statements ...string) {
@@ -327,5 +328,81 @@ func TestImportTrailFindingsByCompositeKey(t *testing.T) {
 	e.Close()
 	if _, err := importDatabase(context.Background(), target, history); err == nil || !strings.Contains(err.Error(), "conflicting trail_findings row") {
 		t.Fatalf("changed finding was not rejected: %v", err)
+	}
+}
+
+// An import may come from anyone, so its free text is redacted again.
+func TestImportRedactsTrailText(t *testing.T) {
+	const token = "ghp_0123456789abcdefghijklmnopqrstuvwxyz"
+	pack := func(name string) string {
+		t.Helper()
+		text, err := testreport.Pack([]testreport.Report{{Format: "go", Source: "go.json", Cases: []testreport.Case{
+			{Suite: "example.com/shop", Name: name, Status: testreport.Passed}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return text
+	}
+	source := competitiveRepo(t)
+	e, err := engine.Open(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clean := pack("TestRetry")
+	execHistory(t, e,
+		"INSERT INTO trails(id,title,kind,base_step,head_step,created_at,goal) VALUES('t','x','feature',0,0,1,'use "+token+"')",
+		"INSERT INTO trail_findings(trail_id,finding_id,severity,summary,status) VALUES('t','f','high','leaks "+token+"','open')")
+	for id, results := range map[string]string{"clean": clean, "secret": pack("TestToken_" + token), "damaged": "not a report"} {
+		if _, err := e.DB.Exec("INSERT INTO trail_evals("+trailEvalColumns+") VALUES(?,'t',?,'pass',0,1,?,'',0,1,1,'clean',?)", id, id+" "+token, "run "+token, results); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.Close(); err != nil {
+		t.Fatal(err)
+	}
+	target := competitiveRepo(t)
+	history := filepath.Join(source, ".trace", "trace.db")
+	for _, want := range []importReport{{Imported: 5}, {Skipped: 5}} {
+		got, err := importDatabase(context.Background(), target, history)
+		if err != nil || got.Imported != want.Imported || got.Skipped != want.Skipped {
+			t.Fatalf("got %+v, %v; want %+v", got, err, want)
+		}
+	}
+	if e, err = engine.Open(target); err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	evals, err := queryTrailEvals(e.DB.DB, "t")
+	if err != nil || len(evals) != 3 {
+		t.Fatalf("%d evals, %v", len(evals), err)
+	}
+	var goal, summary string
+	if err := e.DB.QueryRow("SELECT t.goal,f.summary FROM trails t JOIN trail_findings f ON f.trail_id=t.id").Scan(&goal, &summary); err != nil {
+		t.Fatal(err)
+	}
+	text := goal + summary
+	for _, ev := range evals {
+		reports, err := testreport.Unpack(ev.results)
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch ev.ID {
+		case "clean":
+			if ev.results != clean {
+				t.Error("results without a secret were rewritten")
+			}
+		case "damaged":
+			if ev.results != "" {
+				t.Errorf("damaged results were kept: %q", ev.results)
+			}
+		case "secret":
+			if len(reports) != 1 || len(reports[0].Cases) != 1 || !strings.HasPrefix(reports[0].Cases[0].Name, "TestToken_") {
+				t.Errorf("the test is gone: %+v", reports)
+			}
+		}
+		text += ev.Name + ev.Command + fmt.Sprint(reports)
+	}
+	if strings.Contains(text, token) {
+		t.Errorf("a token was imported: %s", text)
 	}
 }

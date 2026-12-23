@@ -39,6 +39,8 @@ type RevertFile struct {
 	LinesRemoved  int  `json:"lines_removed"`
 	LinesRestored int  `json:"lines_restored"`
 	Adjacent      bool `json:"next_to_later_edit,omitempty"`
+	// Lines are the parts of the current file that change.
+	Lines []revert.Lines `json:"lines,omitempty"`
 }
 
 // RevertEditor made a later edit to a file of the turn.
@@ -500,7 +502,9 @@ func (p *revertPlanner) file(path, renamedFrom string, current, next manifest.Ma
 		}
 		file.Action = RevertDelete
 		text, _, _ := p.text(after)
-		file.LinesRemoved = countLines(text)
+		if file.LinesRemoved = countLines(text); file.LinesRemoved > 0 {
+			file.Lines = []revert.Lines{{Start: 1, End: file.LinesRemoved}}
+		}
 		delete(next, now)
 		p.plan.Files = append(p.plan.Files, file)
 		return nil
@@ -557,7 +561,7 @@ func (p *revertPlanner) file(path, renamedFrom string, current, next manifest.Ma
 		return fmt.Errorf("storing the corrected %s: %w", target, err)
 	}
 	next[target] = manifest.Entry{Hash: hash, Mode: mode}
-	file.LinesRemoved, file.LinesRestored, file.Adjacent = result.Removed, result.Restored, result.Adjacent
+	file.LinesRemoved, file.LinesRestored, file.Adjacent, file.Lines = result.Removed, result.Restored, result.Adjacent, result.Lines
 	p.plan.Files = append(p.plan.Files, file)
 	return nil
 }

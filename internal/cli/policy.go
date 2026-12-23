@@ -32,7 +32,8 @@ func policyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			"checks them. Trusted keys are read from " + notesig.TrustFile + " at the same commit as the policy. Rules, one per line: require-signed-notes; max-ai-share PERCENT% [GLOB]; forbid-agent AGENT [GLOB]; " +
 			"forbid-model MODEL-PATTERN [GLOB]; require-review GLOB (AI lines need --approved from a verified review gate, or " +
 			"a Reviewed-by trailer when --trust-review-trailers is explicitly set); max-unreviewed-ai-callers N [GLOB] (fails closed if trace-graph impact is unavailable unless --graph-impact is provided); " +
-			"require-tests-on-ai-impact [GLOB]; protect-agent-configs; require-check NAME (that check passed on the last commit, as `trace trail eval` recorded it; `trace verify --github` reads GitHub's results). It exits 2 when a rule is broken and 1 on any other error.",
+			"require-tests-on-ai-impact [GLOB]; protect-agent-configs; require-check NAME (that check passed on the last commit, as `trace trail eval` recorded it; `trace verify --github` reads GitHub's results); " +
+			"require-relevant-tests [GLOB] (a test that uses each changed function passed on the last commit, by the reports of `trace trail eval --report`; `trace verify --tests` reads those of CI). It exits 2 when a rule is broken and 1 on any other error.",
 		Args: cobra.NoArgs, SilenceUsage: true,
 		RunE: func(c *cobra.Command, _ []string) error {
 			if *jsonOutput {
@@ -98,6 +99,14 @@ func policyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				return err
 			}
 			in.Checks, in.ChecksLoaded, in.CheckOptions = evalRuns(evals), true, verify.Options{CleanInput: true}
+			if policy.Has(rules, policy.RequireRelevantTests) {
+				head := rangeHead(reportRev)
+				if runs, err := evalTestRuns(evals, head); err != nil {
+					in.TestsProblem = err.Error()
+				} else if in.Tests, in.TestsProblem, err = changeTests(c.Context(), root, base, head, runs); err != nil {
+					return err
+				}
+			}
 			res, err := runPolicy(c.Context(), src, rules, reportRev, graphImpactFile, in)
 			if err != nil {
 				return err
@@ -114,13 +123,19 @@ func policyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			default:
 				for _, v := range res.Violations {
 					where := ""
-					if v.Path != "" {
+					switch {
+					case v.StartLine > 0:
 						where = fmt.Sprintf("%s:%d-%d ", v.Path, v.StartLine, v.EndLine)
+					case v.Path != "":
+						where = v.Path + " "
 					}
 					if v.Commit != "" {
 						where += "(" + shortSHA(v.Commit) + ") "
 					}
 					fmt.Fprintf(out, "FAIL %s: %s%s\n", v.Rule, where, v.Message)
+					if v.Action != "" {
+						fmt.Fprintf(out, "  next: %s\n", v.Action)
+					}
 				}
 				status := "passed"
 				if !res.Passed {

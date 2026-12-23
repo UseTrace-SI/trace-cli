@@ -42,6 +42,12 @@ type revertReport struct {
 	Commit     string `json:"commit,omitempty"`
 	SafetyStep int64  `json:"safety_step,omitempty"`
 	Patch      string `json:"patch"`
+	// Affected is the code that changes, with who uses it and the tests that
+	// can reach it, as Trace Graph sees them. It is not there after --apply,
+	// which changes the files the graph was asked about.
+	Affected        []usedCode `json:"affected,omitempty"`
+	AffectedProblem string     `json:"affected_problem,omitempty"`
+	NotAnalyzed     []string   `json:"not_analyzed,omitempty"`
 }
 
 // revertExit makes a refused reversal exit 2 without a second message.
@@ -66,7 +72,10 @@ has changed since. Neither touches the Git index or a branch.
 
 --rev uses the files of a commit instead of the working tree. --branch commits
 the result on a new branch in a new worktree, for a pull request. Nothing is
-pushed.`,
+pushed.
+
+With Trace Graph installed, the preview also names the code that changes, who
+uses it and the tests that can reach it.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
 			if len(args) == 1 {
@@ -180,6 +189,11 @@ func runRevert(c *cobra.Command, repoPath string, jsonOutput bool, o revertOptio
 	}
 	if r.Patch, err = revertPatch(ctx, e.Blobs, r.RevertPlan); err != nil {
 		return err
+	}
+	if r.Status == "clean" && !o.apply {
+		if err := r.addAffected(ctx, root, o.rev); err != nil {
+			return err
+		}
 	}
 	if jsonOutput {
 		enc := json.NewEncoder(c.OutOrStdout())
@@ -406,6 +420,7 @@ func renderRevert(r revertReport, o revertOptions) string {
 		}
 	}
 	fmt.Fprintf(&s, "\n%s", r.Patch)
+	r.renderAffected(&s)
 	switch {
 	case r.Branch != "":
 		fmt.Fprintf(&s, "\nCommitted %s on %s in %s\nTest it there. To propose it:\n  git push -u origin %s\n  gh pr create --head %s\n", shortSHA(r.Commit), r.Branch, r.Worktree, r.Branch, r.Branch)

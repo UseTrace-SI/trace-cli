@@ -6,7 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -16,6 +19,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/interop"
 	"github.com/UseTrace-SI/trace-cli/internal/notesig"
 	"github.com/UseTrace-SI/trace-cli/internal/policy"
+	"github.com/UseTrace-SI/trace-cli/internal/relevant"
 	"github.com/UseTrace-SI/trace-cli/internal/report"
 	"github.com/UseTrace-SI/trace-cli/internal/verify"
 	"github.com/spf13/cobra"
@@ -47,14 +51,21 @@ type verifyReport struct {
 	// required, so nothing was proven).
 	Readiness string `json:"readiness"`
 	// Checks are the required ones; OtherChecks reported a result too but
-	// prove nothing about a required check.
+	// prove nothing about a required check. State sums up the required ones.
+	// Verified means that something was required and all of it passed on this
+	// commit: the checks, and the tests of the changed code.
 	State       verify.State   `json:"state"`
 	Verified    bool           `json:"verified"`
 	Checks      []verify.Check `json:"checks"`
 	OtherChecks []verify.Check `json:"other_checks"`
 	// PolicyStatus is passed, failed or none.
-	PolicyStatus string            `json:"policy_status"`
-	Policy       *policy.Result    `json:"policy,omitempty"`
+	PolicyStatus string         `json:"policy_status"`
+	Policy       *policy.Result `json:"policy,omitempty"`
+	// Tests says for the changed code which of its tests ran on this commit.
+	// It is there when a rule or a test report asks for it, and TestsProblem
+	// says why it could not be worked out.
+	Tests        *relevant.Report  `json:"tests,omitempty"`
+	TestsProblem string            `json:"tests_problem,omitempty"`
 	Approval     verify.Approval   `json:"approval"`
 	Threads      verify.Threads    `json:"threads"`
 	Findings     []verifyFinding   `json:"findings"`
@@ -100,14 +111,19 @@ type verifyLineRange struct {
 }
 
 func verifyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
-	var rev, format, githubDir, selfCheck string
+	var rev, format, githubDir, selfCheck, saveDir string
 	var approved bool
+	var saved savedReports
 	cmd := &cobra.Command{Use: "verify", Short: "Check whether a change is proven ready to review: tests, policy, approval and authorship",
 		Long: "Joins what is known about a change at its last commit: each required check's result, " + policy.File + " rules, " +
 			"approval, open findings and who wrote the changed lines. A result counts only for the exact commit it ran on. " +
 			"Required checks are the `require-check NAME` rules in " + policy.File + ", read from the base, so a change cannot drop its own. " +
 			"Results come from `trace trail eval` on this machine, or with --github from saved GitHub responses, " +
-			"as the pull request action does. The report holds no prompts, code or review text.\n\n" +
+			"as the pull request action does.\n\n" +
+			"Test reports, from `trace trail eval --report` or --tests, show whether the tests that use the changed code ran on this commit. " +
+			"Trace Graph finds those tests. The rule `" + policy.RequireRelevantTests + " [GLOB]` asks for a pass for each changed function. " +
+			"A test that passed was run; that does not show which lines it covered.\n\n" +
+			"The report holds no prompts, code or review text.\n\n" +
 			"Exit status: 0 ready, 2 not ready, 1 error.",
 		Args: cobra.NoArgs, SilenceUsage: true,
 		RunE: func(c *cobra.Command, _ []string) error {
@@ -116,6 +132,9 @@ func verifyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			}
 			if !slices.Contains([]string{"text", "json", "markdown", "sarif"}, format) {
 				return errors.New("--format must be text, json, markdown or sarif")
+			}
+			if err := saved.validate(); err != nil {
+				return err
 			}
 			root, err := rootFromFlag(*repoPath)
 			if err != nil {
@@ -128,27 +147,23 @@ func verifyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				}
 				rev = base + "..HEAD"
 			}
-			r, err := buildVerifyReport(c.Context(), root, rev, githubDir, selfCheck, approved, c.ErrOrStderr())
+			r, err := buildVerifyReport(c.Context(), root, rev, githubDir, selfCheck, approved, saved, c.ErrOrStderr())
 			if err != nil {
 				return err
 			}
-			switch format {
-			case "json":
-				err = json.NewEncoder(c.OutOrStdout()).Encode(r)
-			case "sarif":
-				if r.Policy == nil {
-					return fmt.Errorf("--format sarif lists broken rules, and the base has no %s", policy.File)
+			if saveDir != "" {
+				if err := r.save(saveDir); err != nil {
+					return fmt.Errorf("saving the report: %w", err)
 				}
-				var b []byte
-				if b, err = policy.SARIF(*r.Policy); err == nil {
-					_, err = c.OutOrStdout().Write(b)
-				}
-			case "markdown":
-				_, err = io.WriteString(c.OutOrStdout(), r.markdown())
-			default:
-				_, err = io.WriteString(c.OutOrStdout(), r.text())
 			}
+			if format == "sarif" && r.Policy == nil {
+				return fmt.Errorf("--format sarif lists broken rules, and the base has no %s", policy.File)
+			}
+			b, err := r.render(format)
 			if err != nil {
+				return err
+			}
+			if _, err := c.OutOrStdout().Write(b); err != nil {
 				return err
 			}
 			if r.Readiness != readyToReview {
@@ -162,7 +177,49 @@ func verifyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	cmd.Flags().StringVar(&githubDir, "github", "", "directory of saved GitHub responses (check runs, statuses, reviews, conversations)")
 	cmd.Flags().StringVar(&selfCheck, "self-check", "", "with --github, the check run ID of this job, which cannot verify itself")
 	cmd.Flags().BoolVar(&approved, "approved", false, "a human approved the change outside Git, for require-review rules")
+	cmd.Flags().StringArrayVar(&saved.paths, "tests", nil, "test report, or directory of them, that a CI job saved (repeatable)")
+	cmd.Flags().StringVar(&saved.commit, "tests-commit", "", "commit the job had checked out when it wrote the --tests reports")
+	cmd.Flags().StringVar(&saveDir, "save", "", "also write the report to this directory in every format")
 	return cmd
+}
+
+func (r *verifyReport) render(format string) ([]byte, error) {
+	switch format {
+	case "json":
+		b, err := json.Marshal(r)
+		return append(b, '\n'), err
+	case "sarif":
+		return policy.SARIF(*r.Policy)
+	case "markdown":
+		return []byte(r.markdown()), nil
+	}
+	return []byte(r.text()), nil
+}
+
+// save writes the report as trace-verify.json, trace-report.md and, when the
+// base has a policy, trace-policy.sarif.
+func (r *verifyReport) save(dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	for format, name := range map[string]string{"json": "trace-verify.json", "markdown": "trace-report.md", "sarif": "trace-policy.sarif"} {
+		file := filepath.Join(dir, name)
+		if format == "sarif" && r.Policy == nil {
+			// One of an earlier run says nothing about this change.
+			if err := os.Remove(file); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+			continue
+		}
+		b, err := r.render(format)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(file, b, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // verifyExit makes a change that is not ready exit 2 without a message.
@@ -170,7 +227,7 @@ type verifyExit struct{}
 
 func (verifyExit) Error() string { return "the change is not verified" }
 
-func buildVerifyReport(ctx context.Context, root, rev, githubDir, selfCheck string, approved bool, warn io.Writer) (*verifyReport, error) {
+func buildVerifyReport(ctx context.Context, root, rev, githubDir, selfCheck string, approved bool, saved savedReports, warn io.Writer) (*verifyReport, error) {
 	reportRev, base, err := policyRange(root, rev)
 	if err != nil {
 		return nil, err
@@ -200,6 +257,7 @@ func buildVerifyReport(ctx context.Context, root, rev, githubDir, selfCheck stri
 	defer src.Close()
 
 	in := policy.Input{ChecksLoaded: true, Approved: approved}
+	var evals []trailEval
 	if githubDir != "" {
 		gh, err := verify.ReadGitHub(githubDir, head, selfCheck)
 		if err != nil {
@@ -208,8 +266,7 @@ func buildVerifyReport(ctx context.Context, root, rev, githubDir, selfCheck stri
 		in.Checks, in.ChecksLoaded, in.Approved = gh.Runs, gh.ChecksRead, approved || gh.Approval.State == verify.Approved
 		r.Approval, r.Threads, r.Notes = gh.Approval, gh.Threads, gh.Problems
 	} else {
-		evals, err := allEvals(ctx, src)
-		if err != nil {
+		if evals, err = allEvals(ctx, src); err != nil {
 			return nil, err
 		}
 		in.Checks, in.CheckOptions = evalRuns(evals), verify.Options{CleanInput: true}
@@ -221,6 +278,10 @@ func buildVerifyReport(ctx context.Context, root, rev, githubDir, selfCheck stri
 	}
 	r.State, r.Verified, r.Checks = verdict.State, verdict.Verified, verdict.Checks
 	r.OtherChecks = verify.Observed(required, in.Checks, head, in.CheckOptions)
+	if err := r.addTests(ctx, src, rules, evals, saved); err != nil {
+		return nil, err
+	}
+	in.Tests, in.TestsProblem = r.Tests, r.TestsProblem
 
 	if len(rules) > 0 {
 		res, err := runPolicy(ctx, src, rules, reportRev, "", in)
@@ -240,6 +301,37 @@ func buildVerifyReport(ctx context.Context, root, rev, githubDir, selfCheck stri
 	}
 	r.decide()
 	return r, nil
+}
+
+// addTests says which tests of the changed code ran, when a rule asks for it
+// or test reports tell something about this change.
+func (r *verifyReport) addTests(ctx context.Context, src *attributionSource, rules []policy.Rule, evals []trailEval, saved savedReports) error {
+	runs, err := evalTestRuns(evals, r.Head)
+	if err != nil {
+		r.TestsProblem = err.Error()
+		return nil
+	}
+	if len(saved.paths) > 0 {
+		run, missing, err := saved.run(src.root, r.Base, r.Head, src.engine.Redactor.Text)
+		if errors.Is(err, errDamaged) {
+			r.TestsProblem = err.Error()
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if len(run.Reports) > 0 {
+			runs = append(runs, run)
+		}
+		for _, name := range missing {
+			r.Notes = append(r.Notes, "there is no test report in "+name)
+		}
+	}
+	if !policy.Has(rules, policy.RequireRelevantTests) && !concern(src.root, r.Base, r.Head, runs) {
+		return nil
+	}
+	r.Tests, r.TestsProblem, err = changeTests(ctx, src.root, r.Base, r.Head, runs)
+	return err
 }
 
 // unreadable marks every check unverifiable: no answer is not "missing".
@@ -368,6 +460,7 @@ func lineRange(path string, line int, o attribution.Origin) verifyLineRange {
 // decide sets the readiness and the next actions from the separate facts.
 func (r *verifyReport) decide() {
 	blocked, pending := false, false
+	untested := false
 	add := func(format string, args ...any) { r.NextActions = append(r.NextActions, fmt.Sprintf(format, args...)) }
 	for _, c := range r.Checks {
 		switch c.State {
@@ -391,6 +484,20 @@ func (r *verifyReport) decide() {
 		add("resolve the changes %s asked for", strings.Join(who, ", "))
 	}
 	reviewNeeded := false
+	var testActions []string
+	addTest := func(action string) {
+		if action != "" && !slices.Contains(testActions, action) {
+			testActions = append(testActions, action)
+		}
+	}
+	if r.Tests != nil {
+		for _, c := range r.Tests.Code {
+			if c.State == relevant.Failed {
+				blocked = true
+				addTest(c.Action)
+			}
+		}
+	}
 	if r.Policy != nil {
 		kinds := map[string]int{}
 		for _, v := range r.Policy.Violations {
@@ -399,6 +506,12 @@ func (r *verifyReport) decide() {
 			case policy.RequireCheck: // already covered by the checks
 			case policy.RequireReview:
 				reviewNeeded = true
+			case policy.RequireRelevantTests:
+				pending, untested = true, true
+				addTest(v.Action)
+				if r.Tests == nil {
+					add("find out which tests use the changed code: %s", r.TestsProblem)
+				}
 			default:
 				blocked = true
 				kinds[kind]++
@@ -407,6 +520,16 @@ func (r *verifyReport) decide() {
 		for _, kind := range slices.Sorted(maps.Keys(kinds)) {
 			add("fix %s of the %s rule in %s", count(kinds[kind], "violation"), kind, policy.File)
 		}
+	}
+	if r.requiresTests() {
+		r.Verified = !untested && (r.Verified || r.State == verify.Unconfigured)
+	}
+	for i, action := range testActions {
+		if i == maxTestActions {
+			add("and %s for the changed code listed below", count(len(testActions)-i, "more step"))
+			break
+		}
+		add("%s", action)
 	}
 	if n := len(r.Threads.Unresolved); n > 0 {
 		pending = true
@@ -433,10 +556,15 @@ func (r *verifyReport) decide() {
 		r.Readiness = reviewBlocked
 	case pending:
 		r.Readiness = reviewPending
-	case r.State == verify.Unconfigured:
+	case r.State == verify.Unconfigured && !r.requiresTests():
 		r.Readiness = reviewUnproven
 		add("add `require-check NAME` to %s on the base branch, so a missing test cannot look like a pass", policy.File)
 	default:
 		r.Readiness = readyToReview
 	}
+}
+
+// requiresTests reports whether a rule asked for the tests of the changed code.
+func (r *verifyReport) requiresTests() bool {
+	return r.Policy != nil && policy.Has(r.Policy.Rules, policy.RequireRelevantTests)
 }

@@ -56,7 +56,35 @@ func TestInvert(t *testing.T) {
 			if len(conflicts) > 0 || got.Text != tc.want || got.Adjacent != tc.adjacent {
 				t.Fatalf("got %q (adjacent %t), conflicts %+v; want %q", got.Text, got.Adjacent, conflicts, tc.want)
 			}
+			checkLines(t, tc.current, got)
 		})
+	}
+}
+
+// checkLines checks that got.Lines are the lines of current that are gone from
+// the result, and the places where lines came back.
+func checkLines(t *testing.T, current string, got Result) {
+	t.Helper()
+	cur, out := splitLines(current), splitLines(got.Text)
+	kept, removed, at := []string{}, 0, 0
+	for _, l := range got.Lines {
+		if l.Start <= at || l.End < l.Start-1 || l.End > len(cur) {
+			t.Fatalf("lines %+v of %d", got.Lines, len(cur))
+		}
+		kept = append(kept, cur[at:l.Start-1]...)
+		removed, at = removed+l.End-l.Start+1, max(at, l.End)
+	}
+	kept = append(kept, cur[at:]...)
+	if removed != got.Removed || len(out) != len(kept)+got.Restored {
+		t.Fatalf("lines %+v remove %d of %q, want %d removed and %d restored in %q", got.Lines, removed, current, got.Removed, got.Restored, got.Text)
+	}
+	for _, line := range out {
+		if len(kept) > 0 && line == kept[0] {
+			kept = kept[1:]
+		}
+	}
+	if len(kept) > 0 {
+		t.Fatalf("lines %+v of %q leave %q, which is not in %q", got.Lines, current, kept, got.Text)
 	}
 }
 
@@ -113,6 +141,7 @@ func TestInvertNeverReturnsAWrongText(t *testing.T) {
 		if want := build(false, true); got.Text != want {
 			t.Fatalf("case %d:\nbase %q\nturn %q\nnow  %q\ngot  %q\nwant %q", n, build(false, false), build(true, false), build(true, true), got.Text, want)
 		}
+		checkLines(t, build(true, true), got)
 	}
 	if solved < 3900 {
 		t.Fatalf("only %d of 4000 separate edits could be taken apart", solved)

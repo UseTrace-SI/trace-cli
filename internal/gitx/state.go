@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -21,8 +22,10 @@ type WorktreeState struct {
 	Fingerprint string
 }
 
-// ReadWorktreeState reads the state without writing to the repository.
-func ReadWorktreeState(ctx context.Context, root string) (WorktreeState, error) {
+// ReadWorktreeState reads the state without writing to the repository. The
+// untracked files in ignore, named from the repository's root, do not count:
+// the output of a command is not what it read.
+func ReadWorktreeState(ctx context.Context, root string, ignore ...string) (WorktreeState, error) {
 	run := func(args ...string) (string, error) {
 		return runGit(ctx, root, append([]string{"--no-optional-locks"}, args...)...)
 	}
@@ -39,6 +42,9 @@ func ReadWorktreeState(ctx context.Context, root string) (WorktreeState, error) 
 	if err != nil {
 		return s, fmt.Errorf("reading the working tree state: %w", err)
 	}
+	for _, name := range ignore {
+		status = strings.Replace("\x00"+status, "\x00? "+name+"\x00", "\x00", 1)[1:]
+	}
 	s.Clean = strings.Trim(status, "\x00\n ") == ""
 	if !s.Clean {
 		io.WriteString(h, status)
@@ -52,7 +58,7 @@ func ReadWorktreeState(ctx context.Context, root string) (WorktreeState, error) 
 			return s, fmt.Errorf("listing untracked files: %w", err)
 		}
 		for _, name := range strings.Split(untracked, "\x00") {
-			if name != "" {
+			if name != "" && !slices.Contains(ignore, name) {
 				hashUntracked(h, root, name)
 			}
 		}

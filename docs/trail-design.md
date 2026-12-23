@@ -156,7 +156,7 @@ trace trail finding resolve|dismiss <trail> <finding-id>
 trace trail findings github <trail> --github-pr FILE|--github-pr-url URL
 trace trail finding address <trail> <finding-id> --review FOLLOWUP.json
 trace trail finding resolve-github <trail> <finding-id> --github-pr FILE|--github-pr-url URL [--dry-run]
-trace trail eval <trail> --name build [--optional] -- COMMAND [ARG...]
+trace trail eval <trail> --name build [--optional] [--report FILE] -- COMMAND [ARG...]
 trace trail evals <trail>       # the append-only eval timeline
 trace trail gate <trail>       # exit 2 while a required eval fails or is stale
 trace trail stats [--trail ID] # finding acceptance by rule, agent and severity
@@ -228,7 +228,9 @@ one is failing or was recorded at a different Git head than the current one;
 a trail with no required evals passes, and says that nothing was verified.
 `--strict` requires proof (see `docs/cli.md`). Schema v32 adds `input_state` to
 each row: `clean`, `dirty`, `changed` (files changed during the run) or empty
-for rows written before it. `trace trail evals <trail>` prints the timeline. Evals are local and deterministic: they are not uploaded, and a
+for rows written before it. Schema v34 adds `results`: the names and results of
+the tests in the command's reports, compressed, empty without `--report`.
+`trace trail evals <trail>` prints the timeline. Evals are local and deterministic: they are not uploaded, and a
 stale row is never silently treated as current.
 
 ## Acceptance statistics

@@ -128,6 +128,8 @@ trace-brain --db DB refresh --trace-db TRACE_DB
 trace-brain --db DB context --trace-db TRACE_DB --query WORDS --limit 20
 trace-graph --db DB --repo ROOT refresh
 trace-graph --db DB --repo ROOT context --path FILE --query WORDS --limit 20
+trace-graph --db DB --repo ROOT tests --json --base COMMIT --rev COMMIT
+trace-graph --db DB --repo ROOT tests --json [--rev COMMIT] -- FILE:START-END ...
 ```
 
 Unified search uses the same executables for its optional sources:
@@ -186,6 +188,16 @@ uses the same command; see [independent review](review.md#impact-evidence-from-t
 against the repository's regular graph database (unless `--graph-impact FILE`
 is passed). It fails closed whenever `trace-graph` or its index is unavailable,
 invalid or returns an error.
+
+`trace verify` and the `require-relevant-tests` rule ask Trace Graph's `tests`
+command which functions changed between two commits and which tests can reach
+them. It reads both commits from Git and leaves the index alone. `trace revert`
+asks the same about the lines it would change: of the checkout, which the index
+answers, or of a commit. An answer may be 32 MiB and take two minutes for
+commits, 20 seconds for the index. Besides the statuses above, `too_old` means a
+Trace Graph without this command (before 0.0.4) and `changed_file` a file that
+changed after it was indexed. In each case Trace says that the tests are not
+known; it never reports them as missing or passed.
 
 `trace brain documents sync --root /path/to/docs` ingests local text files and
 bounded DOCX main-body text into Brain. It uses the existing source

@@ -41,6 +41,19 @@ inputs:
       job.check_run_id when the job's name is a required check.
     required: false
     default: ""
+  test-reports:
+    description: >-
+      Test reports of this pull request, one file or directory per line, such
+      as those actions/download-artifact fetched from the test job. They show
+      whether the tests that use the changed code ran.
+    required: false
+    default: ""
+  test-reports-commit:
+    description: >-
+      Commit the test job had checked out. The default is what
+      actions/checkout uses for a pull request, its merge with the base.
+    required: false
+    default: ${{ github.sha }}
 outputs:
   readiness:
     description: ready, pending, blocked or unverified (no check is required).
@@ -85,6 +98,8 @@ runs:
         PR_FAIL_ON_POLICY: ${{ inputs.fail-on-policy }}
         PR_REQUIRE_VERIFIED: ${{ inputs.require-verified }}
         PR_SELF_CHECK: ${{ inputs.check-run-id }}
+        PR_TESTS: ${{ inputs.test-reports }}
+        PR_TESTS_COMMIT: ${{ inputs.test-reports-commit }}
         GH_TOKEN: ${{ inputs.token }}
         TRACE_HOME: ${{ runner.temp }}/trace-home
       run: sh "$GITHUB_ACTION_PATH/check.sh"

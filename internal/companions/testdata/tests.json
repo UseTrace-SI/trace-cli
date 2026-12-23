@@ -1,0 +1,528 @@
+{
+ "protocol": 1,
+ "base_commit": "0c6cf0c58858959b6fffebb510b2cd9e8a17a431",
+ "head_commit": "20393c2d9be5b0319194fbc2d344b29fd558faaa",
+ "depth": 5,
+ "changed": [
+  {
+   "file": "src/billing/retry.py",
+   "name": "backoff",
+   "kind": "func",
+   "line": 1,
+   "end_line": 2,
+   "id": "src/billing/retry.py:backoff:1",
+   "changed_lines": [
+    {
+     "start": 2,
+     "end": 2
+    }
+   ],
+   "language": "python",
+   "call_targets": "lexical",
+   "declaration_only": false,
+   "callers": [
+    {
+     "file": "src/billing/retry.py",
+     "name": "Client._send",
+     "kind": "func",
+     "line": 9,
+     "end_line": 10,
+     "evidence": "lexical",
+     "distance": 1,
+     "call_line": 10
+    }
+   ],
+   "caller_count": 1,
+   "uses": [],
+   "tests": [
+    {
+     "test": "tests/test_retry.py:test_backoff:5",
+     "evidence": "import",
+     "direct": true,
+     "distance": 1,
+     "named": true,
+     "via": [],
+     "how": "calls it"
+    },
+    {
+     "test": "tests/test_retry.py:test_many:16",
+     "evidence": "import",
+     "direct": true,
+     "distance": 1,
+     "named": true,
+     "via": [],
+     "how": "calls it"
+    }
+   ],
+   "test_count": 2,
+   "unknown_calls": 0,
+   "more": false
+  },
+  {
+   "file": "src/billing/retry.py",
+   "name": "",
+   "kind": "module",
+   "line": 11,
+   "end_line": 11,
+   "id": "src/billing/retry.py",
+   "changed_lines": [
+    {
+     "start": 11,
+     "end": 11
+    }
+   ],
+   "language": "python",
+   "call_targets": "lexical",
+   "declaration_only": false,
+   "callers": [],
+   "caller_count": 0,
+   "uses": [],
+   "tests": [
+    {
+     "test": "tests/test_retry.py",
+     "evidence": "import",
+     "direct": false,
+     "distance": 1,
+     "named": true,
+     "via": [],
+     "how": "loads this file when its tests run"
+    }
+   ],
+   "test_count": 1,
+   "unknown_calls": 0,
+   "more": false
+  },
+  {
+   "file": "svc/svc.go",
+   "name": "HTTP.Send",
+   "kind": "method",
+   "line": 7,
+   "end_line": 7,
+   "id": "svc/svc.go:Send:7",
+   "changed_lines": [
+    {
+     "start": 7,
+     "end": 7
+    }
+   ],
+   "language": "go",
+   "call_targets": "types",
+   "declaration_only": false,
+   "callers": [
+    {
+     "file": "svc/svc.go",
+     "name": "Charge",
+     "kind": "func",
+     "line": 11,
+     "end_line": 11,
+     "evidence": "dynamic",
+     "distance": 1,
+     "call_line": 11
+    }
+   ],
+   "caller_count": 1,
+   "uses": [
+    {
+     "file": "svc/svc.go",
+     "name": "Backoff",
+     "kind": "func",
+     "line": 9,
+     "end_line": 9,
+     "evidence": "typed",
+     "distance": 1,
+     "call_line": 7
+    }
+   ],
+   "tests": [
+    {
+     "test": "svc/svc_test.go:TestCharge:11",
+     "evidence": "dynamic",
+     "direct": false,
+     "distance": 2,
+     "named": true,
+     "via": [
+      {
+       "file": "svc/svc.go",
+       "name": "Charge",
+       "kind": "func",
+       "line": 11,
+       "end_line": 11,
+       "evidence": "dynamic",
+       "distance": 1,
+       "call_line": 11
+      }
+     ],
+     "how": "reaches it through Charge, which may lead to another implementation"
+    }
+   ],
+   "test_count": 1,
+   "unknown_calls": 0,
+   "more": false
+  },
+  {
+   "file": "svc/svc.go",
+   "name": "Backoff",
+   "kind": "func",
+   "line": 9,
+   "end_line": 9,
+   "id": "svc/svc.go:Backoff:9",
+   "changed_lines": [
+    {
+     "start": 9,
+     "end": 9
+    }
+   ],
+   "language": "go",
+   "call_targets": "types",
+   "declaration_only": false,
+   "callers": [
+    {
+     "file": "svc/svc.go",
+     "name": "HTTP.Send",
+     "kind": "method",
+     "line": 7,
+     "end_line": 7,
+     "evidence": "typed",
+     "distance": 1,
+     "call_line": 7
+    },
+    {
+     "file": "svc/svc.go",
+     "name": "Charge",
+     "kind": "func",
+     "line": 11,
+     "end_line": 11,
+     "evidence": "dynamic",
+     "distance": 2,
+     "call_line": 11
+    }
+   ],
+   "caller_count": 2,
+   "uses": [],
+   "tests": [
+    {
+     "test": "svc/svc_test.go:TestBackoff:5",
+     "evidence": "typed",
+     "direct": true,
+     "distance": 1,
+     "named": true,
+     "via": [],
+     "how": "calls it"
+    },
+    {
+     "test": "svc/svc_test.go:TestThroughHelper:19",
+     "evidence": "typed",
+     "direct": false,
+     "distance": 2,
+     "named": true,
+     "via": [
+      {
+       "file": "svc/svc_test.go",
+       "name": "helper",
+       "kind": "func",
+       "line": 17,
+       "end_line": 17,
+       "evidence": "typed",
+       "distance": 1,
+       "call_line": 17
+      }
+     ],
+     "how": "reaches it through helper"
+    },
+    {
+     "test": "svc/svc_test.go:TestCharge:11",
+     "evidence": "dynamic",
+     "direct": false,
+     "distance": 3,
+     "named": true,
+     "via": [
+      {
+       "file": "svc/svc.go",
+       "name": "Charge",
+       "kind": "func",
+       "line": 11,
+       "end_line": 11,
+       "evidence": "dynamic",
+       "distance": 2,
+       "call_line": 11
+      },
+      {
+       "file": "svc/svc.go",
+       "name": "HTTP.Send",
+       "kind": "method",
+       "line": 7,
+       "end_line": 7,
+       "evidence": "typed",
+       "distance": 1,
+       "call_line": 7
+      }
+     ],
+     "how": "reaches it through Charge, then HTTP.Send, which may lead to another implementation"
+    }
+   ],
+   "test_count": 3,
+   "unknown_calls": 0,
+   "more": false
+  },
+  {
+   "file": "web/retry.ts",
+   "name": "backoff",
+   "kind": "func",
+   "line": 1,
+   "end_line": 3,
+   "id": "web/retry.ts:backoff:1",
+   "changed_lines": [
+    {
+     "start": 2,
+     "end": 2
+    }
+   ],
+   "language": "typescript",
+   "call_targets": "lexical",
+   "declaration_only": false,
+   "callers": [
+    {
+     "file": "web/retry.ts",
+     "name": "Client.charge",
+     "kind": "func",
+     "line": 5,
+     "end_line": 5,
+     "evidence": "lexical",
+     "distance": 1,
+     "call_line": 5
+    }
+   ],
+   "caller_count": 1,
+   "uses": [],
+   "tests": [
+    {
+     "test": "web/__tests__/retry.test.ts:it:4",
+     "evidence": "import",
+     "direct": true,
+     "distance": 1,
+     "named": true,
+     "via": [],
+     "how": "calls it"
+    },
+    {
+     "test": "web/__tests__/globals.test.js:test:3",
+     "evidence": "import",
+     "direct": true,
+     "distance": 1,
+     "named": false,
+     "via": [],
+     "how": "calls it"
+    }
+   ],
+   "test_count": 2,
+   "unknown_calls": 0,
+   "more": false
+  },
+  {
+   "file": "web/retry.ts",
+   "name": "Client.charge",
+   "kind": "func",
+   "line": 5,
+   "end_line": 5,
+   "id": "web/retry.ts:charge:5",
+   "changed_lines": [
+    {
+     "start": 5,
+     "end": 5
+    }
+   ],
+   "language": "typescript",
+   "call_targets": "lexical",
+   "declaration_only": false,
+   "callers": [],
+   "caller_count": 0,
+   "uses": [
+    {
+     "file": "web/retry.ts",
+     "name": "backoff",
+     "kind": "func",
+     "line": 1,
+     "end_line": 3,
+     "evidence": "lexical",
+     "distance": 1,
+     "call_line": 5
+    }
+   ],
+   "tests": [
+    {
+     "test": "web/__tests__/retry.test.ts:it:5",
+     "evidence": "dynamic",
+     "direct": true,
+     "distance": 1,
+     "named": true,
+     "via": [],
+     "how": "imports it and calls something with this name on an object of unknown type"
+    }
+   ],
+   "test_count": 1,
+   "unknown_calls": 1,
+   "more": false
+  }
+ ],
+ "tests": [
+  {
+   "id": "svc/svc_test.go:TestBackoff:5",
+   "scope": "test",
+   "file": "svc/svc_test.go",
+   "line": 5,
+   "end_line": 9,
+   "name": "TestBackoff",
+   "runner": "go",
+   "package": "example.com/shop/svc"
+  },
+  {
+   "id": "svc/svc_test.go:TestCharge:11",
+   "scope": "test",
+   "file": "svc/svc_test.go",
+   "line": 11,
+   "end_line": 15,
+   "name": "TestCharge",
+   "runner": "go",
+   "package": "example.com/shop/svc"
+  },
+  {
+   "id": "svc/svc_test.go:TestThroughHelper:19",
+   "scope": "test",
+   "file": "svc/svc_test.go",
+   "line": 19,
+   "end_line": 19,
+   "name": "TestThroughHelper",
+   "runner": "go",
+   "package": "example.com/shop/svc"
+  },
+  {
+   "id": "tests/test_retry.py",
+   "scope": "file",
+   "file": "tests/test_retry.py",
+   "name": "test_retry.py",
+   "runner": "pytest"
+  },
+  {
+   "id": "tests/test_retry.py:test_backoff:5",
+   "scope": "test",
+   "file": "tests/test_retry.py",
+   "line": 5,
+   "end_line": 6,
+   "name": "test_backoff",
+   "runner": "pytest"
+  },
+  {
+   "id": "tests/test_retry.py:test_many:16",
+   "scope": "test",
+   "file": "tests/test_retry.py",
+   "line": 16,
+   "end_line": 17,
+   "name": "test_many",
+   "runner": "pytest"
+  },
+  {
+   "id": "web/__tests__/globals.test.js:test:3",
+   "scope": "test",
+   "file": "web/__tests__/globals.test.js",
+   "line": 3,
+   "end_line": 3,
+   "name": "globals > no import of the runner",
+   "runner": "javascript",
+   "titles": [
+    "globals",
+    "no import of the runner"
+   ]
+  },
+  {
+   "id": "web/__tests__/retry.test.ts:it:4",
+   "scope": "test",
+   "file": "web/__tests__/retry.test.ts",
+   "line": 4,
+   "end_line": 4,
+   "name": "retry > backs off",
+   "runner": "javascript:vitest",
+   "titles": [
+    "retry",
+    "backs off"
+   ]
+  },
+  {
+   "id": "web/__tests__/retry.test.ts:it:5",
+   "scope": "test",
+   "file": "web/__tests__/retry.test.ts",
+   "line": 5,
+   "end_line": 5,
+   "name": "retry > charges",
+   "runner": "javascript:vitest",
+   "titles": [
+    "retry",
+    "charges"
+   ]
+  }
+ ],
+ "removed": [],
+ "changed_tests": [],
+ "skipped": [
+  {
+   "file": "README.md",
+   "lines": [
+    {
+     "start": 1,
+     "end": 1
+    }
+   ],
+   "reason": "unsupported_language"
+  }
+ ],
+ "truncated": false,
+ "analysis": {
+  "analyzer": "inventory-v19",
+  "languages": [
+   "bash",
+   "c",
+   "clojure",
+   "clojurescript",
+   "cpp",
+   "csharp",
+   "cue",
+   "dart",
+   "elixir",
+   "erlang",
+   "go",
+   "groovy",
+   "haskell",
+   "hcl",
+   "java",
+   "javascript",
+   "julia",
+   "kotlin",
+   "lua",
+   "objectivec",
+   "ocaml",
+   "perl",
+   "php",
+   "protobuf",
+   "python",
+   "r",
+   "ruby",
+   "rust",
+   "scala",
+   "sql",
+   "swift",
+   "typescript",
+   "zig",
+   "zsh"
+  ],
+  "relationships": "Go calls resolved by package-wide go/types checking of the module (variable and factory-return types, cross-file and import aliases, promoted methods), with syntax evidence where types are unknown; implements and interface dispatch edges; TypeScript/JavaScript, Python, Rust and Java imports, calls, HTTP routes and extends/implements resolved across files from explicit imports and unique declarations; other calls unresolved",
+  "limitations": [
+   "TypeScript/JavaScript, Python, Rust and Java use declaration-aware lexical analysis of masked source, not a type checker; other non-Go languages use lexical inventory.",
+   "Go type checking loads only module packages from source; standard-library and dependency types are unknown, so calls depending on them keep syntax evidence or stay unresolved.",
+   "Go files are matched for the host platform without cgo; other build variants, duplicate declarations and checkouts over 32 MiB of Go keep syntax evidence.",
+   "Interface, function-value and object-method calls stay unresolved (possible Go implementations are separate dispatch edges). Go calls inside closures belong to the enclosing function, and calls in package-level variable initializers to the variable.",
+   "Lexical calls resolve only through same-file declarations, explicit repository imports and static members; parameters, locals and reassigned bindings never resolve. TypeScript and JavaScript imports support explicit local tsconfig path mappings.",
+   "JavaScript and TypeScript follow explicit named re-exports, up to 16 hops; wildcard, default and namespace re-exports do not supply call targets. Dependency packages and package entry conditions stay unresolved.",
+   "Routes are literal paths in Express/Hono, net/http/chi/gin/echo and FastAPI/Flask registrations; inline handlers resolve only when they delegate to a single call.",
+   "Persistent indexing follows the current checkout; explicit commit comparisons are ephemeral."
+  ]
+ }
+}

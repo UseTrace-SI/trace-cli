@@ -8,6 +8,9 @@ updated on each push:
   already reported and runs no test itself. A pass on an older commit is
   `stale`; skipped, cancelled and missing checks are not passes; a rerun
   replaces the attempt before it.
+- **Tests of the changed code**, when a job passes on its test reports: for each
+  changed function, whether a test that uses it passed. See
+  [below](#tests-of-the-changed-code).
 - **Policy.** The other `.trace-policy` rules, with SARIF for code scanning.
 - **Approval.** Whether an owner, member or collaborator approved this commit.
 - **Open conversations**, by file and line.
@@ -76,8 +79,54 @@ A check that is still running is reported as `running`. Add a
 `pull_request_review` trigger (`types: [submitted, dismissed]`) to refresh the
 report after an approval.
 
+## Tests of the changed code
+
+A green check does not say that a test of the changed code ran. Save the report
+of the test job and hand it to this action; no test runs twice:
+
+```yaml
+  test:
+    # ...
+      - run: go test -json ./... > go-test.json
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report
+          path: go-test.json
+  trace:
+    # ...
+      - uses: actions/download-artifact@v4
+        continue-on-error: true   # report even if the tests never started
+        with:
+          name: test-report
+          path: test-reports
+      - uses: UseTrace-SI/trace-cli/actions/pull-request@v0.0.4
+        with:
+          test-reports: test-reports
+```
+
+In a matrix, give each job's artifact its own name and fetch them all with
+`pattern: test-report-*`.
+
+`go test -json`, JUnit XML (pytest, Vitest, gotestsum and others) and the JSON
+of Jest, Vitest and Mocha are read; see the
+[report formats](../../docs/cli.md#tests-of-the-changed-code). The comment then
+lists each changed function with its result, the test that decided and why that
+test was selected. Add `require-relevant-tests src/**` to `.trace-policy` to
+make a pass for each of them a condition.
+
+A report does not say which commit it tested. The action assumes the merge that
+`actions/checkout` checks out for a pull request. If the test job checks out
+something else, name it with `test-reports-commit`, for example
+`${{ github.event.pull_request.head.sha }}`. Take reports from the same workflow
+run only, and remember that they are written by the pull request's own code.
+
+## Inputs and outputs
+
 | Input | Default | Meaning |
 |---|---|---|
+| `test-reports` | none | Files or directories with test reports, one per line |
+| `test-reports-commit` | `github.sha` | The commit the test job had checked out |
 | `approved` | `auto` | `auto` reads the reviews; `true` or `false` overrides them |
 | `fail-on-policy` | `true` | Fail when a `.trace-policy` rule is broken, including `require-check` |
 | `require-verified` | `false` | Also fail unless the pull request is `ready` |

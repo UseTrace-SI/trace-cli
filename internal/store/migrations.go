@@ -55,7 +55,7 @@ func migrateVersion(db *sql.DB, version int, fn func(*sql.Tx) error) error {
 
 // latestSchemaVersion is the last migration below. An existing database gets
 // only the migrations up to it.
-const latestSchemaVersion = 33
+const latestSchemaVersion = 34
 
 func hasSchemaVersion(db *sql.DB, version int) (bool, error) {
 	var n int
@@ -779,6 +779,24 @@ INSERT OR IGNORE INTO schema_version(version) VALUES(24);`); err != nil {
 			return err
 		}); err != nil {
 			return fmt.Errorf("adding turn indexes and note evidence: %w", err)
+		}
+	}
+	// The results of single tests that an eval's reports gave, packed. Rows
+	// without any stay empty.
+	ok34, err := hasSchemaVersion(db, 34)
+	if err != nil {
+		return fmt.Errorf("checking eval results migration: %w", err)
+	}
+	if !ok34 {
+		if err := migrateVersion(db, 34, func(tx *sql.Tx) error {
+			present, err := hasColumn(tx, "trail_evals", "results")
+			if err != nil || present {
+				return err
+			}
+			_, err = tx.Exec("ALTER TABLE trail_evals ADD COLUMN results TEXT NOT NULL DEFAULT ''")
+			return err
+		}); err != nil {
+			return fmt.Errorf("adding eval results: %w", err)
 		}
 	}
 	return nil

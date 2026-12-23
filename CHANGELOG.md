@@ -32,6 +32,16 @@ flags and file formats.
 - **`trace trail gate --strict`** passes only with proof, and `trace trail eval`
   records whether the files matched the commit. `--isolated` runs a check in a
   temporary checkout.
+- **Tests of the changed code.** `trace verify` lists each function a change
+  touched and says whether a test that uses it passed on exactly this commit,
+  which test that is and why it was selected. `trace trail eval --report` records
+  the results of `go test -json`, JUnit XML, Jest, Vitest and Mocha; in CI,
+  `trace verify --tests` and the action's `test-reports` read the reports a job
+  already wrote. An unrelated pass, a skipped test or an edited test file proves
+  nothing. See [tests of the changed code](docs/cli.md#tests-of-the-changed-code).
+- **`require-relevant-tests [GLOB]`** in `.trace-policy` asks for such a pass for
+  every changed function. `require-tests-on-ai-impact`, which only looks for a
+  changed test file, still works as before.
 - **One reference for a turn everywhere.** `why`, `blame`, `show`, `verify` and
   pull request reports name the turn as `trace://turn/ID` (`turn_id` in JSON).
   Unlike a step number it is the same in every clone. `trace show`, `anchor` and
@@ -39,7 +49,8 @@ flags and file formats.
 - **`trace revert TURN`** takes back what one agent turn changed and keeps all
   later work, yours and other agents'. It previews the exact patch, can make the
   change in a separate worktree or on a new branch, refuses when later edits
-  overlap, and will not apply a preview that is out of date.
+  overlap, and will not apply a preview that is out of date. It names the
+  functions that change, who calls them and the tests that can reach them.
 - **`trace resume --preview`** shows the plan and the handoff and changes nothing.
 - **How a line's author is known.** `trace why`, `blame`, `verify`, commit notes
   and the MCP tools now carry the evidence: a tool call named the file, or the
@@ -109,6 +120,8 @@ flags and file formats.
   recorded once.
 - `trace session stop` no longer credits later edits to the session it ends.
 - `trace why` and `trace blame` follow a file that was renamed without a commit.
+- SARIF from `trace policy check` describes every rule. A broken `require-check`
+  pointed at the description of another one.
 - With `TRACE_AUTO_CLEANUP_WORKTREES=1`, only the end of a main session cleans up
   its worktree, not the end of a subagent.
 - The pull request action no longer accepts an approval from someone without a

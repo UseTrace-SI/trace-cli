@@ -27,9 +27,18 @@ type Conflict struct {
 	Reason string `json:"reason"`
 }
 
+// Lines is a part of the current text, both ends included. End is before
+// Start where lines are only put back.
+type Lines struct {
+	Start int `json:"start"`
+	End   int `json:"end"`
+}
+
 // Result is a text without the change.
 type Result struct {
 	Text string
+	// Lines are the parts of the current text that change.
+	Lines []Lines
 	// Removed and Restored count the lines taken out and put back.
 	Removed, Restored int
 	// Adjacent is true when a later edit is directly next to the change.
@@ -46,10 +55,11 @@ func Invert(before, after string, later []string, current string) (Result, []Con
 		b, a := splitLines(before), splitLines(after)
 		pairs, ok := why.Align(b, a, false)
 		if !ok {
-			return Result{Text: before, Removed: len(a), Restored: len(b)}, nil
+			return Result{Text: before, Lines: []Lines{{1, len(a)}}, Removed: len(a), Restored: len(b)}, nil
 		}
 		r := Result{Text: before}
 		for _, bl := range blocks(pairs, len(b)) {
+			r.Lines = append(r.Lines, Lines{bl.afterStart + 1, bl.afterEnd})
 			r.Removed += bl.afterEnd - bl.afterStart
 			r.Restored += bl.beforeEnd - bl.beforeStart
 		}
@@ -148,6 +158,7 @@ func invertAligned(before string, states []string, turnFromEnd, laterFromEnd boo
 		out.WriteString(strings.Join(cur[done:start], ""))
 		out.WriteString(strings.Join(b[bl.beforeStart:bl.beforeEnd], ""))
 		done = end
+		r.Lines = append(r.Lines, Lines{start + 1, end})
 		r.Removed += end - start
 		r.Restored += bl.beforeEnd - bl.beforeStart
 	}

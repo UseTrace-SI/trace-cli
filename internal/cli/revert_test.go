@@ -7,8 +7,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/UseTrace-SI/trace-cli/internal/fakebin"
 )
 
 func (p *pullRequest) revert(args ...string) (revertReport, string, error) {
@@ -141,5 +144,69 @@ func TestRevertCommand(t *testing.T) {
 	}
 	if r, _, err := p.revert(p.badTurn, "--rev", "HEAD"); err != nil || r.Status != "clean" || r.ID != "" {
 		t.Fatalf("at the commit before the later edit: %+v %v", r, err)
+	}
+}
+
+// The preview names the code that changes, who uses it and the tests to run,
+// as they are where the change would be made.
+func TestRevertNamesTheUsersOfTheCode(t *testing.T) {
+	p := newPullRequest(t)
+	log := filepath.Join(t.TempDir(), "args")
+	answer := func(body string) {
+		t.Helper()
+		t.Setenv("TRACE_GRAPH_BIN", fakebin.Script(t, t.TempDir(), "trace-graph", "#!/bin/sh\necho \"$*\" >> '"+filepath.ToSlash(log)+"'\n"+body+"\n"))
+	}
+	asked := func() []string {
+		t.Helper()
+		b, err := os.ReadFile(log)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		if err := os.RemoveAll(log); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Fields(string(b))
+	}
+	answer(`cat <<'X'
+{"protocol":1,"changed":[{"file":"billing/retry.go","name":"Retry","kind":"func","line":3,"changed_lines":[{"start":4,"end":4}],"language":"go","call_targets":"types",
+"callers":[{"file":"billing/charge.go","name":"Charge","kind":"func","line":9,"evidence":"typed","distance":1},{"file":"api/pay.go","name":"Pay","kind":"func","line":2,"evidence":"typed","distance":2}],"caller_count":2,
+"tests":[{"test":"t1","evidence":"typed","distance":2,"how":"reaches it through Charge"}],"test_count":5}],
+"tests":[{"id":"t1","scope":"test","file":"billing/charge_test.go","line":7,"name":"TestCharge","runner":"go"}],"skipped":[{"file":"notes.md","reason":"unsupported_language"}]}
+X`)
+	r, text, err := p.revert(p.badTurn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Affected) != 1 || r.Affected[0].CallerCount != 2 || len(r.Affected[0].Tests) != 1 || r.Files[0].Lines[0].Start != 4 {
+		t.Fatalf("affected: %+v, files %+v", r.Affected, r.Files)
+	}
+	for _, want := range []string{"Retry (billing/retry.go:3), used by Charge (billing/charge.go:9) and 1 more\n", "TestCharge (billing/charge_test.go:7) reaches it through Charge; known from types\n", "and 4 more tests\n", "Not read by Trace Graph: notes.md\n"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the preview lacks %q:\n%s", want, text)
+		}
+	}
+	if args := asked(); len(args) < 2 || args[len(args)-1] != "billing/retry.go:4-4" || slices.Contains(args, "--rev") {
+		t.Errorf("asked %q", args)
+	}
+
+	// On a branch the lines are those of the commit it starts from.
+	branch, _, err := p.revert(p.badTurn, "--branch", "undo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(branch.Worktree) })
+	if args := asked(); len(branch.Affected) != 1 || !strings.Contains(strings.Join(args, " "), "--rev "+p.b+" -- billing/retry.go:4-4") {
+		t.Errorf("asked %q", args)
+	}
+
+	// An old index must not look like code that nobody uses.
+	answer(`echo 'Error: billing/retry.go changed since it was indexed' >&2; exit 1`)
+	r, text, err = p.revert(p.badTurn)
+	if err != nil || r.Affected != nil || r.AffectedProblem == "" || !strings.Contains(text, "Who uses this code and which tests to run is not known: the file changed since Trace Graph indexed it") {
+		t.Errorf("with an old index: %v %+v\n%s", err, r, text)
+	}
+	asked()
+	if r, _, err = p.revert(p.badTurn, "--apply", "--expect-plan", r.ID); err != nil || !r.Applied || len(asked()) > 0 {
+		t.Errorf("--apply: %+v %v", r, err)
 	}
 }

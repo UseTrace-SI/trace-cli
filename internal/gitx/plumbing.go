@@ -192,6 +192,25 @@ func PatchID(root, sha string) (string, error) {
 	return fields[0], nil
 }
 
+// FilesAt lists the paths of the files at a commit.
+func FilesAt(ctx context.Context, root, sha string) ([]string, error) {
+	const limit = 128 << 20
+	if !ValidSHA(sha) {
+		return nil, errors.New("invalid commit")
+	}
+	out, truncated, err := boundedOutput(gitCommandContext(ctx, root, "ls-tree", "-r", "-z", "--full-tree", "--name-only", sha), limit)
+	if err != nil {
+		return nil, fmt.Errorf("listing the files of a commit: %w", err)
+	}
+	if truncated {
+		return nil, fmt.Errorf("the names of the commit's files take more than %d MiB", limit>>20)
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00"), nil
+}
+
 // IsAncestor reports whether a is an ancestor of (or equal to) b.
 func IsAncestor(root, a, b string) bool {
 	if !ValidSHA(a) || !ValidSHA(b) {

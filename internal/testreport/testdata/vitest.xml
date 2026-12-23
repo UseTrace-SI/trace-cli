@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="7" failures="1" errors="0" time="0.075203773">
+    <testsuite name="vit/pay.test.mjs" timestamp="2026-12-22T23:34:36.670Z" hostname="runner" tests="7" failures="1" errors="0" skipped="2" time="0.075203773">
+        <testcase classname="vit/pay.test.mjs" name="pay &gt; retry &gt; doubles &gt; once" time="0.027834236">
+        </testcase>
+        <testcase classname="vit/pay.test.mjs" name="pay &gt; retry &gt; gives 1 for 2" time="0.000439064">
+        </testcase>
+        <testcase classname="vit/pay.test.mjs" name="pay &gt; retry &gt; gives 2 for 4" time="0.000292224">
+        </testcase>
+        <testcase classname="vit/pay.test.mjs" name="pay &gt; retry &gt; later" time="0">
+            <skipped/>
+        </testcase>
+        <testcase classname="vit/pay.test.mjs" name="pay &gt; retry &gt; one day" time="0">
+            <skipped/>
+        </testcase>
+        <testcase classname="vit/pay.test.mjs" name="pay &gt; retry &gt; is broken" time="0.043691382">
+            <failure message="expected 2 to be 3 // Object.is equality" type="AssertionError">
+AssertionError: expected 2 to be 3 // Object.is equality
+
+- Expected
++ Received
+
+- 3
++ 2
+
+ ❯ eq vit/pay.test.mjs:1:144
+ ❯ vit/pay.test.mjs:8:29
+            </failure>
+        </testcase>
+        <testcase classname="vit/pay.test.mjs" name="stands alone" time="0.000303612">
+        </testcase>
+    </testsuite>
+</testsuites>

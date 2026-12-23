@@ -5,17 +5,21 @@ package policy
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/UseTrace-SI/trace-cli/internal/companions"
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
 	"github.com/UseTrace-SI/trace-cli/internal/interop"
 	"github.com/UseTrace-SI/trace-cli/internal/notesig"
+	"github.com/UseTrace-SI/trace-cli/internal/relevant"
 	"github.com/UseTrace-SI/trace-cli/internal/report"
 	"github.com/UseTrace-SI/trace-cli/internal/verify"
 )
@@ -39,6 +43,9 @@ const (
 	// RequireCheck names a check that must have passed on the range's last
 	// commit.
 	RequireCheck = "require-check"
+	// RequireRelevantTests asks for each changed piece of code that a test
+	// which uses it passed on the range's last commit.
+	RequireRelevantTests = "require-relevant-tests"
 )
 
 // GraphImpactSymbol describes the transitive caller blast radius of one
@@ -114,6 +121,7 @@ func (r Rule) String() string {
 //	forbid-model MODEL-PATTERN [GLOB]
 //	require-review GLOB
 //	require-check NAME (the rest of the line; names may contain spaces)
+//	require-relevant-tests [GLOB]
 func Parse(data []byte) ([]Rule, error) {
 	if len(data) > MaxBytes {
 		return nil, fmt.Errorf("%s is larger than %d bytes", File, MaxBytes)
@@ -172,7 +180,7 @@ func Parse(data []byte) ([]Rule, error) {
 			}
 			r.Count = n
 			args = args[1:]
-		case RequireTestsOnAIImpact:
+		case RequireTestsOnAIImpact, RequireRelevantTests:
 			if len(args) > 1 {
 				return nil, bad("use: %s [GLOB]", r.Kind)
 			}
@@ -292,6 +300,11 @@ func Load(root, rev string) ([]Rule, error) {
 	return Parse([]byte(data))
 }
 
+// Has reports whether rules include one of this kind.
+func Has(rules []Rule, kind string) bool {
+	return slices.ContainsFunc(rules, func(r Rule) bool { return r.Kind == kind })
+}
+
 // RequiredChecks lists the checks require-check rules name, in file order.
 func RequiredChecks(rules []Rule) []string {
 	var names []string
@@ -312,6 +325,8 @@ type Violation struct {
 	Path       string `json:"path,omitempty"`
 	StartLine  int    `json:"start_line,omitempty"`
 	EndLine    int    `json:"end_line,omitempty"`
+	// Action says what would satisfy the rule, when one step is known.
+	Action string `json:"action,omitempty"`
 }
 
 // Input is what a check reads.
@@ -339,6 +354,11 @@ type Input struct {
 	Checks       []verify.Run
 	ChecksLoaded bool
 	CheckOptions verify.Options
+	// Tests says for the changed code which of its tests ran, as
+	// require-relevant-tests rules need it. Without it, TestsProblem says
+	// why it is not known.
+	Tests        *relevant.Report
+	TestsProblem string
 }
 
 // Result is the outcome of a check.
@@ -564,6 +584,9 @@ func Check(rules []Rule, in Input) (Result, error) {
 				x.Commit = in.Tip
 				res.Violations = append(res.Violations, x)
 			}
+		case RequireRelevantTests:
+			// An approval is not a test result, so Approved does not count.
+			res.Violations = append(res.Violations, untested(rule, in, v)...)
 		case ProtectAgentConfigs:
 			if in.Approved {
 				continue
@@ -583,6 +606,46 @@ func Check(rules []Rule, in Input) (Result, error) {
 	}
 	res.Passed = len(res.Violations) == 0
 	return res, nil
+}
+
+// untested lists the changed code under rule's glob without a test that uses
+// it and passed. What could not be analyzed counts as such, except files in
+// which there is nothing to call, such as documents.
+func untested(rule Rule, in Input, v func(string) Violation) []Violation {
+	if in.Tests == nil {
+		return []Violation{v("which tests use the changed code is not known: " + cmp.Or(in.TestsProblem, "nothing was analyzed"))}
+	}
+	var out []Violation
+	add := func(file string, lines []companions.CodeLines, message, action string) {
+		x := v(message)
+		x.Commit, x.Path, x.Action = in.Tip, file, action
+		if len(lines) > 0 {
+			x.StartLine, x.EndLine = lines[0].Start, max(lines[0].Start, lines[0].End)
+		}
+		out = append(out, x)
+	}
+	for _, c := range in.Tests.Code {
+		if !c.State.Proven() && Match(rule.Glob, c.File) {
+			add(c.File, c.ChangedLines, c.Title()+" is not tested on this commit: "+c.Reason, c.Action)
+		}
+	}
+	for _, s := range in.Tests.NotAnalyzed {
+		why := ""
+		switch s.Reason {
+		case "unsupported_language":
+			continue
+		case "excluded":
+			why = "Trace Graph is set not to read it"
+		case "binary":
+			why = "Git treats it as binary"
+		default:
+			why = "the change is too large"
+		}
+		if Match(rule.Glob, s.File) {
+			add(s.File, s.Lines, "its tests are not known: "+why, "check the tests of "+s.File+" yourself, or leave it out of the rule's path")
+		}
+	}
+	return out
 }
 
 var protectedAgentConfigGlobs = []string{

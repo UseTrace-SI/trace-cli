@@ -69,19 +69,28 @@ case ${PR_APPROVED:-auto} in
   *) echo '[]' > "$evidence/reviews.json" ;;
 esac
 if [ -n "${PR_SELF_CHECK:-}" ]; then set -- "$@" --self-check "$PR_SELF_CHECK"; fi
+# Test reports count only for the commit they were made from: the merge of the
+# pull request with its base, unless the workflow says otherwise.
+if [ -n "${PR_TESTS:-}" ]; then
+  tested=${PR_TESTS_COMMIT:-}
+  if ! valid_sha "$tested"; then note "invalid commit '$tested' for the test reports"; exit 1; fi
+  if git cat-file -e "$tested^{commit}" 2>/dev/null || git fetch --quiet --no-tags "$remote" "$tested"; then
+    while IFS= read -r path; do
+      if [ -n "$path" ]; then set -- "$@" --tests "$path"; fi
+    done <<EOF
+$PR_TESTS
+EOF
+    set -- "$@" --tests-commit "$tested"
+  else
+    note "commit $tested cannot be read, so its test reports are left out"
+  fi
+fi
 
-run_verify() {
-  code=0
-  "$TRACE" verify --rev "$base..$head" --github "$evidence" "$@" || code=$?
-  if [ "$code" -ne 0 ] && [ "$code" -ne 2 ]; then note "the verification failed to run" >&2; exit 1; fi
-}
-run_verify "$@" --format json > "$json"
-run_verify "$@" --format markdown > "$report"
+code=0
+"$TRACE" verify --rev "$base..$head" --github "$evidence" --save "$out" "$@" || code=$?
+if [ "$code" -ne 0 ] && [ "$code" -ne 2 ]; then note "the verification failed to run"; exit 1; fi
 readiness=$(jq -r .readiness "$json")
 policy_status=$(jq -r 'if .policy_status == "none" then "skipped" else .policy_status end' "$json")
-
-if [ "$policy_status" != skipped ]; then run_verify "$@" --format sarif > "$sarif"; fi
-run_verify "$@"
 
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
   {
