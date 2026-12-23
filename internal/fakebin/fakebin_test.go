@@ -37,3 +37,32 @@ func TestStandInRejectsAMissingArgument(t *testing.T) {
 		t.Fatalf("exit = %d, want 2", code)
 	}
 }
+
+func TestScriptRunsWithItsArgumentsInputAndExitCode(t *testing.T) {
+	dir := t.TempDir()
+	Script(t, dir, "agent", "exit 1\n")
+	Script(t, dir, "agent", "#!/bin/sh\nprintf '<%s>' \"$@\"\n/bin/cat\nexit 7\n")
+	t.Setenv("PATH", dir)
+	args := []string{"a b", "*", `C:\x "y"`, "it's", "/repo", "", "two\nlines"}
+	cmd := exec.Command("agent", args...)
+	cmd.Stdin = strings.NewReader("input")
+	out, err := cmd.Output()
+	if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 7 {
+		t.Fatalf("exit: %v", err)
+	}
+	if want := "<" + strings.Join(args, "><") + ">input"; string(out) != want {
+		t.Fatalf("output = %q, want %q", out, want)
+	}
+}
+
+func TestGitPathFindsGitAndTheFakes(t *testing.T) {
+	dir := t.TempDir()
+	Script(t, dir, "agent", "exit 0\n")
+	t.Setenv("PATH", GitPath(t, dir))
+	if out, err := exec.Command("git", "--version").CombinedOutput(); err != nil {
+		t.Fatalf("git: %v: %s", err, out)
+	}
+	if err := exec.Command("agent").Run(); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -7,6 +7,8 @@ lists every integration, how to enable it and what is known about its limits.
 - [Status labels](#status-labels)
 - [Ways to enable an agent](#ways-to-enable-an-agent)
 - [All integrations](#all-integrations)
+- [Live checks](#live-checks)
+- [What each integration records](#what-each-integration-records)
 - [Verified agents](#verified-agents)
 - [Preview agents with hooks, plugins or extensions](#preview-agents-with-hooks-plugins-or-extensions)
 - [Preview SDK and scripting bridges](#preview-sdk-and-scripting-bridges)
@@ -17,12 +19,16 @@ lists every integration, how to enable it and what is known about its limits.
 
 | Label | Meaning |
 | --- | --- |
-| Verified | The integration passed live capture with the real agent. [Status](status.md#agent-integrations) lists exactly what was covered and what was not |
-| Preview | The integration is covered by offline tests only: recorded payloads, the golden tests that run the built binary, and the isolated runs noted on this page. Behavior with the live agent has not been verified, so expect gaps |
+| Verified | The latest live run with the real agent passed, and its receipt is recorded. [Live checks](#live-checks) lists the versions, and [status](status.md#agent-integrations) what was not covered |
+| Preview | No live run is recorded. The integration is covered by offline tests only: recorded payloads, the golden tests that run the built binary, and the isolated runs noted on this page. Expect gaps |
+| Failing | The latest live run failed |
 
-The labels come from each adapter's `Capabilities()` in
-`internal/adapters`. An adapter becomes Verified only after live verification;
-see [adding an agent](adding-an-agent.md).
+Nobody sets these labels by hand. They follow from the acceptance records in
+`internal/capability/acceptance.json`, which come from receipts of
+`scripts/live_acceptance.py`. What an integration records is stated by its
+adapter's `Capabilities()` and checked against its recorded payloads.
+[`capabilities.json`](capabilities.json) has all of it in one file, and
+`trace agent show [NAME]` prints it.
 
 ## Ways to enable an agent
 
@@ -62,46 +68,113 @@ Notes that apply to every integration:
 
 ## All integrations
 
-The table is generated from the adapter registry
-(`internal/adapters/registry.go`). "Launch" means `trace fork` and
-`trace resume` can start the agent; "review" means `trace review` can run it
-as a reviewer.
+This table and the next two are generated from the manifest. "Launch" means
+`trace fork` and `trace resume` can start the agent; "review" means
+`trace review` can run it as a reviewer. OpenHands needs an existing
+`.openhands/hooks.json` for one repository, and Zoo Code is set up as a
+generated VS Code extension.
 
-| Agent | `--agent` name | Status | One repository | Every repository | Other |
-| --- | --- | --- | --- | --- | --- |
-| Claude Code | `claude-code` | Verified | Yes | Yes | Launch, review |
-| Codex | `codex` | Verified | Yes | Yes | Launch, review |
-| Cursor Agent | `cursor` | Preview | Yes | Yes | Launch |
-| Windsurf Cascade | `windsurf` | Preview | Yes | Yes | |
-| Copilot CLI | `copilot` | Preview | Yes | Yes | |
-| Qwen Code | `qwen` | Preview | Yes | Yes | |
-| Factory Droid | `factory` | Verified | Yes | Yes | |
-| Amp | `amp` | Preview | Yes | Yes | |
-| Pi | `pi` | Preview | Yes | Yes | |
-| Oh My Pi | `omp` | Preview | Yes | Yes | |
-| Kilo | `kilo` | Preview | Yes | Yes | |
-| OpenCode | `opencode` | Verified | Yes | Yes | |
-| OpenClaude | `openclaude` | Preview | Yes | Yes | |
-| Kiro | `kiro` | Preview | Yes | Yes | |
-| Kimi Code CLI | `kimi` | Preview | No | Yes | |
-| Auggie | `auggie` | Preview | No | Yes | |
-| OpenHands CLI | `openhands` | Preview | Yes, into an existing `.openhands/hooks.json` | Yes | |
-| Cline CLI | `cline` | Preview | Yes | Yes | |
-| Poolside | `poolside` | Preview | No | Yes | |
-| Hermes | `hermes` | Preview | No | Yes | |
-| Zoo Code | `zoo` | Preview | No | Yes, as a generated VS Code extension | |
-| Antigravity CLI | `agy` | Verified | Yes | No | Launch |
-| Grok Build | `grok` | Preview | Yes | No | |
-| Goose | `goose` | Preview | Yes | No | |
-| LangGraph | `langgraph` | Preview | Yes, as a Python callback | No | |
-| CrewAI | `crewai` | Preview | Yes, as a Python listener | No | |
-| Aider | `aider` | Preview | Yes, as a Python bridge | No | `trace run aider`, review |
-| Codebuff | `codebuff` | Preview | Yes, as an SDK wrapper | No | |
-| Continue | `continue` | Preview | No | No | `trace run continue`, review |
-| Mistral Vibe | `vibe` | Preview | No | No | `trace run vibe`, review |
-| Crush | `crush` | Preview | No | No | `trace run crush`, review |
+<!-- generated:list -->
+| Agent | `--agent` name | Kind | Live check | One repository | Every repository | Other |
+| --- | --- | --- | --- | --- | --- | --- |
+| Claude Code | `claude-code` | Agent | Verified | Yes | Yes | launch, review |
+| Codex | `codex` | Agent | Verified | Yes | Yes | launch, review |
+| Cursor Agent | `cursor` | Agent | Preview | Yes | Yes | launch |
+| Windsurf Cascade | `windsurf` | Agent | Preview | Yes | Yes |  |
+| Copilot CLI | `copilot` | Agent | Preview | Yes | Yes |  |
+| Qwen Code | `qwen` | Agent | Preview | Yes | Yes |  |
+| Factory Droid | `factory` | Agent | Verified | Yes | Yes |  |
+| Amp | `amp` | Agent | Preview | Yes | Yes |  |
+| Pi | `pi` | Agent | Preview | Yes | Yes |  |
+| Oh My Pi | `omp` | Agent | Preview | Yes | Yes |  |
+| Kilo | `kilo` | Agent | Preview | Yes | Yes |  |
+| OpenCode | `opencode` | Agent | Verified | Yes | Yes |  |
+| OpenClaude | `openclaude` | Agent | Preview | Yes | Yes |  |
+| Kiro | `kiro` | Agent | Preview | Yes | Yes |  |
+| Kimi Code CLI | `kimi` | Agent | Preview | No | Yes |  |
+| Auggie | `auggie` | Agent | Preview | No | Yes |  |
+| OpenHands CLI | `openhands` | Agent | Preview | Yes | Yes |  |
+| Cline CLI | `cline` | Agent | Preview | Yes | Yes |  |
+| Poolside | `poolside` | Agent | Preview | No | Yes |  |
+| Hermes | `hermes` | Agent | Preview | No | Yes |  |
+| Zoo Code | `zoo` | Agent | Preview | No | Yes |  |
+| Antigravity CLI | `agy` | Agent | Verified | Yes | No | launch |
+| Grok Build | `grok` | Agent | Preview | Yes | No |  |
+| Goose | `goose` | Agent | Preview | Yes | No |  |
+| LangGraph | `langgraph` | Bridge in your code | Preview | Yes | No |  |
+| CrewAI | `crewai` | Bridge in your code | Preview | Yes | No |  |
+| Continue | `continue` | Launcher | Preview | No | No | `trace run continue`, review, import |
+| Mistral Vibe | `vibe` | Launcher | Preview | No | No | `trace run vibe`, review |
+| Crush | `crush` | Launcher | Preview | No | No | `trace run crush`, review |
+| Aider | `aider` | Bridge in your code | Preview | Yes | No | `trace run aider`, review, import |
+| Codebuff | `codebuff` | Bridge in your code | Preview | Yes | No |  |
+<!-- /generated:list -->
 
-`cursor` refers to Cursor Agent CLI and `agy` to Antigravity CLI.
+`cursor` refers to Cursor Agent CLI and `agy` to Antigravity CLI. Trace also
+records Git commits and rewrites through its own hooks, and any
+[Agent Client Protocol](#agent-client-protocol-editors) agent.
+
+## Live checks
+
+A live check runs the installed agent in a throwaway repository and looks for
+a completed turn, the file it changed and a snapshot. It does not cover
+interruption, resume, subagents or handoff. "No receipt" means that nothing is
+recorded for that system, not that it fails.
+
+<!-- generated:live -->
+| Agent | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| Claude Code | Passed 2026-12-22 with version 2.1.355, Trace 0.0.3 (published build) | No receipt | No receipt |
+| Codex | Passed 2026-12-21 with version 0.178.0, Trace 0.0.3 (build before the release, `fed4c3d`) | No receipt | No receipt |
+| Factory Droid | Passed 2026-12-22 with version 1.38.1, Trace 0.0.3 (published build) | No receipt | No receipt |
+| OpenCode | Passed 2026-12-22 with version 2.5.1, Trace 0.0.3 (published build) | No receipt | No receipt |
+| Antigravity CLI | Passed 2026-12-22 with version 1.6.1, Trace 0.0.3 (published build) | No receipt | No receipt |
+<!-- /generated:live -->
+
+## What each integration records
+
+Yes, partial or no. Without files per tool ("partial" under tools), a turn's
+files come from a scan of the working tree. A partial snapshot means that the
+agent sends events through a queue or asynchronously, so a turn can be missed
+or include changes of the next one; line attribution is as reliable as the
+snapshots. Every recorded turn can be restored with `trace rewind` and handed
+to another agent with `trace resume`.
+
+<!-- generated:records -->
+| Agent | Prompt | Tools and files | Files read | Response | Subagents | Tokens | Snapshot per turn | Main limit |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Claude Code | Yes | Yes | Yes | Yes | Partial | Yes | Yes | Files that shell commands write are credited by the time the command ran. Edits made by subagents are credited to the parent's turn. |
+| Codex | Yes | Partial | Partial | Yes | Yes | Yes | Yes | Codex names the files of its patches, but not those its shell commands write: these are credited by the time the command ran. Sessions started with --ephemeral are not recorded. |
+| Cursor Agent | Yes | Yes | Yes | Yes | Partial | Partial | Yes | Records local workspaces with one folder. Cursor's cloud agents do not run user hooks. |
+| Windsurf Cascade | Yes | Yes | Yes | Yes | No | No | Partial | Cascade sends its response asynchronously, so a turn can close late. |
+| Copilot CLI | Yes | Yes | Yes | No | No | Partial | Yes | Copilot's hooks do not include the final response. |
+| Qwen Code | Yes | Yes | Yes | Yes | No | No | Yes | Events from subagents are ignored. |
+| Factory Droid | Yes | Yes | Yes | Partial | Partial | Partial | Yes | The text of subagents is recorded; the main agent's final response is not. |
+| Amp | Yes | Yes | No | Yes | No | No | Partial | Events wait in a queue that can lose some when it fills or Amp exits. |
+| Pi | Yes | Yes | Yes | Yes | No | No | Partial | Events wait in a queue that can lose some when it fills or Pi exits. |
+| Oh My Pi | Yes | Yes | Yes | Yes | No | No | Partial | Events wait in a queue that can lose some when it fills or the agent exits. |
+| Kilo | Yes | Yes | Yes | Yes | No | No | Partial | Events wait in a queue that can lose some when it fills or Kilo exits. |
+| OpenCode | Yes | Yes | Yes | Yes | No | Yes | Yes | Verified in one repository, where Trace reads OpenCode's database. The user-wide plugin queues events and is not verified. |
+| OpenClaude | Yes | Yes | No | Yes | Partial | No | Yes | Edits made by subagents are credited to the parent's turn. |
+| Kiro | Yes | Yes | Yes | Yes | No | No | Yes | Covers Kiro CLI V3 only. |
+| Kimi Code CLI | Yes | Yes | Yes | Yes | Partial | No | Yes | Edits made by subagents are credited to the parent's turn. |
+| Auggie | Yes | Yes | Yes | Yes | No | No | Partial | Prompt and stop hooks run asynchronously and can arrive out of order. Sessions over several Git worktrees are skipped. |
+| OpenHands CLI | Yes | Yes | Yes | No | No | No | Yes | A project hooks file must already exist to enable one repository. |
+| Cline CLI | Yes | Yes | Yes | Yes | No | No | Partial | Lifecycle hooks may run asynchronously. The VS Code and JetBrains extensions are not covered. |
+| Poolside | Yes | Yes | Yes | No | No | No | Partial | Pool sends no event for a cancelled turn or the end of a session. |
+| Hermes | Yes | Yes | Yes | Yes | No | No | Partial | Needs TRACE_HERMES_REPO, and events wait in a queue that can lose some. |
+| Zoo Code | Partial | Partial | No | Yes | No | No | Partial | The prompt is the task's original text; feedback in the middle of a task joins the same turn. |
+| Antigravity CLI | Yes | Yes | Yes | Yes | No | No | Yes | Print mode (agy -p) exits before its last hooks, so that turn stays open. |
+| Grok Build | Yes | Yes | Yes | Yes | No | No | Yes | Needs folder trust in Grok. |
+| Goose | Yes | Yes | Yes | Yes | No | No | Yes | One repository at a time; there is no user-level setup. |
+| LangGraph | Yes | Partial | No | No | No | No | Partial | Records root graph runs. Events wait in a thread that is lost when the process exits early. |
+| CrewAI | Yes | Partial | No | No | No | No | Partial | Records each crew run as one turn, not each agent in the crew. |
+| Continue | Yes | Partial | No | No | No | No | Yes | Records only what `trace run continue` starts. |
+| Mistral Vibe | Yes | Partial | No | Partial | No | No | Yes | Records only what `trace run vibe` starts; its output is kept when it is not a terminal. |
+| Crush | Yes | Partial | No | No | No | No | Yes | Records only what `trace run crush` starts. |
+| Aider | Yes | Partial | No | Partial | No | No | Partial | Covers Coder.run calls through the Python bridge and what `trace run aider` starts, not interactive sessions. |
+| Codebuff | Yes | Partial | No | No | No | No | Partial | Covers SDK run calls through the wrapper, not interactive sessions. |
+<!-- /generated:records -->
 
 ## Verified agents
 
@@ -119,22 +192,36 @@ Claude Code 2.1.312 ran identical user and project SessionStart commands once
 in an isolated offline startup test, including with different matching groups;
 other lifecycle events and versions remain unverified.
 
-Claude Code hooks scan and close open turns on API failure or session end,
-without treating subagent lifecycle events as the parent turn's end. Refresh
-existing hooks with `trace setup --agent claude-code` or
-`trace agent add claude-code`.
+Trace installs hooks for prompts, tools that can change files (its edit tools,
+`Bash`, `PowerShell`, `REPL` and MCP tools) including failed ones, subagents,
+the end of a turn, API failures and the end of a session, and `Interrupt` with
+Claude Code 2.1.335 or newer, which has it. A subagent's end does not end the
+parent's turn. Releases up to 0.0.3 installed fewer hooks: refresh them with
+`trace setup --agent claude-code` or `trace agent add claude-code`.
 
-The daemon reads newly appended assistant records from the session transcript
-at turn end, and the Stop hook supplies the final assistant message when the
-transcript has not caught up yet.
+The daemon reads newly appended records from the session transcript at turn end:
+messages, tokens (once for each model request) and when each tool call ran. The
+Stop hook supplies the final assistant message when the transcript has not
+caught up yet. The transcript also shows how a turn ended whose Stop hook never
+came.
+
+Limits: a hook names the files Claude's own edit tools change, not those a
+shell command writes, so these are credited by the time the command ran. There
+is no hook when Claude Code is killed, when a running tool is cancelled, or when
+a turn is interrupted by a queued message; the transcript is used instead.
+Edits by a subagent are credited to the parent's turn.
 
 ### Codex
 
 `trace init --agent codex` enables Codex in one repository by reading Codex's
-own session rollout files. Rollout capture distinguishes generated
-AGENTS/environment messages from the actual user prompt and closes
-interrupted turns before recording a resumed request. Codex `--ephemeral`
-sessions do not write a rollout file and are outside this capture mode.
+own session files (rollouts). Trace distinguishes generated AGENTS/environment
+messages from the actual user prompt and closes interrupted turns before
+recording a resumed request. From these files come the model, the tokens, the
+files of each patch and when each command ran; Codex 0.174 to 0.179 list them,
+older versions only name the calls. A subagent's file is recorded as part of
+the parent's work, without the copy of the parent's history that Codex puts at
+its start. Codex `--ephemeral` sessions do not write a session file and are
+outside this capture mode.
 
 `trace setup --agent codex` installs user-level hooks in
 `$CODEX_HOME/hooks.json` when `CODEX_HOME` names an existing directory, or
@@ -152,20 +239,88 @@ The project transcript poller also uses the `CODEX_HOME` inherited by its
 daemon; restart that daemon after switching profiles. While both sources run,
 the daemon favors hook events after observing that event kind for the same
 session and tool name, while retaining transcript context and fallback for
-kinds not yet observed. Context and events that reach the poller first can
-still overlap, and changing hook trust during a session may require a daemon
-restart for transcript fallback. This per-kind preference is kept in daemon
+kinds not yet observed. The end of a turn is always taken from both, because a
+hook can be lost; the second report changes nothing. Context and events that
+reach the poller first can still overlap, and changing hook trust during a
+session may require a daemon restart for transcript fallback. This per-kind preference is kept in daemon
 memory for 24 hours after the session's last hook event, and is cleared by the
 session's end hook or a daemon restart; transcript events after that are
 recorded again. Events that arrive after a session ended, for example rollout
 lines read after Codex's session-end hook, continue the same recorded session
 instead of creating a second one.
 
+### Factory Droid
+
+`trace setup --agent factory` installs user-level hooks in
+`~/.factory/hooks.json`, or merges into existing hooks in
+`~/.factory/settings.json` if there is no standalone file. Remove them with
+`trace setup --agent factory --remove`. Project setup uses
+`.factory/hooks.json`, or existing hooks in `.factory/settings.json`.
+
+Hooks route events using `FACTORY_PROJECT_DIR` when available, and otherwise
+the session working directory. They capture available subagent text, idle
+notifications close cancelled turns, and open turns are closed at session end.
+Matching Trace project hooks take precedence to avoid duplicate events. If a
+legacy `.factory/hooks/hooks.json` exists, migrate it with Droid's hooks
+manager before installing Trace. Refresh existing hooks with
+`trace setup --agent factory` or `trace agent add factory`; rerunning project
+setup adds the cancellation hook to existing installations. Interrupted and
+resumed sessions, subagents and project/global overlap have not been checked
+live.
+
+### OpenCode
+
+`trace setup --agent opencode` installs v1 and v2 observer plugins in
+`~/.config/opencode/plugins/` (or the corresponding
+`$XDG_CONFIG_HOME/opencode` or `$OPENCODE_CONFIG_DIR` path) for local Git
+repositories. Restart the OpenCode server and confirm the relevant plugin
+loads; remove both with `trace setup --agent opencode --remove`.
+
+The v1 observer records non-synthetic prompt text, supported tools and session
+idle; another prompt while the session is active is not recorded separately.
+It skips repositories with the Trace project database poller enabled.
+
+The v2 observer tracks admitted user inputs and starts a turn when OpenCode
+reports delivery. A later delivered prompt closes the preceding turn, and
+execution success, failure or interruption closes an active turn; each close
+requests an edit scan. Cancelled or synthetic inputs do not start turns. The
+v2 observer captures completed assistant text and reasoning, successful read
+paths, and supported edit, write, shell and patch tool names; raw tool
+arguments and results are not forwarded. Event delivery and hook forwarding
+are asynchronous, so snapshots can lag, delivery can be lost, and bounded
+in-memory tracking may omit inputs when its limits are reached. Remote
+servers, session moves and live turn capture remain unverified.
+
+`trace init --agent opencode` enables the per-repository database poller
+instead; this is the path verified live. It reads both the OpenCode 1.x tables
+(`session`, `message`, `part`) and the 2.x tables (`session_v2`,
+`session_message`, `session_part`), where the user message carries the prompt
+and an idle message ends the turn. It is separate, opens the OpenCode database read-only, retries
+while the database schema is being created and tolerates updates arriving up
+to one minute out of timestamp order. It may duplicate v2 events; remove that
+project integration with `trace agent remove opencode` before relying on the
+v2 observer.
+
+The current public OpenCode documentation no longer describes the plugin hook
+names this adapter uses, so its payload contract could not be checked against
+it.
+
+### Antigravity CLI
+
+`trace init --agent agy` installs project hooks. They match the current file
+tools (`write_file`, `edit_file`) as well as earlier names. Print mode
+(`agy -p`, 1.5.26) exits before its final `PostInvocation` and `Stop` hooks, so
+a turn started there stays open; interactive sessions end turns normally. The
+daemon reads newly
+appended assistant records from the session transcript at turn end; prompts
+recovered at turn end appear in `trace messages` for newly completed turns.
+There is no user-level setup for Antigravity CLI.
+
 ## Preview agents with hooks, plugins or extensions
 
 Payload contracts of Cursor and Copilot CLI were compared with the
-vendors' public documentation on 2026-11-25; see
-[status](status.md#payload-contract-checks). That is not live verification.
+vendors' public documentation on 2026-11-25, and Cursor's again on 2026-12-23;
+see [status](status.md#payload-contract-checks). That is not live verification.
 
 ### Cursor Agent
 
@@ -184,9 +339,13 @@ hooks; their interaction with Trace's Cursor hooks remains unverified.
 Project and global hooks route single-folder workspaces from the event
 payload, return Cursor's explicit allow response for read hooks, capture
 available subagent summaries and request a scan when the parent turn ends.
-Refresh existing hooks with `trace setup --agent cursor` or
-`trace agent add cursor`. Cursor's session-end callback is fire-and-forget, and
-live lifecycle delivery remains unverified.
+Shell commands and MCP tools are recorded with the time they took, so files
+they write are credited to the turn as inferred. Releases up to 0.0.3 did not
+install the hook for MCP tools: refresh existing hooks with
+`trace setup --agent cursor` or `trace agent add cursor`. Cursor's session-end
+callback is fire-and-forget, and live lifecycle delivery remains unverified.
+Cursor's hooks are its only source: Trace does not read a Cursor session file,
+so a hook that is lost is not made up for.
 
 ### Windsurf Cascade
 
@@ -261,24 +420,6 @@ untrusted, the event will be missed.
 Qwen 0.0.14 did not emit the required hooks in an isolated failed-API test;
 use a newer hook-capable release. Live verification and lifecycle ordering on
 newer versions have not been done.
-
-### Factory Droid
-
-`trace setup --agent factory` installs user-level hooks in
-`~/.factory/hooks.json`, or merges into existing hooks in
-`~/.factory/settings.json` if there is no standalone file. Remove them with
-`trace setup --agent factory --remove`. Project setup uses
-`.factory/hooks.json`, or existing hooks in `.factory/settings.json`.
-
-Hooks route events using `FACTORY_PROJECT_DIR` when available, and otherwise
-the session working directory. They capture available subagent text, idle
-notifications close cancelled turns, and open turns are closed at session end.
-Matching Trace project hooks take precedence to avoid duplicate events. If a
-legacy `.factory/hooks/hooks.json` exists, migrate it with Droid's hooks
-manager before installing Trace. Refresh existing hooks with
-`trace setup --agent factory` or `trace agent add factory`; rerunning project
-setup adds the cancellation hook to existing installations. Live turn capture,
-lifecycle delivery and project/global overlap remain unverified.
 
 ### Amp
 
@@ -361,43 +502,6 @@ a full edit scan at session idle. Events are queued asynchronously, with
 bounded nonblocking delivery, and can be lost on queue overflow or exit, and a
 baseline may be late. Live CLI loading, overlapping sessions and turn capture
 remain unverified.
-
-### OpenCode
-
-`trace setup --agent opencode` installs v1 and v2 observer plugins in
-`~/.config/opencode/plugins/` (or the corresponding
-`$XDG_CONFIG_HOME/opencode` or `$OPENCODE_CONFIG_DIR` path) for local Git
-repositories. Restart the OpenCode server and confirm the relevant plugin
-loads; remove both with `trace setup --agent opencode --remove`.
-
-The v1 observer records non-synthetic prompt text, supported tools and session
-idle; another prompt while the session is active is not recorded separately.
-It skips repositories with the Trace project database poller enabled.
-
-The v2 observer tracks admitted user inputs and starts a turn when OpenCode
-reports delivery. A later delivered prompt closes the preceding turn, and
-execution success, failure or interruption closes an active turn; each close
-requests an edit scan. Cancelled or synthetic inputs do not start turns. The
-v2 observer captures completed assistant text and reasoning, successful read
-paths, and supported edit, write, shell and patch tool names; raw tool
-arguments and results are not forwarded. Event delivery and hook forwarding
-are asynchronous, so snapshots can lag, delivery can be lost, and bounded
-in-memory tracking may omit inputs when its limits are reached. Remote
-servers, session moves and live turn capture remain unverified.
-
-`trace init --agent opencode` enables the per-repository database poller
-instead; this is the path verified live. It reads both the OpenCode 1.x tables
-(`session`, `message`, `part`) and the 2.x tables (`session_v2`,
-`session_message`, `session_part`), where the user message carries the prompt
-and an idle message ends the turn. It is separate, opens the OpenCode database read-only, retries
-while the database schema is being created and tolerates updates arriving up
-to one minute out of timestamp order. It may duplicate v2 events; remove that
-project integration with `trace agent remove opencode` before relying on the
-v2 observer.
-
-The current public OpenCode documentation no longer describes the plugin hook
-names this adapter uses, so its payload contract could not be checked against
-it.
 
 ### OpenClaude
 
@@ -583,17 +687,6 @@ a task is resumed.
 To remove it, run `trace setup --agent zoo --remove`, uninstall
 `usetrace-si.trace-zoo` from the editor, and reload the window. Removing the
 package does not itself uninstall the editor extension.
-
-### Antigravity CLI
-
-`trace init --agent agy` installs project hooks. They match the current file
-tools (`write_file`, `edit_file`) as well as earlier names. Print mode
-(`agy -p`, 1.5.26) exits before its final `PostInvocation` and `Stop` hooks, so
-a turn started there stays open; interactive sessions end turns normally. The
-daemon reads newly
-appended assistant records from the session transcript at turn end; prompts
-recovered at turn end appear in `trace messages` for newly completed turns.
-There is no user-level setup for Antigravity CLI.
 
 ### Grok Build
 

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/UseTrace-SI/trace-cli/internal/attribution"
+	"github.com/UseTrace-SI/trace-cli/internal/explain"
 	"github.com/UseTrace-SI/trace-cli/internal/interop"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	"github.com/spf13/cobra"
@@ -20,11 +21,15 @@ type blameLine struct {
 	Agent        string                      `json:"agent"`
 	Model        string                      `json:"model,omitempty"`
 	Step         int64                       `json:"step,omitempty"`
+	TurnID       string                      `json:"turn_id,omitempty"`
 	Intent       string                      `json:"intent,omitempty"`
 	Time         int64                       `json:"time,omitempty"`
 	Commit       string                      `json:"commit,omitempty"`
 	OriginCommit string                      `json:"origin_commit,omitempty"`
+	OriginalPath string                      `json:"original_path,omitempty"`
 	Confidence   string                      `json:"confidence"`
+	Evidence     attribution.Evidence        `json:"evidence,omitempty"`
+	Candidates   []attribution.Candidate     `json:"candidates,omitempty"`
 	RewriteChain []attribution.Rewrite       `json:"rewrite_chain,omitempty"`
 	Message      string                      `json:"message,omitempty"`
 	Imported     *attribution.ImportedOrigin `json:"imported,omitempty"`
@@ -44,7 +49,7 @@ func blameCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return err
 		}
 		defer src.Close()
-		root, e := src.root, src.engine
+		root := src.Root
 		file, err := attribution.ResolvePath(root, args[0])
 		if err != nil {
 			return err
@@ -76,20 +81,19 @@ func blameCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		for i := range lines {
 			lines[i] = i + 1
 		}
-		notes := src.notes
 		if imported {
-			notes |= attribution.Imported
+			src.Notes |= attribution.Imported
 		}
-		origins, err := attribution.ExplainLinesFrom(e.DB, e.Blobs, root, file, current, lines, false, notes)
+		origins, err := src.Working(file, current, lines, false)
 		if err != nil {
 			return err
 		}
 		report := blameReport{File: file, Lines: make([]blameLine, 0, len(lines)), Summary: map[string]int{}}
 		for i, line := range origins {
-			origin := src.origin(line[len(line)-1])
-			report.Lines = append(report.Lines, blameLine{Line: i + 1, Agent: origin.Agent, Model: origin.Model, Step: origin.Step, Time: origin.Time,
-				Intent: origin.Intent(), Commit: origin.Commit, OriginCommit: origin.OriginCommit, Confidence: string(origin.Confidence),
-				RewriteChain: origin.Rewrites, Message: origin.Message, Imported: origin.Imported})
+			origin := line[len(line)-1]
+			report.Lines = append(report.Lines, blameLine{Line: i + 1, Agent: origin.Agent, Model: origin.Model, Step: origin.Step, TurnID: origin.Turn(), Time: origin.Time,
+				Intent: origin.Intent(), Commit: origin.Commit, OriginCommit: origin.OriginCommit, OriginalPath: origin.Path, Confidence: string(origin.Confidence),
+				Evidence: origin.Evidence, Candidates: origin.Candidates, RewriteChain: origin.Rewrites, Message: origin.Message, Imported: origin.Imported})
 			report.Summary[origin.Agent]++
 		}
 		if *jsonOutput {
@@ -115,6 +119,9 @@ func blameCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 					if line.Imported.CarriedFrom != "" {
 						evidence = "carried"
 					}
+					if line.Imported.Evidence != "" {
+						evidence = "inferred"
+					}
 					if line.Imported.Signature != "valid" {
 						evidence = "unverified"
 					}
@@ -122,12 +129,15 @@ func blameCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 						label = line.Imported.Tool
 					}
 				}
-				spokenEvidence = "source " + importedSourceName(line.Imported.Source)
-				if sig := signatureLabel(line.Imported); sig != "" {
+				spokenEvidence = "source " + explain.SourceName(line.Imported.Source)
+				if sig := explain.Signature(line.Imported); sig != "" {
 					spokenEvidence += ", " + sig
 				}
 				if line.Imported.CarriedFrom != "" {
 					spokenEvidence += ", carried from commit " + shortSHA(line.Imported.CarriedFrom)
+				}
+				if line.Imported.Evidence != "" {
+					spokenEvidence += ", inferred"
 				}
 			}
 			commit := "working"

@@ -9,7 +9,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/adapters/hookconfig"
 )
 
-var events = []string{"sessionStart", "beforeSubmitPrompt", "beforeReadFile", "afterFileEdit", "afterShellExecution", "afterAgentThought", "afterAgentResponse", "subagentStop", "stop", "sessionEnd"}
+var events = []string{"sessionStart", "beforeSubmitPrompt", "beforeReadFile", "afterFileEdit", "afterShellExecution", "afterMCPExecution", "afterAgentThought", "afterAgentResponse", "subagentStop", "stop", "sessionEnd"}
 
 func Install(root string) error {
 	return hookconfig.Install(root, "cursor", ".cursor/hooks.json", events, false)

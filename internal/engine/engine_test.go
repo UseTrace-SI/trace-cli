@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -368,7 +367,7 @@ func TestTurnEndAttributesWatcherEditQueuedBeforeTurnStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	var attributed int
-	if err := e.DB.QueryRow("SELECT COUNT(*) FROM ops WHERE turn_id IS NOT NULL AND source='watcher'").Scan(&attributed); err != nil || attributed == 0 {
+	if err := e.DB.QueryRow("SELECT COUNT(*) FROM ops WHERE turn_id IS NOT NULL AND source='turn'").Scan(&attributed); err != nil || attributed == 0 {
 		t.Fatalf("final attribution: %d, %v", attributed, err)
 	}
 	if err := e.DB.QueryRow("SELECT COUNT(*) FROM sync_updates WHERE table_name='ops'").Scan(&attributed); err != nil || attributed == 0 {
@@ -504,9 +503,6 @@ func TestEveryFiftiethKeyframeRescansMissedChanges(t *testing.T) {
 }
 
 func TestUnknownEditDoesNotFinishIncompleteScan(t *testing.T) {
-	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
-		t.Skip("POSIX 0000 file permissions do not block scanning on Windows or root")
-	}
 	root := t.TempDir()
 	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
 		t.Fatalf("git init: %s: %v", out, err)
@@ -519,7 +515,7 @@ func TestUnknownEditDoesNotFinishIncompleteScan(t *testing.T) {
 	if err := e.Baseline(); err != nil {
 		t.Fatal(err)
 	}
-	ev := event.Event{Agent: "pi", AgentSessionID: "unreadable", Worktree: root, At: time.Now().UnixMilli(), Kind: event.TurnStart}
+	ev := event.Event{Agent: "pi", AgentSessionID: "incomplete", Worktree: root, At: time.Now().UnixMilli(), Kind: event.TurnStart}
 	if err := e.Process(ev); err != nil {
 		t.Fatal(err)
 	}
@@ -527,11 +523,10 @@ func TestUnknownEditDoesNotFinishIncompleteScan(t *testing.T) {
 	if err := e.Process(ev); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(root, "unreadable.txt")
-	if err := os.WriteFile(path, []byte("content\n"), 0000); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "new.txt"), []byte("content\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	defer os.Chmod(path, 0600)
+	t.Setenv("TRACE_MAX_CAPTURE_BYTES", "2") // the scan has to stop
 	ev.Kind = event.TurnEnd
 	if err := e.Process(ev); err == nil {
 		t.Fatal("completed turn after incomplete scan")
@@ -540,9 +535,7 @@ func TestUnknownEditDoesNotFinishIncompleteScan(t *testing.T) {
 	if err := e.DB.QueryRow("SELECT COUNT(*) FROM keyframes WHERE tag='turn'").Scan(&n); err != nil || n != 0 {
 		t.Fatalf("incomplete keyframes = %d, %v", n, err)
 	}
-	if err := os.Chmod(path, 0600); err != nil {
-		t.Fatal(err)
-	}
+	t.Setenv("TRACE_MAX_CAPTURE_BYTES", "4096")
 	if err := e.Process(ev); err != nil {
 		t.Fatal(err)
 	}
@@ -550,7 +543,7 @@ func TestUnknownEditDoesNotFinishIncompleteScan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := m["unreadable.txt"]; !ok {
+	if _, ok := m["new.txt"]; !ok {
 		t.Fatal("file missing after scan retry")
 	}
 }

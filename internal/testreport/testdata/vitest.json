@@ -1,0 +1,119 @@
+{
+ "numTotalTestSuites": 3,
+ "numPassedTestSuites": 0,
+ "numFailedTestSuites": 3,
+ "numPendingTestSuites": 0,
+ "numTotalTests": 7,
+ "numPassedTests": 4,
+ "numFailedTests": 1,
+ "numPendingTests": 1,
+ "numTodoTests": 1,
+ "startTime": 1797982475841,
+ "success": false,
+ "testResults": [
+  {
+   "assertionResults": [
+    {
+     "ancestorTitles": [
+      "pay",
+      "retry"
+     ],
+     "fullName": "pay retry doubles > once",
+     "status": "passed",
+     "title": "doubles > once",
+     "duration": 27.834236000000033,
+     "failureMessages": [],
+     "meta": {},
+     "tags": [],
+     "benchmarks": []
+    },
+    {
+     "ancestorTitles": [
+      "pay",
+      "retry"
+     ],
+     "fullName": "pay retry gives 1 for 2",
+     "status": "passed",
+     "title": "gives 1 for 2",
+     "duration": 0.4390640000000303,
+     "failureMessages": [],
+     "meta": {},
+     "tags": [],
+     "benchmarks": []
+    },
+    {
+     "ancestorTitles": [
+      "pay",
+      "retry"
+     ],
+     "fullName": "pay retry gives 2 for 4",
+     "status": "passed",
+     "title": "gives 2 for 4",
+     "duration": 0.2922240000000329,
+     "failureMessages": [],
+     "meta": {},
+     "tags": [],
+     "benchmarks": []
+    },
+    {
+     "ancestorTitles": [
+      "pay",
+      "retry"
+     ],
+     "fullName": "pay retry later",
+     "status": "skipped",
+     "title": "later",
+     "failureMessages": [],
+     "meta": {},
+     "tags": [],
+     "benchmarks": []
+    },
+    {
+     "ancestorTitles": [
+      "pay",
+      "retry"
+     ],
+     "fullName": "pay retry one day",
+     "status": "todo",
+     "title": "one day",
+     "failureMessages": [],
+     "meta": {},
+     "tags": [],
+     "benchmarks": []
+    },
+    {
+     "ancestorTitles": [
+      "pay",
+      "retry"
+     ],
+     "fullName": "pay retry is broken",
+     "status": "failed",
+     "title": "is broken",
+     "duration": 43.69138200000009,
+     "failureMessages": [
+      "AssertionError: expected 2 to be 3 // Object.is equality\n    \u2026"
+     ],
+     "meta": {},
+     "tags": [],
+     "benchmarks": []
+    },
+    {
+     "ancestorTitles": [],
+     "fullName": "stands alone",
+     "status": "passed",
+     "title": "stands alone",
+     "duration": 0.30361200000004374,
+     "failureMessages": [],
+     "meta": {},
+     "tags": [],
+     "benchmarks": []
+    }
+   ],
+   "startTime": 1797982476492,
+   "endTime": 1797982476565.3037,
+   "status": "failed",
+   "message": "",
+   "name": "/home/runner/work/shop/shop/vit/pay.test.mjs"
+  }
+ ]
+}

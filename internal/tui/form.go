@@ -215,6 +215,23 @@ func (f *FormModal) Render(th Theme, width, height int) string {
 
 // --- Built-in Guided Forms ---
 
+func newExplainForm(defaultPos string) *FormModal {
+	ti := TextInput{}
+	if defaultPos != "" {
+		ti.Set(defaultPos)
+	}
+	return &FormModal{
+		ID:          "explain",
+		Title:       "Explain a Line",
+		Subtitle:    "Who wrote it and what for, the change, callers, tests, and how to take it back.",
+		SubmitLabel: "Explain",
+		Fields: []FormField{
+			{Key: "position", Label: "File : Line", Kind: FieldText, Placeholder: "internal/auth.go:42, or a line's address on GitHub", Required: true, Input: ti},
+			{Key: "conversation", Label: "Show Messages", Kind: FieldToggle, Checked: false},
+		},
+	}
+}
+
 func newWhyForm(defaultPos string) *FormModal {
 	ti := TextInput{}
 	if defaultPos != "" {
@@ -222,8 +239,8 @@ func newWhyForm(defaultPos string) *FormModal {
 	}
 	return &FormModal{
 		ID:          "why",
-		Title:       "Trace Why — Rewrite-Proof Line Provenance",
-		Subtitle:    "Trace any repository file:line back to the exact prompt, reasoning, and agent turn.",
+		Title:       "Trace Why — Who Wrote a Line",
+		Subtitle:    "The turn that wrote a line, how sure that is, and its messages.",
 		SubmitLabel: "Lookup",
 		Fields: []FormField{
 			{Key: "position", Label: "File : Line", Kind: FieldText, Placeholder: "internal/auth.go:42", Required: true, Input: ti},

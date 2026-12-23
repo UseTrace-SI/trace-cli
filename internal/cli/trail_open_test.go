@@ -71,7 +71,7 @@ func TestTrailOpenWorktreeBriefAndLaunch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := attachTrailFindings(e, trailID, []review.Finding{{
+	if _, _, err := attachTrailFindings(e, trailID, []review.Finding{{
 		Severity:  "high",
 		File:      "app.go",
 		StartLine: 1,

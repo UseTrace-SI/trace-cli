@@ -15,14 +15,6 @@ func RevParse(root, ref string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 func Head(root string) (string, error) { return RevParse(root, "HEAD") }
-func WorktreeAdd(root, path, head string) error {
-	out, err := exec.Command("git", "-C", root, "worktree", "add", "--detach", path, head).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("creating worktree: %s: %w", out, err)
-	}
-	return nil
-}
-
 func WorktreeList(root string) ([]string, error) {
 	out, err := exec.Command("git", "-C", root, "worktree", "list", "--porcelain").Output()
 	if err != nil {
@@ -48,6 +40,25 @@ func WorktreeRemove(root, path string, force bool) error {
 		return fmt.Errorf("removing worktree: %s: %w", out, err)
 	}
 	return nil
+}
+
+// UnreachableHead returns the commit checked out in a worktree when no branch,
+// tag or other ref contains it, so that Git would delete it some time after
+// the worktree is gone.
+func UnreachableHead(worktree string) (string, error) {
+	out, err := exec.Command("git", "-C", worktree, "rev-parse", "--verify", "HEAD^{commit}").Output()
+	if err != nil {
+		return "", fmt.Errorf("finding the commit of the worktree: %w", err)
+	}
+	head := strings.TrimSpace(string(out))
+	out, err = exec.Command("git", "-C", worktree, "for-each-ref", "--count=1", "--format=%(refname)", "--contains", head).Output()
+	if err != nil {
+		return "", fmt.Errorf("finding the branches of the worktree's commit: %w", err)
+	}
+	if strings.TrimSpace(string(out)) == "" {
+		return head, nil
+	}
+	return "", nil
 }
 
 func IsClean(root string) bool {

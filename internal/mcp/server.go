@@ -2,18 +2,18 @@ package mcpserver
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"math"
 
 	"github.com/UseTrace-SI/trace-cli/internal/attribution"
 	"github.com/UseTrace-SI/trace-cli/internal/companions"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
+	"github.com/UseTrace-SI/trace-cli/internal/explain"
 	"github.com/UseTrace-SI/trace-cli/internal/export"
 	"github.com/UseTrace-SI/trace-cli/internal/historysearch"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
+	"github.com/UseTrace-SI/trace-cli/internal/notesig"
 	traceotel "github.com/UseTrace-SI/trace-cli/internal/otel"
-	"github.com/UseTrace-SI/trace-cli/internal/restore"
 	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -50,6 +50,22 @@ type ListOutput struct {
 	Cursor       int64  `json:"cursor,omitempty"`
 	ContentTrust string `json:"content_trust,omitempty"`
 }
+
+// TimelineInput continues after an edit: many can share one time, so the time
+// alone does not say which was the last.
+type TimelineInput struct {
+	Limit    int    `json:"limit,omitempty"`
+	Session  string `json:"session,omitempty"`
+	Path     string `json:"path,omitempty"`
+	Cursor   int64  `json:"cursor,omitempty"`
+	CursorID string `json:"cursor_id,omitempty"`
+}
+type TimelineOutput struct {
+	Steps        []Step `json:"steps"`
+	Cursor       int64  `json:"cursor,omitempty"`
+	CursorID     string `json:"cursor_id,omitempty"`
+	ContentTrust string `json:"content_trust,omitempty"`
+}
 type TurnInput struct {
 	Step int64 `json:"step"`
 }
@@ -61,6 +77,10 @@ type TurnOutput struct {
 	Reasoning string   `json:"reasoning"`
 	ToolCalls string   `json:"tool_calls"`
 	Files     []string `json:"files"`
+	// Unstored files changed too, but Trace could not store them.
+	// NotCredited are the changed files not known to be by this turn.
+	NotCredited []string          `json:"files_not_credited,omitempty"`
+	Unstored    []engine.Unstored `json:"files_not_stored,omitempty"`
 	// ContentTrust is "untrusted" in MCP results.
 	ContentTrust string `json:"content_trust,omitempty"`
 }
@@ -79,18 +99,42 @@ type ContextOutput struct {
 type WhyInput struct {
 	Path string `json:"path"`
 	Line int    `json:"line"`
+	Rev  string `json:"rev,omitempty" jsonschema:"a commit, branch or tag of this clone; empty for the file as it is now"`
+}
+
+// ExplainOutput is what trace explain --json prints.
+type ExplainOutput struct {
+	explain.Answer
+	ContentTrust string `json:"content_trust,omitempty"`
 }
 type WhyOutput struct {
-	Step       int64  `json:"step,omitempty"`
-	Agent      string `json:"agent"`
-	Prompt     string `json:"prompt,omitempty"`
-	Intent     string `json:"intent,omitempty"`
-	Message    string `json:"message,omitempty"`
-	Commit     string `json:"commit,omitempty"`
-	Confidence string `json:"confidence,omitempty"`
+	Step    int64  `json:"step,omitempty"`
+	Agent   string `json:"agent"`
+	Prompt  string `json:"prompt,omitempty"`
+	Intent  string `json:"intent,omitempty"`
+	Message string `json:"message,omitempty"`
+	Commit  string `json:"commit,omitempty"`
+	// OriginalPath is the file's name when the line was written, if it was renamed since.
+	OriginalPath string `json:"original_path,omitempty"`
+	Confidence   string `json:"confidence,omitempty"`
+	// Evidence is what ties the change to its author. Candidates are the turns
+	// that could have made it when that is not known.
+	Evidence   attribution.Evidence    `json:"evidence,omitempty"`
+	Candidates []attribution.Candidate `json:"candidates,omitempty"`
 	// ContentTrust is "untrusted" in MCP results.
 	ContentTrust string `json:"content_trust,omitempty"`
 }
+
+// findLine looks up a line as trace explain does, with the same history.
+func findLine(ctx context.Context, e *engine.Engine, in WhyInput) (*explain.Source, explain.Place, error) {
+	// The keys that can be read count, and without the notes the recorded
+	// history answers alone.
+	trust, _ := notesig.RepositoryTrust(e.Root)
+	src, _ := explain.With(ctx, e, trust)
+	place, err := explain.Find(ctx, e.Root, "", explain.Target{File: in.Path, Line: in.Line, Rev: in.Rev})
+	return src, place, err
+}
+
 type SearchInput struct {
 	Query      string `json:"query,omitempty"`
 	Scope      string `json:"scope,omitempty"`
@@ -206,21 +250,14 @@ func NewWithVersion(e *engine.Engine, version string) *mcp.Server {
 		out.Intent = textutil.Intent(out.Prompt)
 		out.Reasoning = e.Redactor.Text(out.Reasoning)
 		out.ToolCalls = e.Redactor.Text(out.ToolCalls)
-		current, err := e.ManifestAt(in.Step)
+		changes, err := e.StepChanges(in.Step)
 		if err != nil {
 			return nil, out, err
 		}
-		previous := manifest.Manifest{}
-		var prev int64
-		if err := e.DB.QueryRow("SELECT seq FROM keyframes WHERE seq<? ORDER BY seq DESC LIMIT 1", in.Step).Scan(&prev); err == nil {
-			previous, err = e.ManifestAt(prev)
-			if err != nil {
-				return nil, out, err
-			}
-		} else if err != sql.ErrNoRows {
+		out.Files, out.Unstored = changes.Paths(), changes.Unstored
+		if out.NotCredited, err = e.NotCredited(in.Step, out.Files); err != nil {
 			return nil, out, err
 		}
-		out.Files = restore.Plan(previous, current)
 		if len(out.Reasoning) > 4000 {
 			out.Reasoning = textutil.Truncate(out.Reasoning, 4000)
 		}
@@ -231,24 +268,31 @@ func NewWithVersion(e *engine.Engine, version string) *mcp.Server {
 		out.ContentTrust = ContentTrust
 		return nil, out, err
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "why_line", Description: "Find the edit responsible for a line, with its turn prompt and commit message." + untrustedNotice}, func(_ context.Context, _ *mcp.CallToolRequest, in WhyInput) (*mcp.CallToolResult, WhyOutput, error) {
-		if in.Line < 1 {
-			return nil, WhyOutput{}, fmt.Errorf("line must be positive")
-		}
-		file, err := attribution.ResolvePath(e.Root, in.Path)
+	mcp.AddTool(s, &mcp.Tool{Name: "why_line", Description: "Find the edit responsible for a line, with its turn prompt and commit message." + untrustedNotice}, func(ctx context.Context, _ *mcp.CallToolRequest, in WhyInput) (*mcp.CallToolResult, WhyOutput, error) {
+		src, place, err := findLine(ctx, e, in)
 		if err != nil {
 			return nil, WhyOutput{}, err
 		}
-		origins, err := attribution.ExplainFile(e.DB, e.Blobs, e.Root, file, in.Line, false)
+		origins, err := src.At(place, false)
 		if err != nil {
 			return nil, WhyOutput{}, err
 		}
-		if len(origins) == 0 {
-			return nil, WhyOutput{}, fmt.Errorf("no attribution found for %s:%d", file, in.Line)
-		}
-		origin := origins[0]
+		origin := origins[len(origins)-1]
 		return nil, WhyOutput{Step: origin.Step, Agent: origin.Agent, Prompt: e.Redactor.Text(origin.Prompt), Intent: e.Redactor.Text(origin.Intent()), Message: e.Redactor.Text(origin.Message),
-			Commit: origin.Commit, Confidence: string(origin.Confidence), ContentTrust: ContentTrust}, nil
+			Commit: origin.Commit, OriginalPath: origin.Path, Confidence: string(origin.Confidence), Evidence: origin.Evidence, Candidates: origin.Candidates, ContentTrust: ContentTrust}, nil
+	})
+	mcp.AddTool(s, &mcp.Tool{Name: "explain_line", Description: "Explain why a line is there before you change it: who wrote it and how sure that is, what the turn was asked to do, the edit, the commit, callers, the tests that reach it and their results, open findings, ways to take it back, and what is not known." + untrustedNotice}, func(ctx context.Context, _ *mcp.CallToolRequest, in WhyInput) (*mcp.CallToolResult, ExplainOutput, error) {
+		src, place, err := findLine(ctx, e, in)
+		if err != nil {
+			return nil, ExplainOutput{}, err
+		}
+		answer, err := src.Explain(ctx, place, explain.Options{})
+		if err != nil {
+			return nil, ExplainOutput{}, err
+		}
+		// The client may be on another computer.
+		answer.Checkout.Folder = ""
+		return nil, ExplainOutput{Answer: *answer, ContentTrust: ContentTrust}, nil
 	})
 	mcp.AddTool(s, &mcp.Tool{Name: "search_history", Description: "Search turn text, messages, and edited paths." + untrustedNotice}, func(_ context.Context, _ *mcp.CallToolRequest, in SearchInput) (*mcp.CallToolResult, SearchOutput, error) {
 		hits, err := historysearch.Search(e.DB.DB, historysearch.Options{
@@ -286,32 +330,33 @@ func NewWithVersion(e *engine.Engine, version string) *mcp.Server {
 		}
 		return nil, out, rows.Err()
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "get_timeline", Description: "Get fine-grained edit timeline with turn and agent attribution." + untrustedNotice}, func(_ context.Context, _ *mcp.CallToolRequest, in ListInput) (*mcp.CallToolResult, ListOutput, error) {
-		out := ListOutput{Steps: []Step{}, ContentTrust: ContentTrust}
+	mcp.AddTool(s, &mcp.Tool{Name: "get_timeline", Description: "Get fine-grained edit timeline with turn and agent attribution. For the next page pass back both cursor and cursor_id; there is none when they are absent." + untrustedNotice}, func(_ context.Context, _ *mcp.CallToolRequest, in TimelineInput) (*mcp.CallToolResult, TimelineOutput, error) {
+		out := TimelineOutput{Steps: []Step{}, ContentTrust: ContentTrust}
 		if in.Path != "" && manifest.Excluded(in.Path) {
 			return nil, out, nil
 		}
 		limit := capLimit(in.Limit)
-		rows, err := e.DB.Query(`SELECT o.at, COALESCE(o.path,''), o.kind, o.source
+		rows, err := e.DB.Query(`SELECT o.id, o.at, COALESCE(o.path,''), o.kind, o.source
 			FROM ops o LEFT JOIN turns t ON t.id=o.turn_id
-			WHERE (?=0 OR o.at>?) AND (?='' OR COALESCE(t.session_id, o.session_id)=?) AND (?='' OR o.path=?)
+			WHERE (?=0 OR o.at>? OR (o.at=? AND ?<>'' AND o.id>?)) AND (?='' OR COALESCE(t.session_id, o.session_id)=?) AND (?='' OR o.path=?)
 			ORDER BY o.at ASC, o.id ASC LIMIT ?`,
-			in.Cursor, in.Cursor, in.Session, in.Session, in.Path, in.Path, limit)
+			in.Cursor, in.Cursor, in.Cursor, in.CursorID, in.CursorID, in.Session, in.Session, in.Path, in.Path, limit)
 		if err != nil {
-			return nil, ListOutput{}, err
+			return nil, TimelineOutput{}, err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var at int64
-			var path, kind, source string
-			if err := rows.Scan(&at, &path, &kind, &source); err != nil {
+			var id, path, kind, source string
+			if err := rows.Scan(&id, &at, &path, &kind, &source); err != nil {
 				return nil, out, err
 			}
+			// A page of excluded files alone has no steps, but others may follow.
+			out.Cursor, out.CursorID = at, id
 			if path != "" && manifest.Excluded(path) {
 				continue
 			}
 			out.Steps = append(out.Steps, Step{Step: at, Agent: source, Prompt: e.Redactor.Text(path + " (" + kind + ")")})
-			out.Cursor = at
 		}
 		return nil, out, rows.Err()
 	})

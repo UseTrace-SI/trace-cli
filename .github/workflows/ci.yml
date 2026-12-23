@@ -109,6 +109,7 @@ jobs:
           # harnesses rely on POSIX shell companion mocks or unsupported managed
           # plugins; full ./... remains available via windows-full).
           pkgs=$(go list ./internal/... ./scripts/... | grep -Ev '/internal/(cli|companions|mcp|plugins|search)$')
+          # shellcheck disable=SC2086 # one argument per package
           go test -count=1 -timeout 25m $pkgs
           go test -count=1 -timeout 5m -run 'TestReadOnlyTools|TestWhyLine|TestStreamableHTTP|TestValidateBindAddr|TestUntrustedNotice|TestMCPHardening' ./internal/mcp
       - name: CLI smoke test

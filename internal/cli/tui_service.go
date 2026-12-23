@@ -28,7 +28,6 @@ import (
 	traceotel "github.com/UseTrace-SI/trace-cli/internal/otel"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 	"github.com/UseTrace-SI/trace-cli/internal/repo"
-	"github.com/UseTrace-SI/trace-cli/internal/restore"
 	"github.com/UseTrace-SI/trace-cli/internal/search"
 	"github.com/UseTrace-SI/trace-cli/internal/syncclient"
 	"github.com/UseTrace-SI/trace-cli/internal/tui"
@@ -258,22 +257,11 @@ func (s *cliTUIService) LoadStepDetail(_ context.Context, seq int64) (tui.StepDe
 		return tui.StepDetail{Seq: seq}, err
 	}
 
-	current, err := e.ManifestAt(seq)
+	changes, err := e.StepChanges(seq)
 	if err != nil {
-		current = manifest.Manifest{}
+		changes = engine.Difference{}
 	}
-	previous := manifest.Manifest{}
-	var prevSeq int64
-	if err := e.DB.QueryRow("SELECT seq FROM keyframes WHERE seq<? ORDER BY seq DESC LIMIT 1", seq).Scan(&prevSeq); err == nil {
-		previous, _ = e.ManifestAt(prevSeq)
-	}
-	files := restore.Plan(previous, current)
-	var diff strings.Builder
-	for _, p := range files {
-		oldText, _, _ := blobTextLimited(e.Blobs, previous[p].Hash)
-		newText, _, _ := blobTextLimited(e.Blobs, current[p].Hash)
-		diff.WriteString(unifiedDiff(p, oldText, newText))
-	}
+	files := changes.Paths()
 
 	var detail strings.Builder
 	fmt.Fprintf(&detail, "Step #%d  ·  %s  ·  %s\n", seq, tui.NonEmpty(agent, "unknown"), tui.NonEmpty(tag, "turn"))
@@ -293,6 +281,9 @@ func (s *cliTUIService) LoadStepDetail(_ context.Context, seq int64) (tui.StepDe
 			fmt.Fprintf(&detail, "  · %s\n", f)
 		}
 	}
+	for _, file := range changes.Unstored {
+		fmt.Fprintf(&detail, "\nChanged, but not recorded\n  · %s\n", file)
+	}
 
 	var msgs strings.Builder
 	if turnID != "" {
@@ -311,7 +302,7 @@ func (s *cliTUIService) LoadStepDetail(_ context.Context, seq int64) (tui.StepDe
 	return tui.StepDetail{
 		Seq:      seq,
 		Detail:   red.Text(detail.String()),
-		Diff:     red.Text(diff.String()),
+		Diff:     red.Text(stepDiffText(e, changes)),
 		Files:    files,
 		Messages: red.Text(msgs.String()),
 	}, nil
@@ -323,23 +314,21 @@ func (s *cliTUIService) LoadStepDiff(_ context.Context, seq int64) (string, erro
 		return "", err
 	}
 	defer e.Close()
-	current, err := e.ManifestAt(seq)
+	changes, err := e.StepChanges(seq)
 	if err != nil {
 		return "", err
 	}
-	previous := manifest.Manifest{}
-	var prevSeq int64
-	if err := e.DB.QueryRow("SELECT seq FROM keyframes WHERE seq<? ORDER BY seq DESC LIMIT 1", seq).Scan(&prevSeq); err == nil {
-		previous, _ = e.ManifestAt(prevSeq)
-	}
-	files := restore.Plan(previous, current)
+	return (redact.Redactor{}).Text(stepDiffText(e, changes)), nil
+}
+
+func stepDiffText(e *engine.Engine, changes engine.Difference) string {
 	var diff strings.Builder
-	for _, p := range files {
-		oldText, _, _ := blobTextLimited(e.Blobs, previous[p].Hash)
-		newText, _, _ := blobTextLimited(e.Blobs, current[p].Hash)
+	for _, p := range changes.Paths() {
+		oldText, _, _ := blobTextLimited(e.Blobs, changes.Before[p].Hash)
+		newText, _, _ := blobTextLimited(e.Blobs, changes.After[p].Hash)
 		diff.WriteString(unifiedDiff(p, oldText, newText))
 	}
-	return (redact.Redactor{}).Text(diff.String()), nil
+	return diff.String()
 }
 
 func (s *cliTUIService) LoadRepoFiles(_ context.Context) ([]string, error) {
@@ -672,7 +661,7 @@ func (s *cliTUIService) SearchUnified(ctx context.Context, query, filePath strin
 			Title:  title,
 			Path:   r.Path,
 			Line:   r.Line,
-			Symbol: r.Text,
+			Symbol: tui.NonEmpty(r.ID, r.Text), // the text can be a whole signature
 		})
 	}
 	results = redactResults(results)
@@ -861,56 +850,12 @@ func (s *cliTUIService) UpdateFindingStatus(ctx context.Context, trailID, findin
 		return err
 	}
 	defer e.Close()
-	tx, err := e.DB.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	key := map[string]any{"trail_id": trailID, "finding_id": findingID}
-	beforeFinding, err := oplog.SnapshotRow(ctx, tx, "trail_findings", key)
-	if err != nil {
-		return err
-	}
-	if !beforeFinding.Exists {
-		return fmt.Errorf("finding %s not found in trail %s", findingID, trailID)
-	}
-	beforeStatus := snapshotStringColumn(beforeFinding, "status")
-	if beforeStatus == status {
-		return nil
-	}
-	trailKey := map[string]any{"id": trailID}
-	beforeTrail, err := oplog.SnapshotRow(ctx, tx, "trails", trailKey)
-	if err != nil {
-		return err
-	}
-	if _, err := tx.Exec("UPDATE trail_findings SET status=? WHERE trail_id=? AND finding_id=?", status, trailID, findingID); err != nil {
-		return err
-	}
-	if _, err := tx.Exec("UPDATE trails SET updated_at=? WHERE id=?", time.Now().UnixMilli(), trailID); err != nil {
-		return err
-	}
-	afterFinding, err := oplog.SnapshotRow(ctx, tx, "trail_findings", key)
-	if err != nil {
-		return err
-	}
-	afterTrail, err := oplog.SnapshotRow(ctx, tx, "trails", trailKey)
-	if err != nil {
-		return err
-	}
 	action := "resolve"
 	if status == "dismissed" {
 		action = "dismiss"
 	}
-	changes := []oplog.RowChange{
-		oplog.Change("trail_findings", []string{"trail_id", "finding_id"}, beforeFinding, afterFinding),
-	}
-	if beforeTrail.Exists || afterTrail.Exists {
-		changes = append(changes, oplog.Change("trails", []string{"id"}, beforeTrail, afterTrail))
-	}
-	if err := recordChanges(ctx, tx, "trail finding "+action, "finding "+findingID+" in "+trailID+": "+beforeStatus+" -> "+status, changes); err != nil {
-		return err
-	}
-	return tx.Commit()
+	_, err = setFindingStatus(ctx, e, action, status, trailID, findingID, "")
+	return err
 }
 
 func snapshotStringColumn(snap oplog.Snapshot, col string) string {
@@ -992,39 +937,8 @@ func loadCLISyncInfo(root string, e *engine.Engine) tui.SyncInfo {
 	if h, hErr := syncclient.ReadHealth(repo.TraceDir(root)); hErr == nil && h.ConnectionID == cfg.ConnectionID {
 		info.Health = h
 	}
-	var state syncclient.State
-	if data, rErr := os.ReadFile(filepath.Join(repo.TraceDir(root), "sync-state.json")); rErr == nil {
-		_ = json.Unmarshal(data, &state)
-	}
-	expected := cfg.Endpoint + "|" + cfg.Remote + "|" + cfg.Mode + "|v2"
-	if cfg.Mode == "personal" {
-		expected += "|" + cfg.ConnectionID
-	}
-	if state.Target != expected {
-		state.Cursors = nil
-	}
-	for _, table := range []string{"sessions", "turns", "keyframes", "ops", "commits", "messages", "comments", "trails", "sync_updates", "context_snapshots"} {
-		if table == "context_snapshots" && cfg.Mode != "personal" {
-			continue
-		}
-		query := "SELECT count(*) FROM " + table + " WHERE id>?"
-		args := []any{state.Cursors[table]}
-		if table == "commits" {
-			query = "SELECT count(*) FROM commits"
-			args = nil
-			if state.Cursors[table] != "" {
-				if at, sha, ok := strings.Cut(state.Cursors[table], ":"); ok {
-					if millis, pErr := strconv.ParseInt(at, 10, 64); pErr == nil {
-						query += " WHERE (at,sha)>(?,?)"
-						args = []any{millis, sha}
-					}
-				}
-			}
-		}
-		var count int64
-		if qErr := e.DB.QueryRow(query, args...).Scan(&count); qErr == nil {
-			info.Pending += count
-		}
+	if info.Pending, err = pendingRows(context.Background(), e, cfg); err != nil {
+		info.PendingErr = err.Error()
 	}
 	return info
 }

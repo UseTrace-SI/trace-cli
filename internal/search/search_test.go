@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/companions"
+	"github.com/UseTrace-SI/trace-cli/internal/fakebin"
 	"github.com/UseTrace-SI/trace-cli/internal/historysearch"
 )
 
@@ -145,9 +146,7 @@ func TestCompactLine(t *testing.T) {
 
 func installCompanion(t *testing.T, dir, name, script string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script+"\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	fakebin.Script(t, dir, name, "#!/bin/sh\n"+script+"\n")
 }
 
 func companionRoot(t *testing.T) string {
@@ -320,5 +319,11 @@ func TestCompactLinePrefersIntent(t *testing.T) {
 	r[0].Intent = ""
 	if got := CompactLine("history", r[0]); got != "history  step 3  turn  Teach the parser tabs. Then more" {
 		t.Fatalf("CompactLine without intent = %q", got)
+	}
+}
+
+func TestCompactLineHasNoControlSequences(t *testing.T) {
+	if got := CompactLine(History, Result{Kind: "turn", Step: 1, Text: "a\x1b[2Jb"}); got != "history  step 1  turn  ab" {
+		t.Errorf("%q", got)
 	}
 }

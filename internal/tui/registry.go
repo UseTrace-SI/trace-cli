@@ -67,7 +67,7 @@ var synonymMap = map[string][]string{
 	"chat":      {"run", "resume"},
 	"upload":    {"push", "sync"},
 	"download":  {"pull", "sync"},
-	"blame":     {"why", "blame"},
+	"blame":     {"explain", "why", "blame"},
 	"audit":     {"dead-code", "boundaries", "complexity", "cochange", "policy"},
 	"cleanup":   {"gc", "clean", "dead-code"},
 	"prune":     {"gc"},
@@ -129,7 +129,8 @@ func defaultNativeCommands() []CommandSpec {
 		{Name: "/dashboard", Usage: "/dashboard", Category: "sync", Desc: "Launch local read-only Trace web dashboard", Keywords: []string{"web", "ui", "browser"}, Tier: TierNative, Badge: "[interactive]", ActionID: "dashboard"},
 
 		// Guided Forms & High-Value Actions
-		{Name: "/why", Usage: "/why [file:line]", Category: "history", Desc: "Rewrite-proof line provenance from line to prompt", Keywords: []string{"blame", "provenance", "origin"}, Tier: TierNative, Badge: "[form]", ActionID: "why"},
+		{Name: "/explain", Usage: "/explain [file:line]", Category: "history", Desc: "Why a line is there: author, request, change, callers, tests, undo", Keywords: []string{"why", "blame", "origin", "github"}, Tier: TierNative, Badge: "[form]", ActionID: "explain"},
+		{Name: "/why", Usage: "/why [file:line]", Category: "history", Desc: "Which turn wrote a line, with its messages", Keywords: []string{"blame", "provenance", "origin"}, Tier: TierNative, Badge: "[form]", ActionID: "why"},
 		{Name: "/impact", Usage: "/impact [symbol]", Category: "graph", Desc: "Inspect symbol callers, callees & blast radius", Keywords: []string{"callers", "callees", "blast", "deps"}, Tier: TierNative, Badge: "[form]", ActionID: "impact"},
 		{Name: "/remember", Usage: "/remember [note]", Category: "brain", Desc: "Save a redacted local memory in Trace Brain", Keywords: []string{"memory", "decision", "note"}, Tier: TierNative, Badge: "[form]", ActionID: "remember"},
 		{Name: "/review", Usage: "/review", Category: "trails", Desc: "Run guided multi-agent independent code review", Keywords: []string{"pr", "findings", "judge", "audit"}, Tier: TierNative, Badge: "[form]", ActionID: "review"},
@@ -366,7 +367,7 @@ func (r *CommandRegistry) Suggested(ctx ContextState) []CommandSpec {
 				add("/rewind")
 				add("/resume")
 				add("/fork")
-				add("/why")
+				add("/explain")
 			} else {
 				add("/run")
 				add("/sessions")
@@ -408,7 +409,7 @@ func (r *CommandRegistry) Suggested(ctx ContextState) []CommandSpec {
 			add("/account")
 			add("/run")
 			add("/review")
-			add("/why")
+			add("/explain")
 			add("/remember")
 			add("/impact")
 		}

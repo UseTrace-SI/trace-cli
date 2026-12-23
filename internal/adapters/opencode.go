@@ -21,7 +21,18 @@ type opencodeAdapter struct {
 func (opencodeAdapter) Name() string { return "opencode" }
 
 func (opencodeAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "OpenCode", Verification: Verified}
+	return Capabilities{
+		DisplayName: "OpenCode",
+		Type:        Native,
+		Prompt:      Yes,
+		Tools:       Yes,
+		Reads:       Yes,
+		Response:    Yes,
+		Subagents:   No,
+		Usage:       Yes,
+		Snapshots:   Yes,
+		Limits:      "Verified in one repository, where Trace reads OpenCode's database. The user-wide plugin queues events and is not verified.",
+	}
 }
 
 // opencodeV1Global is the plugin for OpenCode versions before the current
@@ -58,7 +69,7 @@ func (opencodeAdapter) StartSessionReader(ctx context.Context, root string, logg
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		if err := opencode.Run(ctx, root, "", process); err != nil {
+		if err := opencode.Run(ctx, root, "", logger, process); err != nil {
 			logger.Error("OpenCode adapter stopped", "error", err)
 		}
 	}()

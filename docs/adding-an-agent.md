@@ -39,7 +39,7 @@ Embed `Hooks` (or `GenericHooks`) for the hook defaults, and `Global` for the
 | Method | Default | Override when |
 | --- | --- | --- |
 | `Name()` | required | The name used in commands, events and hook commands |
-| `Capabilities()` | required | Display name and `Verified`/`Preview`. This is documentation metadata: no command prints it, and `TestVerifiedAgentsMatchReadme` checks it against the README |
+| `Capabilities()` | required | Display name, kind, what the integration records and its main limit. Tests compare it with your recorded payloads; `trace agent show` and the docs print it. It has no field for "verified": see step 5 |
 | `HookAliases()` | none | User-level hooks invoke another name, such as `<agent>-global` |
 | `ResolveHookRoot` | working directory | The payload or environment names the workspace |
 | `SkipHook` | never | A project hook of the same agent reports the event instead |
@@ -112,15 +112,23 @@ it prints and writes with `cmd/trace/testdata/golden`.
 
 ## 5. Document it
 
-- Add the agent to the table in [agent integrations](agents.md#all-integrations)
-  and describe its setup and limits in a section of that page.
-- A new adapter starts as `Preview`: add its name to the Preview list in the
-  README's "Supported agents" section.
-- Only after live verification, set `Verified` in `Capabilities` and, in the
-  same change, add a row that starts with `| <Display name> | Real ` to the
-  README's verified table and to [status](status.md#agent-integrations).
-  `TestVerifiedAgentsMatchReadme` requires that row for every `Verified`
-  adapter and rejects it for a `Preview` one.
+- Add the new agent to `since` in `internal/capability/capability.go` with the
+  version that will ship it, then regenerate `docs/capabilities.json` and the
+  tables in [agent integrations](agents.md#all-integrations):
+
+  ```sh
+  go test ./internal/cli -run TestCapabilityDocs -update-docs
+  ```
+
+- Describe its setup and limits in a section of that page, and add its name to
+  the Preview list in the README's "Supported agents" section.
+- An integration becomes `Verified` only through a receipt. Run
+  `scripts/live_acceptance.py` with the real agent, add the receipt with
+  `python3 scripts/record_acceptance.py RECEIPT`, regenerate the docs, and move
+  the agent to the README's verified table with a row that starts with
+  `| <Display name> | Real `, and to [status](status.md#agent-integrations).
+  A failed run is recorded the same way and shows the agent as failing.
+  `TestDocsQuoteTheManifest` checks both README lists.
 - Add a line to the unreleased section at the top of `CHANGELOG.md`.
 
 Run `make lint test` before review.

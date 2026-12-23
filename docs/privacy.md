@@ -11,7 +11,7 @@ In short:
 - The daemon listens only on a Unix socket with mode `0600`. In the Windows
   preview, Trace neither restricts nor checks file access; files rely on the
   permissions of their directory (see [Windows](windows.md#known-limitations)).
-- Without an account, the only network request Trace makes is a version
+- Without an account, the only network request Trace makes by itself is a version
   lookup: an HTTPS `GET` of `https://usetrace.si/stack.json` with no
   identifiers. `trace update-check` makes it when you run it, and a release
   build makes it on its own at most once a day, when a command runs in a
@@ -22,6 +22,9 @@ In short:
   during indexing and no hosted model call. `trace review`, `trace fork` and
   `trace resume` start agent programs you have installed, which talk to their
   own providers, and `--github-pr-url` runs your GitHub CLI.
+- `trace notes fetch|push`, `trace evidence fetch|push` and
+  `trace explain --fetch` run Git against your repository's remote, only when you
+  call them.
 - Uploads start only after you sign in and approve them, and can be previewed
   first.
 
@@ -50,7 +53,7 @@ the session.
 
 ## Text redaction
 
-Prompt text is redacted before it reaches the event spool or SQLite. Trace masks common API keys and tokens (including AWS, GitHub, GitLab, Google, OpenAI, Anthropic, Slack, Stripe, SendGrid, npm, PyPI, Hugging Face, DigitalOcean, Twilio, Shopify, Azure AD and Atlassian formats), HTTP `Authorization` header credentials, private-key blocks, credentialed URLs, high-entropy values near secret labels or directly after a masked provider credential (such as an AWS secret after its access key), and environment variable values with secret-like names, including JSON values under secret-like names when that JSON is itself escaped inside a string (`{\"password\": \"…\"}`). Provider tokens are also caught directly after a digit or underscore (`build7ghp_…`, `AUTH_AKIA…`), except Hugging Face `hf_` tokens after an underscore, which look like snake_case identifiers; a preceding letter still rules a match out. Optional PII masking covers email addresses and phone numbers.
+Prompt text is redacted before it reaches the event spool or SQLite. Trace masks common API keys and tokens (including AWS, GitHub, GitLab, Google, OpenAI, Anthropic, Slack, Stripe, SendGrid, npm, PyPI, Hugging Face, DigitalOcean, Twilio, Shopify, Azure AD, Atlassian, Docker, xAI, Groq, Linear, Notion, Supabase, Databricks, Vault, age, Telegram and Discord formats), HTTP `Authorization` header credentials and cookies, passwords after `--password` and similar flags, `curl -u`, `mysql -p`, `machine … password` in a netrc file, `<password>` elements, `Pwd=` in connection strings and `passphrase:`, private-key blocks, credentialed URLs, high-entropy values near secret labels or directly after a masked provider credential (such as an AWS secret after its access key), and environment variable values with secret-like names, including JSON values under secret-like names when that JSON is itself escaped inside a string (`{\"password\": \"…\"}`). Provider tokens are also caught directly after a digit or underscore (`build7ghp_…`, `AUTH_AKIA…`), except Hugging Face `hf_` tokens after an underscore, which look like snake_case identifiers; a preceding letter still rules a match out. A variable reference such as `$DB_PASS` and a placeholder such as `--password VALUE` stay readable. Detection works by format, so a secret that looks like an ordinary word and has no telling name or flag beside it is not recognized. Optional PII masking covers email addresses and phone numbers.
 
 Hook events redact recognized secrets in text and metadata before spooling; sensitive session identifiers are hashed so events still correlate.
 
@@ -63,6 +66,53 @@ A redacted value becomes a marker such as `⟨redacted:api-key:1a2b3c4d⟩`. Its
 For Claude Code and Antigravity CLI, the daemon reads newly appended assistant transcript records after a turn ends and redacts text before storing it. Tool call records keep names and safe repository paths; they do not store raw tool inputs or tool results.
 
 Codex assistant output and reasoning summaries, Cursor Agent CLI response and thought hooks, Windsurf Cascade response summaries, and Qwen Code final responses pass through the same redactor before storage. Copilot CLI hooks record prompts, tool names, and safe paths without raw tool arguments or results. Windsurf's full transcript file is not read by the hook. The available context depends on what each agent actually emits.
+
+## Explaining a line
+
+`trace explain` and the MCP tool `explain_line` show code, names, commit data and
+of the conversation one line: what the turn was asked to do. Messages need
+`--conversation`, which only works on the computer that recorded them. The names
+of the turn's tools are counted; their input and output are never shown. A clone
+learns nothing that its files, its commits and the repository's notes do not say
+already. An address from GitHub is not opened: Trace reads the commit, the file
+and the line from it. The pull request comment holds the command to run, and no
+prompt, message or code.
+
+When the turn was uploaded, the answer ends with its address on the dashboard.
+It holds the project's name and the turn's ID, nothing that was said. The server
+checks at every visit whether the visitor may read this history, and gives the
+same answer for a turn that does not exist and one that belongs to somebody
+else.
+
+## Shared review evidence
+
+`trace evidence push` and `trace evidence export` share [signed
+statements](evidence.md) about a change: review findings with their title, file,
+line and history, how checks ended with the names of failed tests, how many
+lines came from which agent, and what a reviewer decided, with the reasons
+people gave. They hold no prompts, messages, code, commands or test output, and
+no paths outside the repository.
+
+- `--dry-run` prints what would be shared and what stays; with `--json`, the
+  exact lines.
+- `--without-text` leaves out titles, reasons and test names. `no-share GLOB` in
+  `.trace-policy`, `.traceignore` and the built-in exclusions keep back everything
+  about a file.
+- Pushed statements are Git notes: everybody who can read the repository can read
+  them, and the ref's history on the remote keeps them, also after they expired or
+  were taken back.
+- They are signed with the same key as commit notes, so they can be tied to the
+  same install across repositories.
+- `trace sync` does not upload them. The log of statements, yours and those you
+  fetched, is in `.trace/trace.db`. It travels in a history bundle, except for
+  statements that were given to you personally.
+
+A finding that a teammate closed is closed in your trail too, with the reason
+they gave.
+
+## Test reports
+
+`trace trail eval --report` keeps the name, file, result and duration of each test in `.trace/trace.db`. It keeps no output, no failure message and no local path outside the repository, and redacts the names like other text. Evals stay on this computer: they are not uploaded, and they leave it only in a bundle or database you export yourself, or as the counts and failed names that `trace evidence` shares when you ask it to. `trace verify` prints test names, which are part of your code, so mind where you post its report.
 
 ## File exclusions and removal
 
@@ -95,8 +145,10 @@ Default capture budgets are 64 MiB per file, 512 MiB per scan/batch, and 64 MiB 
 free disk reserved beyond the source size. Positive byte-count environment
 variables `TRACE_MAX_FILE_BYTES`, `TRACE_MAX_CAPTURE_BYTES` and
 `TRACE_MIN_FREE_BYTES` override them. Propagate these variables to the daemon
-process and restart it after changing them. Limit failures preserve the previous
-keyframe and surface as capture errors; hooks remain nonblocking.
+process and restart it after changing them. A file above the per-file limit is
+left out of the history and reported as not recorded. When a capture would
+exceed one of the other two limits, the previous keyframe is kept and the event
+fails, which `trace status` and `trace doctor` report; hooks remain nonblocking.
 
 The daemon garbage-collects history older than 30 days, as `trace gc` does, at
 most once a day, and hourly while `.trace` exceeds `TRACE_MAX_STORE_BYTES`

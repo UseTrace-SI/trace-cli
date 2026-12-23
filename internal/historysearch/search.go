@@ -75,7 +75,7 @@ func Search(db *sql.DB, opt Options) ([]Hit, error) {
 		}
 		hits = merge(hits, imported, relevance, opt.Limit)
 	}
-	if opt.Query != "" && !opt.OmitSnippets {
+	if strings.TrimSpace(opt.Query) != "" && !opt.OmitSnippets {
 		term := strings.Fields(opt.Query)[0]
 		for i := range hits {
 			text := hits[i].Prompt

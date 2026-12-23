@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 	"github.com/UseTrace-SI/trace-cli/internal/userstate"
 )
 
@@ -16,7 +17,7 @@ func writeGlobalScope(t *testing.T, orgs, excludes []string) error {
 func TestGlobalScopeExcludes(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("TRACE_HOME", filepath.Join(home, ".trace"))
-	t.Setenv("HOME", home)
+	testpath.SetHome(t, home)
 	// Default scope: nothing excluded.
 	if globalScopeExcludes(filepath.Join(home, "work", "repo")) {
 		t.Fatal("default scope should exclude nothing")

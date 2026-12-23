@@ -247,10 +247,10 @@ func TestAddCostAndRender(t *testing.T) {
 	f := newFixture(t)
 	_ = f.commit(2, map[string]string{"a.go": "line1\nline2\n"})
 	c2 := f.commit(1, map[string]string{"b.go": "line3\nline4\n"})
-	r, err := Build(f.root, func(sha, _ string, lines []int) ([]attribution.Origin, error) {
+	r, err := Build(f.root, func(sha, path string, lines []int) ([]attribution.Origin, error) {
 		out := make([]attribution.Origin, len(lines))
 		for i := range out {
-			out[i] = attribution.Origin{Agent: "claude-code", Model: "claude-sonnet-4-5", Commit: sha}
+			out[i] = attribution.Origin{Agent: "claude-code", Model: "claude-sonnet-4-5", Commit: sha, TurnID: map[string]string{"a.go": "t1", "b.go": "t2"}[path]}
 		}
 		return out, nil
 	}, Options{Rev: c2, Now: now, NoDurability: true})
@@ -286,10 +286,122 @@ func TestAddCostAndRender(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, out := range []string{text.String(), md.String()} {
-		for _, want := range []string{"$1.2000", "$0.6000/commit", "$0.3000/AI line"} {
+		for _, want := range []string{"Cost of these changes: $1.2000 from 2 turns", "estimate at API prices", "$0.6000/commit", "$0.3000/AI line"} {
 			if !strings.Contains(out, want) {
 				t.Fatalf("missing %q in:\n%s", want, out)
 			}
 		}
 	}
+}
+
+// costLedger is the review's fixture: A did the target task, B another one, C
+// used tokens nobody has a price for, D is too old and E too new.
+func costLedger(t *testing.T) (*Report, *store.DB, *fixture) {
+	t.Helper()
+	f := newFixture(t)
+	f.commit(2, map[string]string{"task.go": "a1\na2\n"})
+	tip := f.commit(1, map[string]string{"task2.go": "a3\n", "free.go": "c1\n"})
+	r, err := Build(f.root, func(sha, path string, lines []int) ([]attribution.Origin, error) {
+		out := make([]attribution.Origin, len(lines))
+		for i := range out {
+			out[i] = attribution.Origin{Agent: "claude-code", Commit: sha, TurnID: map[string]string{"task.go": "A", "task2.go": "A", "free.go": "C"}[path]}
+		}
+		return out, nil
+	}, Options{Rev: tip, Now: now, NoDurability: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Open(filepath.Join(t.TempDir(), "trace.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	at := func(days int) int64 { return now.AddDate(0, 0, -days).UnixMilli() }
+	if _, err := db.Exec("INSERT INTO sessions(id,agent,worktree,started_at) VALUES('s','claude-code','/w',1)"); err != nil {
+		t.Fatal(err)
+	}
+	for i, turn := range []struct {
+		id     string
+		days   int
+		usd    float64
+		source any
+	}{{"A", 3, 1, "reported"}, {"B", 3, 9, "catalog"}, {"C", 2, 0, nil}, {"D", 40, 12, "catalog"}, {"E", 0, 20, "catalog"}} {
+		if _, err := db.Exec("INSERT INTO turns(id,session_id,seq,started_at,tokens_in,cost_usd,pricing_source) VALUES(?,'s',?,?,1000,?,?)",
+			turn.id, i+1, at(turn.days), turn.usd, turn.source); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return r, db, f
+}
+
+func TestCostCountsOnlyLinkedTurns(t *testing.T) {
+	r, db, _ := costLedger(t)
+	if err := r.AddCost(db); err != nil {
+		t.Fatal(err)
+	}
+	c := r.Cost
+	if c == nil {
+		t.Fatal("no cost")
+	}
+	if c.TotalUSD != 10 || c.Turns != 3 || c.UnpricedTurns != 1 {
+		t.Fatalf("period = $%v from %d turns, %d unpriced; want $10 from 3, 1 unpriced", c.TotalUSD, c.Turns, c.UnpricedTurns)
+	}
+	if c.OtherUSD != 9 || c.OtherTurns != 1 {
+		t.Fatalf("other work = $%v from %d turns, want $9 from 1", c.OtherUSD, c.OtherTurns)
+	}
+	// A wrote lines in both commits and is still charged once.
+	want := LinkedCost{Turns: 2, TotalUSD: 1, ReportedUSD: 1, UnpricedTurns: 1, SharedTurns: 1}
+	if c.Linked != want {
+		t.Fatalf("linked = %+v, want %+v", c.Linked, want)
+	}
+	if c.USDPerCommit != 0.5 || c.USDPerAILine != 0.25 {
+		t.Fatalf("unit costs = %v per commit, %v per line", c.USDPerCommit, c.USDPerAILine)
+	}
+	var text strings.Builder
+	if err := r.WriteText(&text); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Cost of these changes: $1.0000 from 1 turn that wrote them", "Not included: 1 turn has no known price",
+		"not part of these changes: $9.0000 from 1 turn"} {
+		if !strings.Contains(text.String(), want) {
+			t.Fatalf("missing %q in:\n%s", want, text.String())
+		}
+	}
+	if strings.Contains(text.String(), "estimate") {
+		t.Fatalf("a reported cost is called an estimate:\n%s", text.String())
+	}
+}
+
+func TestCostNamesWhatItCannotKnow(t *testing.T) {
+	r, db, f := costLedger(t)
+	// A also edited a file the range has no line of, C came from another
+	// machine, and one line has no turn.
+	if _, err := db.Exec("INSERT INTO ops(id,turn_id,session_id,path,kind,before_hash,after_hash,source,at) VALUES('o1','A','s','task.go','edit','x','y','hook',1),('o2','A','s','elsewhere.go','edit','x','y','hook',1)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("DELETE FROM turns WHERE id='C'"); err != nil {
+		t.Fatal(err)
+	}
+	r.useTurn("", "x", "y")
+	if err := r.AddCost(db); err != nil {
+		t.Fatal(err)
+	}
+	if l := r.Cost.Linked; l.BroaderTurns != 1 || l.RemoteTurns != 1 || l.UnlinkedLines != 1 || l.TotalUSD != 1 {
+		t.Fatalf("linked = %+v", l)
+	}
+	// With no linked turn on this machine the cost is unknown, never zero.
+	if _, err := db.Exec("DELETE FROM ops; DELETE FROM turns WHERE id='A'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.AddCost(db); err != nil {
+		t.Fatal(err)
+	}
+	var text strings.Builder
+	if err := r.WriteText(&text); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text.String(), "Cost of these changes: unknown") || !strings.Contains(text.String(), "2 turns were recorded on another machine") {
+		t.Fatalf("text:\n%s", text.String())
+	}
+	_ = f
 }

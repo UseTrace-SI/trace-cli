@@ -1,0 +1,55 @@
+{"ImportPath":"example.com/shop/broken [example.com/shop/broken.test]","Action":"build-output","Output":"# example.com/shop/broken [example.com/shop/broken.test]\n"}
+{"ImportPath":"example.com/shop/broken [example.com/shop/broken.test]","Action":"build-output","Output":"broken/b.go:3:23: cannot use \"x\" (untyped string constant) as int value in return statement\n"}
+{"ImportPath":"example.com/shop/broken [example.com/shop/broken.test]","Action":"build-fail"}
+{"Time":"2026-12-23T05:04:20.174413445+05:30","Action":"start","Package":"example.com/shop/broken"}
+{"Time":"2026-12-23T05:04:20.174511585+05:30","Action":"output","Package":"example.com/shop/broken","Output":"FAIL\texample.com/shop/broken [build failed]\n","OutputType":"frame"}
+{"Time":"2026-12-23T05:04:20.174524521+05:30","Action":"fail","Package":"example.com/shop/broken","Elapsed":0,"FailedBuild":"example.com/shop/broken [example.com/shop/broken.test]"}
+{"Time":"2026-12-23T05:04:20.174657345+05:30","Action":"start","Package":"example.com/shop/none"}
+{"Time":"2026-12-23T05:04:20.174665819+05:30","Action":"output","Package":"example.com/shop/none","Output":"?   \texample.com/shop/none\t[no test files]\n"}
+{"Time":"2026-12-23T05:04:20.174670145+05:30","Action":"skip","Package":"example.com/shop/none","Elapsed":0}
+{"Time":"2026-12-23T05:04:20.857409949+05:30","Action":"start","Package":"example.com/shop/pay"}
+{"Time":"2026-12-23T05:04:20.865048983+05:30","Action":"run","Package":"example.com/shop/pay","Test":"TestRetry"}
+{"Time":"2026-12-23T05:04:20.865123745+05:30","Action":"output","Package":"example.com/shop/pay","Test":"TestRetry","Output":"=== RUN   TestRetry\n","OutputType":"frame"}
+{"Time":"2026-12-23T05:04:20.865138426+05:30","Action":"run","Package":"example.com/shop/pay","Test":"TestRetry/times_1/x"}
+{"Time":"2026-12-23T05:04:20.8651425+05:30","Action":"output","Package":"example.com/shop/pay","Test":"TestRetry/times_1/x","Output":"=== RUN   TestRetry/times_1/x\n","OutputType":"frame"}
+{"Time":"2026-12-23T05:04:20.865152303+05:30","Action":"output","Package":"example.com/shop/pay","Test":"TestRetry/times_1/x","Output":"--- PASS: TestRetry/times_1/x (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-23T05:04:20.865157483+05:30","Action":"pass","Package":"example.com/shop/pay","Test":"TestRetry/times_1/x","Elapsed":0}
+{"Time":"2026-12-23T05:04:20.865164087+05:30","Action":"run","Package":"example.com/shop/pay","Test":"TestRetry/times_2/x"}
+{"Time":"2026-12-23T05:04:20.865167593+05:30","Action":"output","Package":"example.com/shop/pay","Test":"TestRetry/times_2/x","Output":"=== RUN   TestRetry/times_2/x\n","OutputType":"frame"}
+{"Time":"2026-12-23T05:04:20.865172258+05:30","Action":"output","Package":"example.com/shop/pay","Test":"TestRetry/times_2/x","Output":"--- PASS: TestRetry/times_2/x (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-23T05:04:20.86517643+05:30","Action":"pass","Package":"example.com/shop/pay","Test":"TestRetry/times_2/x","Elapsed":0}
+{"Time":"2026-12-23T05:04:20.865181231+05:30","Action":"output","Package":"example.com/shop/pay","Test":"TestRetry","Output":"--- PASS: TestRetry (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-23T05:04:20.865185407+05:30","Action":"pass","Package":"example.com/shop/pay","Test":"TestRetry","Elapsed":0}
+{"Time":"2026-12-23T05:04:20.865189261+05:30","Action":"run","Package":"example.com/shop/pay","Test":"TestLater"}
+{"Time":"2026-12-23T05:04:20.865192437+05:30","Action":"output","Package":"example.com/shop/pay","Test":"TestLater","Output":"=== RUN   TestLater\n","OutputType":"frame"}
+{"Time":"2026-12-23T05:04:20.86520042+05:30","Action":"output","Package":"example.com/shop/pay","Test":"TestLater","Output":"    pay_test.go:13: later\n"}
+{"Time":"2026-12-23T05:04:20.865205492+05:30","Action":"output","Package":"example.com/shop/pay","Test":"TestLater","Output":"--- SKIP: TestLater (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-23T05:04:20.865209447+05:30","Action":"skip","Package":"example.com/shop/pay","Test":"TestLater","Elapsed":0}
+{"Time":"2026-12-23T05:04:20.865213195+05:30","Action":"run","Package":"example.com/shop/pay","Test":"TestBroken"}
+{"Time":"2026-12-23T05:04:20.865231004+05:30","Action":"output","Package":"example.com/shop/pay","Test":"TestBroken","Output":"=== RUN   TestBroken\n","OutputType":"frame"}
+{"Time":"2026-12-23T05:04:20.865236543+05:30","Action":"run","Package":"example.com/shop/pay","Test":"TestBroken/a"}
+{"Time":"2026-12-23T05:04:20.865239754+05:30","Action":"output","Package":"example.com/shop/pay","Test":"TestBroken/a","Output":"=== RUN   TestBroken/a\n","OutputType":"frame"}
+{"Time":"2026-12-23T05:04:20.865249473+05:30","Action":"output","Package":"example.com/shop/pay","Test":"TestBroken/a","Output":"    pay_test.go:14: no\n","OutputType":"error"}
+{"Time":"2026-12-23T05:04:20.865255386+05:30","Action":"output","Package":"example.com/shop/pay","Test":"TestBroken/a","Output":"--- FAIL: TestBroken/a (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-23T05:04:20.86525959+05:30","Action":"fail","Package":"example.com/shop/pay","Test":"TestBroken/a","Elapsed":0}
+{"Time":"2026-12-23T05:04:20.865263792+05:30","Action":"run","Package":"example.com/shop/pay","Test":"TestBroken/b"}
+{"Time":"2026-12-23T05:04:20.865266913+05:30","Action":"output","Package":"example.com/shop/pay","Test":"TestBroken/b","Output":"=== RUN   TestBroken/b\n","OutputType":"frame"}
+{"Time":"2026-12-23T05:04:20.865271515+05:30","Action":"output","Package":"example.com/shop/pay","Test":"TestBroken/b","Output":"--- PASS: TestBroken/b (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-23T05:04:20.865275507+05:30","Action":"pass","Package":"example.com/shop/pay","Test":"TestBroken/b","Elapsed":0}
+{"Time":"2026-12-23T05:04:20.865279624+05:30","Action":"output","Package":"example.com/shop/pay","Test":"TestBroken","Output":"--- FAIL: TestBroken (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-23T05:04:20.865283533+05:30","Action":"fail","Package":"example.com/shop/pay","Test":"TestBroken","Elapsed":0}
+{"Time":"2026-12-23T05:04:20.865287258+05:30","Action":"run","Package":"example.com/shop/pay","Test":"FuzzRetry"}
+{"Time":"2026-12-23T05:04:20.865290391+05:30","Action":"output","Package":"example.com/shop/pay","Test":"FuzzRetry","Output":"=== RUN   FuzzRetry\n","OutputType":"frame"}
+{"Time":"2026-12-23T05:04:20.865294084+05:30","Action":"run","Package":"example.com/shop/pay","Test":"FuzzRetry/seed#0"}
+{"Time":"2026-12-23T05:04:20.865297339+05:30","Action":"output","Package":"example.com/shop/pay","Test":"FuzzRetry/seed#0","Output":"=== RUN   FuzzRetry/seed#0\n","OutputType":"frame"}
+{"Time":"2026-12-23T05:04:20.865301949+05:30","Action":"output","Package":"example.com/shop/pay","Test":"FuzzRetry/seed#0","Output":"--- PASS: FuzzRetry/seed#0 (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-23T05:04:20.865307932+05:30","Action":"pass","Package":"example.com/shop/pay","Test":"FuzzRetry/seed#0","Elapsed":0}
+{"Time":"2026-12-23T05:04:20.865312411+05:30","Action":"output","Package":"example.com/shop/pay","Test":"FuzzRetry","Output":"--- PASS: FuzzRetry (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-23T05:04:20.865316414+05:30","Action":"pass","Package":"example.com/shop/pay","Test":"FuzzRetry","Elapsed":0}
+{"Time":"2026-12-23T05:04:20.865320005+05:30","Action":"run","Package":"example.com/shop/pay","Test":"ExampleRetry"}
+{"Time":"2026-12-23T05:04:20.865323131+05:30","Action":"output","Package":"example.com/shop/pay","Test":"ExampleRetry","Output":"=== RUN   ExampleRetry\n","OutputType":"frame"}
+{"Time":"2026-12-23T05:04:20.865327539+05:30","Action":"output","Package":"example.com/shop/pay","Test":"ExampleRetry","Output":"--- PASS: ExampleRetry (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-23T05:04:20.865331492+05:30","Action":"pass","Package":"example.com/shop/pay","Test":"ExampleRetry","Elapsed":0}
+{"Time":"2026-12-23T05:04:20.865335194+05:30","Action":"output","Package":"example.com/shop/pay","Output":"FAIL\n","OutputType":"frame"}
+{"Time":"2026-12-23T05:04:20.872224947+05:30","Action":"output","Package":"example.com/shop/pay","Output":"FAIL\texample.com/shop/pay\t0.014s\n","OutputType":"frame"}
+{"Time":"2026-12-23T05:04:20.872292286+05:30","Action":"fail","Package":"example.com/shop/pay","Elapsed":0.015}

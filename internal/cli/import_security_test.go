@@ -22,6 +22,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/event"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	"github.com/UseTrace-SI/trace-cli/internal/platform"
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 	"github.com/klauspost/compress/zstd"
 )
 
@@ -100,7 +101,7 @@ func TestBundleSnapshotRoundTripAndPrivateFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(archive)
-	if err != nil || info.Mode().Perm() != 0600 {
+	if err != nil || info.Mode().Perm() != testpath.Perm(0600) {
 		t.Fatalf("bundle permissions: %v %v", info, err)
 	}
 	f, err := os.Open(archive)

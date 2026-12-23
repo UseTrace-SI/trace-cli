@@ -38,7 +38,7 @@ func RenderStatusBar(app *App) string {
 		return th.Footer.Render(Truncate(plain, w))
 	}
 
-	if app.Busy && app.cancelCmd != nil {
+	if app.Busy && app.cancellable() {
 		sp := SpinnerFrames[app.SpinFrame%len(SpinnerFrames)]
 		line := th.Accent.Render(" "+sp+" "+app.BusyLabel) + th.Footer.Render("   ·   Esc cancel running command")
 		return TruncateANSI(line, w)
@@ -95,7 +95,7 @@ func RenderStatusBar(app *App) string {
 		case 2:
 			return render(" / commands   [/] sub-tabs   j/k select   u undo latest   R restore selected   ` hub   ? help   q quit")
 		default:
-			return render(" / commands   [/] sub-tabs   h/l pane   f filter   d diff   w why   r rewind   F fork   u resume   e PR.md   m more   ? help")
+			return render(" / commands   [/] sub-tabs   h/l pane   f filter   d diff   w explain   r rewind   F fork   u resume   e PR.md   m more   ? help")
 		}
 	case WsTrails:
 		switch app.SubTab[WsTrails] {

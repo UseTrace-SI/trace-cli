@@ -33,7 +33,7 @@ func TestCodexSourcesPreferHooksPerSession(t *testing.T) {
 	for _, ev := range []event.Event{
 		{Agent: "codex", AgentSessionID: "hooked", Kind: event.TurnStart},
 		{Agent: "codex", AgentSessionID: "hooked", Kind: event.ToolEdit},
-		{Agent: "codex", AgentSessionID: "hooked", Kind: event.TurnEnd},
+		{Agent: "codex", AgentSessionID: "hooked", Kind: event.TurnEnd}, // its hook can have been lost
 		{Agent: "codex", AgentSessionID: "hooked", Kind: event.TurnContext, ContextType: "response"},
 		{Agent: "codex", AgentSessionID: "hooked", Kind: event.TurnContext, ContextType: "thinking"},
 		{Agent: "codex", AgentSessionID: "transcript-only", Kind: event.TurnStart},
@@ -42,7 +42,7 @@ func TestCodexSourcesPreferHooksPerSession(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(got) != 3 || got[0].ContextType != "response" || got[1].ContextType != "thinking" || got[2].AgentSessionID != "transcript-only" {
+	if len(got) != 4 || got[0].Kind != event.TurnEnd || got[1].ContextType != "response" || got[2].ContextType != "thinking" || got[3].AgentSessionID != "transcript-only" {
 		t.Fatalf("events: %+v", got)
 	}
 }

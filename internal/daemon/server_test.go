@@ -106,7 +106,12 @@ func TestServeQuarantinesUndecodableSocketFrame(t *testing.T) {
 			t.Error("daemon did not stop")
 		}
 	})
+	// The socket file exists a moment before the daemon listens on it.
 	conn, err := net.Dial("unix", sock)
+	for deadline := time.Now().Add(2 * time.Second); err != nil && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+		conn, err = net.Dial("unix", sock)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

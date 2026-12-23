@@ -12,9 +12,9 @@ import (
 )
 
 func agentCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
-	cmd := &cobra.Command{Use: "agent"}
+	cmd := &cobra.Command{Use: "agent", Short: "Add, remove, list or explain the agents Trace records"}
 	var force bool
-	add := &cobra.Command{Use: "add <name>", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
+	add := &cobra.Command{Use: "add <name>", Short: "Install an agent's hooks in this repository", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
 			return err
@@ -52,7 +52,7 @@ func agentCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	}}
 	cmd.AddCommand(add)
 	add.Flags().BoolVar(&force, "force", false, "reinstall hooks even if already installed")
-	remove := &cobra.Command{Use: "remove <name>", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
+	remove := &cobra.Command{Use: "remove <name>", Short: "Remove an agent's hooks from this repository", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
 			return err
@@ -74,7 +74,7 @@ func agentCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		_, err = fmt.Fprintf(c.OutOrStdout(), "Removed agent %s.\n", name)
 		return err
 	}}
-	cmd.AddCommand(remove)
+	cmd.AddCommand(remove, under(agentsCommand(jsonOutput), "list", ""), agentShowCommand(jsonOutput))
 	return cmd
 }
 

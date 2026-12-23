@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"regexp"
 	"strings"
 )
 
@@ -388,6 +387,10 @@ func mdInline(s string) string {
 	return mdEscaper.Replace(oneLine(s))
 }
 
+// MarkdownInline makes untrusted text safe on one line of a Markdown comment:
+// it cannot add markup, links or mentions.
+func MarkdownInline(s string) string { return mdInline(s) }
+
 var htmlEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", "[", "&#91;", "]", "&#93;",
 	"@", "@\u200d", "://", "://\u200d", "www.", "www\u200d.", "#", "#\u200d")
 
@@ -426,15 +429,4 @@ func longestRun(s string, c byte) int {
 		}
 	}
 	return longest
-}
-
-// terminalControl matches ANSI escape sequences (CSI and OSC) and the
-// characters that can rewrite or reorder a terminal line: C0 controls other
-// than tab and newline, DEL, C1 controls and bidirectional overrides.
-var terminalControl = regexp.MustCompile("\x1b\\[[0-?]*[ -/]*[@-~]|\x1b\\][^\x07\x1b]*(?:\x07|\x1b\\\\)?|[\x00-\x08\x0b-\x1f\x7f\u0080-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
-
-// Printable removes terminal control sequences from model text before it is
-// printed as plain text.
-func Printable(s string) string {
-	return terminalControl.ReplaceAllString(s, "")
 }

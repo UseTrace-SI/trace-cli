@@ -12,7 +12,7 @@ import (
 
 func dispatchCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var limit int
-	cmd := &cobra.Command{Use: "dispatch", RunE: func(c *cobra.Command, _ []string) error {
+	cmd := &cobra.Command{Use: "dispatch", Short: "Write a Markdown summary of recent agent work", RunE: func(c *cobra.Command, _ []string) error {
 		if limit <= 0 {
 			limit = 10
 		}
@@ -27,7 +27,7 @@ func dispatchCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		defer e.Close()
 		rows, err := e.DB.Query(`SELECT k.seq,COALESCE(s.agent,''),COALESCE(t.prompt,''),COALESCE(t.reasoning,'')
 			FROM keyframes k LEFT JOIN turns t ON t.id=k.turn_id LEFT JOIN sessions s ON s.id=t.session_id
-			WHERE k.tag='turn' ORDER BY k.seq DESC LIMIT ?`, limit)
+			WHERE k.tag IN ('turn','interrupted') ORDER BY k.seq DESC LIMIT ?`, limit)
 		if err != nil {
 			return fmt.Errorf("querying history: %w", err)
 		}

@@ -30,7 +30,7 @@ func TestResolvePath(t *testing.T) {
 	}
 }
 
-func TestExplainFileAlignsWorkingCopy(t *testing.T) {
+func TestExplainLinesAlignsWorkingCopy(t *testing.T) {
 	root := t.TempDir()
 	if out, err := exec.Command("git", "init", "-q", root).CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v: %s", err, out)
@@ -64,22 +64,17 @@ func TestExplainFileAlignsWorkingCopy(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(root, "f.txt"), []byte("new\nheader\nagent\nfooter\n"), 0600); err != nil {
+	current := "new\nheader\nagent\nfooter\n"
+	if err := os.WriteFile(filepath.Join(root, "f.txt"), []byte(current), 0600); err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct {
-		line  int
-		agent string
-	}{{1, "unknown"}, {2, "baseline"}, {3, "codex"}, {4, "baseline"}} {
-		got, err := ExplainFile(db, bs, root, "f.txt", tc.line, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(got) != 1 || got[0].Agent != tc.agent {
-			t.Errorf("line %d = %+v; want %s", tc.line, got, tc.agent)
-		}
+	got, err := ExplainLines(db, bs, root, "f.txt", current, []int{1, 2, 3, 4}, false)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := ExplainFile(db, bs, root, "f.txt", 5, false); err == nil {
-		t.Fatal("line outside the file was explained")
+	for i, agent := range []string{"unknown", "baseline", "codex", "baseline"} {
+		if len(got[i]) != 1 || got[i][0].Agent != agent {
+			t.Errorf("line %d = %+v; want %s", i+1, got[i], agent)
+		}
 	}
 }

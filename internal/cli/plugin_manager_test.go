@@ -22,6 +22,9 @@ import (
 )
 
 func TestManagedPluginCLIRequiresExplicitTrustAndPreservesLiteralArguments(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("managed plugins are not supported on Windows")
+	}
 	t.Setenv("TRACE_HOME", filepath.Join(t.TempDir(), "trace-user"))
 	bundle := t.TempDir()
 	public, private, err := ed25519.GenerateKey(rand.Reader)

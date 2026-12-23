@@ -18,7 +18,7 @@ import (
 
 func uninstallCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var purge bool
-	cmd := &cobra.Command{Use: "uninstall", RunE: func(c *cobra.Command, _ []string) error {
+	cmd := &cobra.Command{Use: "uninstall", Short: "Remove Trace from this repository", RunE: func(c *cobra.Command, _ []string) error {
 		root, err := rootFromFlag(*repoPath)
 		if err != nil {
 			return err

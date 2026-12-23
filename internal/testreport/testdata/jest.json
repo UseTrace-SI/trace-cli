@@ -1,0 +1,161 @@
+{
+ "numFailedTestSuites": 2,
+ "numFailedTests": 1,
+ "numPassedTestSuites": 0,
+ "numPassedTests": 4,
+ "numPendingTestSuites": 0,
+ "numPendingTests": 1,
+ "numRuntimeErrorTestSuites": 1,
+ "numTodoTests": 1,
+ "numTotalTestSuites": 2,
+ "numTotalTests": 7,
+ "startTime": 1797982466767,
+ "success": false,
+ "testResults": [
+  {
+   "assertionResults": [],
+   "endTime": 1797982469734,
+   "message": "  \u25cf Test suite failed to run\n\n    Cannot find module './nosu \u2026",
+   "name": "/home/runner/work/shop/shop/src/broken.test.js",
+   "startTime": 1797982469734,
+   "status": "failed",
+   "summary": ""
+  },
+  {
+   "assertionResults": [
+    {
+     "ancestorTitles": [
+      "pay",
+      "retry"
+     ],
+     "duration": 21,
+     "failing": false,
+     "failureMessages": [],
+     "fullName": "pay retry doubles > once",
+     "invocations": 1,
+     "location": null,
+     "numPassingAsserts": 1,
+     "retryMessages": [],
+     "retryReasons": [],
+     "status": "passed",
+     "title": "doubles > once",
+     "startAt": 1797982469410
+    },
+    {
+     "ancestorTitles": [
+      "pay",
+      "retry"
+     ],
+     "duration": 1,
+     "failing": false,
+     "failureMessages": [],
+     "fullName": "pay retry gives 1 for 2",
+     "invocations": 1,
+     "location": null,
+     "numPassingAsserts": 1,
+     "retryMessages": [],
+     "retryReasons": [],
+     "status": "passed",
+     "title": "gives 1 for 2",
+     "startAt": 1797982469435
+    },
+    {
+     "ancestorTitles": [
+      "pay",
+      "retry"
+     ],
+     "duration": 2,
+     "failing": false,
+     "failureMessages": [],
+     "fullName": "pay retry gives 2 for 4",
+     "invocations": 1,
+     "location": null,
+     "numPassingAsserts": 1,
+     "retryMessages": [],
+     "retryReasons": [],
+     "status": "passed",
+     "title": "gives 2 for 4",
+     "startAt": 1797982469446
+    },
+    {
+     "ancestorTitles": [
+      "pay",
+      "retry"
+     ],
+     "duration": null,
+     "failing": false,
+     "failureMessages": [],
+     "fullName": "pay retry later",
+     "invocations": 1,
+     "location": null,
+     "numPassingAsserts": 0,
+     "retryMessages": [],
+     "retryReasons": [],
+     "status": "pending",
+     "title": "later",
+     "startAt": 1797982469452
+    },
+    {
+     "ancestorTitles": [
+      "pay",
+      "retry"
+     ],
+     "duration": null,
+     "failing": false,
+     "failureMessages": [],
+     "fullName": "pay retry one day",
+     "invocations": 1,
+     "location": null,
+     "numPassingAsserts": 0,
+     "retryMessages": [],
+     "retryReasons": [],
+     "status": "todo",
+     "title": "one day",
+     "startAt": 1797982469452
+    },
+    {
+     "ancestorTitles": [
+      "pay",
+      "retry"
+     ],
+     "duration": 6,
+     "failing": false,
+     "failureMessages": [
+      "Error: expect(received).toBe(expected) // Object.is equality \u2026"
+     ],
+     "fullName": "pay retry is broken",
+     "invocations": 1,
+     "location": null,
+     "numPassingAsserts": 0,
+     "retryMessages": [],
+     "retryReasons": [],
+     "status": "failed",
+     "title": "is broken",
+     "startAt": 1797982469453
+    },
+    {
+     "ancestorTitles": [],
+     "duration": 2,
+     "failing": false,
+     "failureMessages": [],
+     "fullName": "stands alone",
+     "invocations": 1,
+     "location": null,
+     "numPassingAsserts": 1,
+     "retryMessages": [],
+     "retryReasons": [],
+     "status": "passed",
+     "title": "stands alone",
+     "startAt": 1797982469473
+    }
+   ],
+   "endTime": 1797982469523,
+   "message": "  \u25cf pay \u203a retry \u203a is broken\n\n    expect(received).toBe(expec \u2026",
+   "name": "/home/runner/work/shop/shop/src/pay.test.js",
+   "startTime": 1797982468473,
+   "status": "failed",
+   "summary": ""
+  }
+ ],
+ "wasInterrupted": false
+}

@@ -42,8 +42,9 @@ func gitCommandContext(ctx context.Context, root string, args ...string) *exec.C
 	// replacements and grafts must not change attribution for a pinned SHA.
 	full := append([]string{"-C", root, "-c", "core.fsmonitor=false", "-c", "diff.external=", "--no-pager"}, args...)
 	cmd := exec.CommandContext(ctx, "git", full...)
+	// Some of Git's messages are read, so they must not be translated.
 	cmd.Env = append(cmd.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1",
-		"GIT_NO_REPLACE_OBJECTS=1", "GIT_GRAFT_FILE="+os.DevNull)
+		"GIT_NO_REPLACE_OBJECTS=1", "GIT_GRAFT_FILE="+os.DevNull, "LANGUAGE=en")
 	return cmd
 }
 
@@ -89,10 +90,46 @@ func ShowFile(root, rev, path string, limit int64) ([]byte, bool, error) {
 	return boundedOutput(gitCommand(root, "cat-file", "blob", rev+":"+path), limit)
 }
 
+// ResolveCommit returns the commit that a revision names.
+func ResolveCommit(ctx context.Context, root, rev string) (string, error) {
+	out, _, err := boundedOutput(gitCommandContext(ctx, root, "rev-parse", "--verify", "--quiet", "--end-of-options", rev+"^{commit}"), 1024)
+	if err != nil {
+		return "", fmt.Errorf("resolving commit %q: %w", rev, err)
+	}
+	sha := strings.TrimSpace(string(out))
+	if !ValidSHA(sha) {
+		return "", fmt.Errorf("invalid commit for %q", rev)
+	}
+	return sha, nil
+}
+
+// ErrNoFile means that a commit has no regular file at a path.
+var ErrNoFile = errors.New("the commit does not contain a regular file at that path")
+
+// RegularFile returns up to limit bytes of a file as committed. A link, a
+// directory or a submodule in its place is ErrNoFile.
+func RegularFile(ctx context.Context, root, sha, path string, limit int64) (content []byte, truncated bool, err error) {
+	if !ValidSHA(sha) {
+		return nil, false, errors.New("invalid commit")
+	}
+	entry, _, err := boundedOutput(gitCommandContext(ctx, root, "--literal-pathspecs", "ls-tree", "--full-tree", "-z", sha, "--", path), 64<<10)
+	if err != nil {
+		return nil, false, err
+	}
+	meta, name, _ := strings.Cut(strings.TrimSuffix(string(entry), "\x00"), "\t")
+	fields := strings.Fields(meta)
+	if name != path || len(fields) != 3 || (fields[0] != "100644" && fields[0] != "100755") || !ValidSHA(fields[2]) {
+		return nil, false, ErrNoFile
+	}
+	return boundedOutput(gitCommandContext(ctx, root, "cat-file", "blob", fields[2]), limit)
+}
+
 // Commit is the parsed header of a commit object.
 type Commit struct {
-	SHA       string
-	Parents   []string
+	SHA     string
+	Parents []string
+	// Author is the name of who wrote the change, without the address.
+	Author    string
 	Committed int64 // Unix seconds
 	Message   string
 }
@@ -113,6 +150,9 @@ func ReadCommit(root, sha string) (Commit, error) {
 		switch {
 		case strings.HasPrefix(line, "parent "):
 			c.Parents = append(c.Parents, strings.TrimPrefix(line, "parent "))
+		case strings.HasPrefix(line, "author "):
+			name, _, _ := strings.Cut(strings.TrimPrefix(line, "author "), "<")
+			c.Author = strings.TrimSpace(name)
 		case strings.HasPrefix(line, "committer "):
 			fields := strings.Fields(line)
 			if len(fields) >= 2 {
@@ -192,6 +232,25 @@ func PatchID(root, sha string) (string, error) {
 	return fields[0], nil
 }
 
+// FilesAt lists the paths of the files at a commit.
+func FilesAt(ctx context.Context, root, sha string) ([]string, error) {
+	const limit = 128 << 20
+	if !ValidSHA(sha) {
+		return nil, errors.New("invalid commit")
+	}
+	out, truncated, err := boundedOutput(gitCommandContext(ctx, root, "ls-tree", "-r", "-z", "--full-tree", "--name-only", sha), limit)
+	if err != nil {
+		return nil, fmt.Errorf("listing the files of a commit: %w", err)
+	}
+	if truncated {
+		return nil, fmt.Errorf("the names of the commit's files take more than %d MiB", limit>>20)
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00"), nil
+}
+
 // IsAncestor reports whether a is an ancestor of (or equal to) b.
 func IsAncestor(root, a, b string) bool {
 	if !ValidSHA(a) || !ValidSHA(b) {
@@ -214,6 +273,39 @@ func Ancestors(root, sha string, limit int) (map[string]bool, error) {
 		out[line] = true
 	}
 	return out, nil
+}
+
+// Between lists the commits that head has and base has not, or nil when there
+// are more than limit.
+func Between(root, base, head string, limit int) (map[string]bool, error) {
+	if !ValidSHA(base) || !ValidSHA(head) {
+		return nil, errors.New("invalid commit")
+	}
+	b, _, err := boundedOutput(gitCommand(root, "rev-list", "--max-count="+strconv.Itoa(limit+1), head, "^"+base), int64(limit+1)*66)
+	if err != nil {
+		return nil, fmt.Errorf("listing commits: %w", err)
+	}
+	out := map[string]bool{}
+	for line := range strings.FieldsSeq(string(b)) {
+		out[line] = true
+	}
+	if len(out) > limit {
+		return nil, nil
+	}
+	return out, nil
+}
+
+// DiffPaths lists the files that differ between two commits. A renamed file
+// counts under both names.
+func DiffPaths(ctx context.Context, root, base, head string) ([]string, error) {
+	if !ValidSHA(base) || !ValidSHA(head) {
+		return nil, errors.New("invalid commit")
+	}
+	out, err := runGit(ctx, root, "diff", "--name-only", "--no-renames", "--no-ext-diff", "-z", base, head, "--")
+	if err != nil {
+		return nil, err
+	}
+	return strings.FieldsFunc(out, func(r rune) bool { return r == 0 }), nil
 }
 
 // CommitExists reports whether sha names a commit in the repository.

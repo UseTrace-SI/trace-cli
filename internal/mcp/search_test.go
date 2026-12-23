@@ -12,6 +12,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/companions"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/event"
+	"github.com/UseTrace-SI/trace-cli/internal/fakebin"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -51,9 +52,7 @@ func TestUnifiedSearchTool(t *testing.T) {
 		}
 	}
 	write := func(name, script string) {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+script+"\n"), 0700); err != nil {
-			t.Fatal(err)
-		}
+		fakebin.Script(t, bin, name, "#!/bin/sh\n"+script+"\n")
 	}
 	write("trace-brain", `echo '{"protocol":1,"status":"ready","memories":[{"id":"m1","content":"use bounded auth retries"}]}'`)
 	write("trace-graph", `echo "auth.go:3: func authenticate"`)

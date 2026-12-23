@@ -6,11 +6,7 @@ package attribution
 import (
 	"database/sql"
 	"errors"
-	"fmt"
 	"io"
-	"os"
-	"path/filepath"
-	"strings"
 
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
@@ -35,6 +31,13 @@ type Origin struct {
 	// Model is the model the agent reported for the turn, or "".
 	Model      string
 	Confidence Confidence
+	// Evidence says how the change was tied to its author, when that is known
+	// from recorded edits. Candidates are the turns that could have made the
+	// change when its author is unknown.
+	Evidence   Evidence
+	Candidates []Candidate
+	// Path is the file's name when the line was written, if it had another one.
+	Path string
 	// OriginCommit is the commit in which the line was first committed when it
 	// differs from Commit; Rewrites lead from OriginCommit to Commit.
 	OriginCommit string
@@ -69,55 +72,6 @@ func ResolvePath(root, path string) (string, error) {
 	return file, nil
 }
 
-// ExplainFile reads the current working copy of file (relative to root) and
-// explains the given 1-based line.
-func ExplainFile(db Querier, blobs *blob.Store, root, file string, line int, all bool) ([]Origin, error) {
-	if line < 1 {
-		return nil, errors.New("invalid line number")
-	}
-	f, err := os.Open(filepath.Join(root, filepath.FromSlash(file)))
-	if err != nil {
-		return nil, fmt.Errorf("reading file: %w", err)
-	}
-	b, err := io.ReadAll(io.LimitReader(f, MaxTextBytes+1))
-	closeErr := f.Close()
-	if err := errors.Join(err, closeErr); err != nil {
-		return nil, fmt.Errorf("reading file: %w", err)
-	}
-	if len(b) > MaxTextBytes {
-		return []Origin{{Agent: "unknown", Message: "origin uncertain after a large edit"}}, nil
-	}
-	current := string(b)
-	if line > len(strings.Split(strings.TrimSuffix(current, "\n"), "\n")) {
-		return nil, errors.New("line is outside the file")
-	}
-	return ExplainCommitted(db, blobs, root, file, current, line, all)
-}
-
-// Explain maps a line of current, the working text of file, back through the
-// recorded file states. The working file may have changed since the latest
-// capture, so it is aligned with each recorded state before stored line ranges
-// are used; an uncaptured line is never attributed to an agent.
-func Explain(db Querier, blobs *blob.Store, file, current string, line int, all bool) ([]Origin, error) {
-	w := newWalker(db, blobs)
-	verdicts, err := w.walk(file, current, []int{line}, 0, all)
-	if err != nil {
-		return nil, err
-	}
-	return w.origins(verdicts[0], all)
-}
-
-// ExplainCommitted explains a line of the working copy of file in a Git
-// repository, following committed lines through `git blame` and recorded
-// rewrites (see ExplainLines).
-func ExplainCommitted(db Querier, blobs *blob.Store, root, file, current string, line int, all bool) ([]Origin, error) {
-	origins, err := ExplainLines(db, blobs, root, file, current, []int{line}, all)
-	if err != nil {
-		return nil, err
-	}
-	return origins[0], nil
-}
-
 // origins expands a verdict, and with all its formatting-only edits, into
 // reported origins with turn details.
 func (w *walker) origins(v verdict, all bool) ([]Origin, error) {
@@ -139,8 +93,15 @@ func (w *walker) origins(v verdict, all bool) ([]Origin, error) {
 }
 
 func (w *walker) origin(v verdict) (Origin, error) {
-	o := Origin{Time: v.at, Symbol: v.symbol, Message: v.message, Confidence: v.confidence, TurnID: v.turnID,
-		Commit: v.commit, Rewrites: v.rewrites, Imported: v.imported}
+	o := Origin{Time: v.at, Symbol: v.symbol, Message: v.message, Confidence: v.confidence, TurnID: v.turnID, Evidence: v.evidence,
+		Commit: v.commit, Rewrites: v.rewrites, Imported: v.imported, Path: v.path}
+	for _, id := range v.candidates {
+		t, err := w.turn(id)
+		if err != nil && err != sql.ErrNoRows {
+			return Origin{}, err
+		}
+		o.Candidates = append(o.Candidates, Candidate{TurnID: id, Step: t.step, Agent: t.agent, Model: t.model})
+	}
 	if v.origin != v.commit {
 		o.OriginCommit = v.origin
 	}

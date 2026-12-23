@@ -213,7 +213,7 @@ func fetchGitHubPRMetadata(parent context.Context, root, repository string, numb
 
 func pinnedGitHubPRTarget(ctx context.Context, root string, pr githubPRResponse, option string) (reviewTarget, error) {
 	for _, sha := range []string{pr.Base.SHA, pr.Head.SHA} {
-		resolved, err := resolveReviewCommit(ctx, root, sha)
+		resolved, err := gitx.ResolveCommit(ctx, root, sha)
 		if err != nil || resolved != sha {
 			return reviewTarget{}, fmt.Errorf("%s commit %s is unavailable as a local commit; fetch the PR commits and retry", option, sha)
 		}

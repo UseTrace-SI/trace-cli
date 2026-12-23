@@ -6,7 +6,18 @@ type crushAdapter struct{ GenericHooks }
 func (crushAdapter) Name() string { return "crush" }
 
 func (crushAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "Crush", Verification: Preview}
+	return Capabilities{
+		DisplayName: "Crush",
+		Type:        Launched,
+		Prompt:      Yes,
+		Tools:       Partial,
+		Reads:       No,
+		Response:    No,
+		Subagents:   No,
+		Usage:       No,
+		Snapshots:   Yes,
+		Limits:      "Records only what `trace run crush` starts.",
+	}
 }
 
 func (crushAdapter) RunCommand(prompt string) (string, []string) {

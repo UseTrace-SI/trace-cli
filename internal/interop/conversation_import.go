@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
+	"github.com/UseTrace-SI/trace-cli/internal/store"
 )
 
 // ImportedConversation is one chat history read from another tool's local
@@ -169,6 +170,15 @@ func ImportConversations(ctx context.Context, db *sql.DB, root string, convs []I
 				report.Inserted["messages"] = append(report.Inserted["messages"], messageID)
 			}
 		}
+	}
+	late := store.LateRows{}
+	for table, ids := range report.Inserted {
+		for _, id := range ids {
+			late.Add(table, id)
+		}
+	}
+	if err := late.Record(ctx, tx); err != nil {
+		return report, err
 	}
 	if err := tx.Commit(); err != nil {
 		return report, fmt.Errorf("committing imported history: %w", err)

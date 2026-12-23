@@ -119,7 +119,7 @@ func runHook(repoPath, name, hookEvent string) {
 	if err != nil {
 		return
 	}
-	events, err := agent.DecodeHook(call, body, root)
+	events, err := adapters.DecodeHook(agent, call, body, root)
 	if err != nil {
 		if message := agent.InvalidPayloadMessage(); message != "" {
 			fmt.Fprintln(os.Stderr, message)

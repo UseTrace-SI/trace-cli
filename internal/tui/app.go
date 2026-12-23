@@ -8,6 +8,8 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/companions"
 	"github.com/UseTrace-SI/trace-cli/internal/oplog"
 	"github.com/UseTrace-SI/trace-cli/internal/otel"
+	"github.com/UseTrace-SI/trace-cli/internal/textutil"
+	_ "github.com/UseTrace-SI/trace-cli/internal/tui/background" // before Bubble Tea starts
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -75,6 +77,7 @@ type App struct {
 
 	// Timeline state
 	StepCursor     int
+	pinnedStep     int64 // a selected step outside of the loaded list, or 0
 	DetailSeq      int64
 	DetailText     string
 	DetailMessages string
@@ -149,6 +152,9 @@ type App struct {
 	ToastErr        bool
 	cancelCmd       context.CancelFunc
 	activeCancelReq uint64
+	active          commandClass // of the running command, see activeClass
+	activeLabel     string
+	quitAsked       bool // quitting was asked for while active changes files
 
 	// Monotonic request IDs per async lane
 	reqSeq      uint64
@@ -257,11 +263,7 @@ func (a *App) FilteredSteps() []Step {
 }
 
 func (a *App) contextState() ContextState {
-	var selStep int64
-	if vis := a.FilteredSteps(); len(vis) > 0 {
-		idx := min(max(0, a.StepCursor), len(vis)-1)
-		selStep = vis[idx].Seq
-	}
+	selStep := a.selectedStepSeq()
 	var selSym string
 	if len(a.GraphCtx.Symbols) > 0 {
 		idx := min(max(0, a.GraphCursor), len(a.GraphCtx.Symbols)-1)
@@ -283,6 +285,7 @@ func (a *App) contextState() ContextState {
 
 // Update handles all Bubble Tea messages cleanly and deterministically.
 func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	msg = printableMsg(msg)
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		if msg.Width > 0 {
@@ -345,6 +348,13 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else if a.StepCursor >= len(vis) {
 			a.StepCursor = len(vis) - 1
 		}
+		// The selection stays on its step when newer ones push it down.
+		for i, st := range vis {
+			if st.Seq == prevSeq {
+				a.StepCursor, a.pinnedStep = i, 0
+				break
+			}
+		}
 		newSeq := a.selectedStepSeq()
 		if newSeq > 0 && (newSeq != prevSeq || a.DetailSeq != newSeq) {
 			a.detailReq = a.nextReq()
@@ -358,10 +368,18 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.ToastErr = true
 			return a, nil
 		}
-		if len(msg.Steps) > 0 {
-			a.Steps = append(a.Steps, msg.Steps...)
-			a.StepLimit = len(a.Steps)
+		// Pages overlap when steps were recorded, or the key was pressed twice.
+		loaded := make(map[int64]bool, len(a.Steps))
+		for _, st := range a.Steps {
+			loaded[st.Seq] = true
 		}
+		for _, st := range msg.Steps {
+			if !loaded[st.Seq] {
+				loaded[st.Seq] = true
+				a.Steps = append(a.Steps, st)
+			}
+		}
+		a.StepLimit = max(DefaultStepLimit, len(a.Steps))
 		a.HasMoreSteps = msg.HasMore
 		a.Toast = fmt.Sprintf("Loaded %d steps", len(a.Steps))
 		a.ToastErr = false
@@ -382,6 +400,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.Err != nil {
 			a.DetailSeq = msg.Seq
 			a.DetailText = fmt.Sprintf("error loading step #%d: %v", msg.Seq, msg.Err)
+			a.DetailMessages, a.DiffText, a.ChangedFiles = "", "", nil
 			return a, nil
 		}
 		changed := a.DetailSeq != msg.Seq
@@ -404,24 +423,38 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.ToastErr = true
 			return a, nil
 		}
+		if a.typing() {
+			a.Toast = fmt.Sprintf("The diff of #%d is ready; open it again when you are done here", msg.Seq)
+			a.ToastErr = false
+			return a, nil
+		}
+		var cmd tea.Cmd
+		if a.DetailSeq != msg.Seq {
+			// The rest of the pane belongs to another step.
+			a.selectStep(msg.Seq)
+			a.DetailText, a.DetailMessages, a.ChangedFiles = "", "", nil
+			if a.Svc != nil {
+				a.detailReq = a.nextReq()
+				cmd = loadStepDetailCmd(a.Svc, a.detailReq, msg.Seq)
+			}
+		}
 		a.DetailSeq = msg.Seq
 		a.DiffText = msg.Text
 		a.openOverlay(OverlayFullDiff)
-		return a, nil
+		return a, cmd
 
 	case WhyResultMsg:
 		if msg.ReqID != 0 && msg.ReqID < a.whyReq {
 			return a, nil
 		}
-		a.Busy = false
-		a.BusyLabel = ""
+		a.idle()
 		text := msg.Text
 		if msg.Err != nil {
 			text = fmt.Sprintf("Could not find line: %v", msg.Err)
 		}
 		a.WhyPosition = msg.Position
 		a.WhyText = text
-		if msg.IntoHub && a.Workspace == WsHub {
+		if msg.IntoHub && a.Workspace == WsHub || a.typing() {
 			a.appendStream(StreamEntry{
 				Kind:  "context",
 				Title: "/why " + msg.Position,
@@ -434,11 +467,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 
 	case RewindPreviewMsg:
-		if msg.ReqID != 0 && msg.ReqID != a.rewindReq {
+		if msg.ReqID != 0 && (msg.ReqID != a.rewindReq || a.Overlay != OverlayRewind) {
 			return a, nil
 		}
-		a.Busy = false
-		a.BusyLabel = ""
+		a.idle()
 		if msg.Err != nil {
 			a.RewindPlan = ""
 			a.RewindPreview = fmt.Sprintf("Cannot preview rewind: %v", msg.Err)
@@ -476,6 +508,11 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.ToastErr = true
 			return a, nil
 		}
+		if a.typing() {
+			a.Toast = msg.Title + ": the preview is ready; run it again when you are done here"
+			a.ToastErr = false
+			return a, nil
+		}
 		a.Confirm = &ConfirmModal{
 			Title:       msg.Title,
 			Body:        msg.Body,
@@ -498,7 +535,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		a.CmdTitle = msg.Title
 		a.CmdOutput = msg.Output
-		a.OverlayScroll = 0
 		if msg.Cancelled {
 			a.Toast = "Command cancelled"
 			a.ToastErr = false
@@ -511,7 +547,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.TargetTab == int(WsBrain) && a.Workspace == WsBrain {
 			a.BrainPaneOutput = msg.Output
 			a.RightScroll = 0
-		} else if msg.IntoHub {
+		} else if busy := a.typing(); msg.IntoHub || busy {
+			if busy && !msg.IntoHub {
+				a.Toast = strings.TrimSpace(a.Toast + " (output is in 1 Hub)")
+			}
 			meta := msg.Meta
 			if meta == "" {
 				if msg.Cancelled {
@@ -538,8 +577,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 
 	case ExecDoneMsg:
-		a.Busy = false
-		a.BusyLabel = ""
+		a.idle()
 		if msg.Err != nil {
 			a.Toast = msg.Label + " failed"
 			a.ToastErr = true
@@ -556,8 +594,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.ReqID != 0 && msg.ReqID < a.searchReq {
 			return a, nil
 		}
-		a.Busy = false
-		a.BusyLabel = ""
+		a.idle()
 		if msg.Err != nil {
 			a.appendStream(StreamEntry{
 				Kind:  "error",
@@ -593,8 +630,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.ReqID != 0 && msg.ReqID < a.brainReq {
 			return a, nil
 		}
-		a.Busy = false
-		a.BusyLabel = ""
+		a.idle()
 		if msg.Err != nil {
 			a.Toast = "Brain query failed: " + msg.Err.Error()
 			a.ToastErr = true
@@ -610,8 +646,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.ReqID != 0 && msg.ReqID < a.graphReq {
 			return a, nil
 		}
-		a.Busy = false
-		a.BusyLabel = ""
+		a.idle()
 		if msg.Err != nil {
 			a.Toast = "Graph query failed: " + msg.Err.Error()
 			a.ToastErr = true
@@ -722,8 +757,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 
 	case MutationDoneMsg:
-		a.Busy = false
-		a.BusyLabel = ""
+		a.idle()
 		a.Toast = msg.Toast
 		a.ToastErr = msg.IsErr
 		if msg.Reload && a.Svc != nil {
@@ -755,6 +789,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // transcript, status line, prompt and key hints. The other workspaces add a
 // header with their tabs.
 func (a *App) View() string {
+	return textutil.Styled(a.view())
+}
+
+func (a *App) view() string {
 	w, h := a.effectiveSize()
 	if w < minViableWidth || h < minViableHeight {
 		return a.renderTooSmallNotice(w, h)
@@ -865,6 +903,9 @@ func (a *App) TabSpans() [workspaceCount][2]int {
 }
 
 func (a *App) selectedStepSeq() int64 {
+	if a.pinnedStep != 0 {
+		return a.pinnedStep
+	}
 	vis := a.FilteredSteps()
 	if len(vis) == 0 {
 		return 0

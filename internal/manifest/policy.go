@@ -1,6 +1,7 @@
 package manifest
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -106,10 +107,7 @@ func (p capturePolicy) excluded(rel string) bool {
 	return false
 }
 
-func (p capturePolicy) check(root, rel string, size, total int64) error {
-	if size > p.fileBytes {
-		return fmt.Errorf("capture file %s exceeds TRACE_MAX_FILE_BYTES (%d); exclude it in .traceignore or raise the limit", rel, p.fileBytes)
-	}
+func (p capturePolicy) check(root string, size, total int64) error {
 	if size > p.totalBytes-total {
 		return fmt.Errorf("capture exceeds TRACE_MAX_CAPTURE_BYTES (%d)", p.totalBytes)
 	}
@@ -137,7 +135,17 @@ func PathExclusions(root string, additional ...string) (func(string) bool, error
 	if err != nil {
 		return nil, err
 	}
-	for _, content := range additional {
+	return p.and(additional)
+}
+
+// CommittedExclusions is PathExclusions for policies from Git history alone.
+// The project's files as they are now have no say in it.
+func CommittedExclusions(policies ...string) (func(string) bool, error) {
+	return capturePolicy{}.and(policies)
+}
+
+func (p capturePolicy) and(policies []string) (func(string) bool, error) {
+	for _, content := range policies {
 		patterns, err := parsePathExclusions(content)
 		if err != nil {
 			return nil, err
@@ -146,6 +154,8 @@ func PathExclusions(root string, additional ...string) (func(string) bool, error
 	}
 	return func(path string) bool { return Excluded(path) || p.excluded(path) }, nil
 }
+
+var errGrew = errors.New("file grew beyond its capture limit")
 
 type boundedFile struct {
 	io.Reader
@@ -161,7 +171,7 @@ func (r *boundedFile) Read(p []byte) (int, error) {
 	r.remaining -= int64(n)
 	r.read += int64(n)
 	if r.remaining < 0 {
-		return 0, fmt.Errorf("file grew beyond its capture limit")
+		return 0, errGrew
 	}
 	return n, err
 }

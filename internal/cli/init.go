@@ -98,7 +98,7 @@ func initializationComplete(root, agent string) bool {
 func initCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var agent string
 	var ifNeeded bool
-	cmd := &cobra.Command{Use: "init", RunE: func(c *cobra.Command, _ []string) error {
+	cmd := &cobra.Command{Use: "init", Short: "Start recording in this repository", RunE: func(c *cobra.Command, _ []string) error {
 		adapter, ok := adapters.ForProject(agent)
 		if !ok {
 			return fmt.Errorf("unsupported agent %q", agent)
@@ -183,6 +183,10 @@ func initCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if n, ok := adapter.(adapters.ProjectNoticer); ok {
 			label, notice = n.ProjectNotice()
 		}
+		unstored, err := e.Unstored()
+		if err != nil {
+			return err
+		}
 		// The Trace Claude Code plugin adds skills and commands only; say
 		// that these hooks, not the plugin, record turns.
 		var claudePlugins []string
@@ -196,6 +200,9 @@ func initCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			}
 			if len(claudePlugins) > 0 {
 				result["claude_plugins"] = claudePlugins
+			}
+			if len(unstored) > 0 {
+				result["files_not_stored"] = unstored
 			}
 			if manualHook != nil {
 				result["git_hook_setup"] = manualHook.Hooks
@@ -214,6 +221,11 @@ func initCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}
 		if len(claudePlugins) > 0 {
 			if _, err := fmt.Fprintf(c.OutOrStdout(), "Claude Code plugin %s is installed: it adds Trace skills and commands, and the hooks installed here record turns.\n", strings.Join(claudePlugins, ", ")); err != nil {
+				return err
+			}
+		}
+		if len(unstored) > 0 {
+			if _, err := fmt.Fprintf(c.OutOrStdout(), "Trace cannot record %s: %s. Raise the limit, or leave them out with .traceignore.\n", count(len(unstored), "file"), unstoredText(unstored)); err != nil {
 				return err
 			}
 		}

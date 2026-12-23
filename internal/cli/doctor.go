@@ -12,6 +12,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/adapters"
 	"github.com/UseTrace-SI/trace-cli/internal/adapters/hookcmd"
 	"github.com/UseTrace-SI/trace-cli/internal/daemon"
+	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 	"github.com/UseTrace-SI/trace-cli/internal/repo"
@@ -25,7 +26,7 @@ const spoolDropWarnWindow = 7 * 24 * time.Hour
 func doctorCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var bundle string
 	var fix bool
-	cmd := &cobra.Command{Use: "doctor", RunE: func(c *cobra.Command, _ []string) error {
+	cmd := &cobra.Command{Use: "doctor", Short: "Check that recording works, and repair hooks", RunE: func(c *cobra.Command, _ []string) error {
 		root, err := rootFromFlag(*repoPath)
 		if err != nil {
 			return err
@@ -176,6 +177,36 @@ func doctorCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		default:
 			add("event spool", true, fmt.Sprintf("%d bytes waiting", spool.Bytes))
 		}
+		if spool.Failed > 0 && time.Since(spool.LastFailure) < spoolDropWarnWindow {
+			add("event processing", false, lostEvents(spool))
+		} else {
+			add("event processing", true, "no recent failures")
+		}
+
+		// Gaps are not faults of this installation: people also edit files while
+		// no agent runs. But nobody should take the recording for complete.
+		if _, err := initializedRoot(root); err == nil {
+			var gaps engine.Gaps
+			var unstored []engine.Unstored
+			e, err := engine.Open(root)
+			if err == nil {
+				if gaps, err = recentGaps(e); err == nil {
+					unstored, err = e.Unstored()
+				}
+				e.Close()
+			}
+			switch text := gapText(gaps); {
+			case err != nil:
+				add("recording gaps", false, err.Error())
+			case text != "":
+				add("recording gaps", true, "last 7 days: "+text)
+			default:
+				add("recording gaps", true, "none known in the last 7 days")
+			}
+			if len(unstored) > 0 {
+				add("files not recorded", true, unstoredText(unstored)+". Raise the limit for the recorder, or leave them out with .traceignore")
+			}
+		}
 
 		if _, err := readSyncConfig(root); err == nil {
 			health, readErr := syncclient.ReadHealth(td)
@@ -237,5 +268,6 @@ func doctorCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	}}
 	cmd.Flags().StringVar(&bundle, "bundle", "", "write diagnostic checks without log contents")
 	cmd.Flags().BoolVar(&fix, "fix", false, "rewrite installed hooks whose Trace executable is missing or versioned to the current executable's stable path")
+	cmd.AddCommand(doctorBundleCommand(), doctorLogsCommand(repoPath, jsonOutput))
 	return cmd
 }

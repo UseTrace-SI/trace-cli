@@ -62,6 +62,7 @@ type SyncInfo struct {
 	Expired    bool
 	ExpiresAt  int64
 	Pending    int64
+	PendingErr string // why Pending is not known
 	Health     syncclient.Health
 	DaemonUp   bool
 	NotesOn    bool

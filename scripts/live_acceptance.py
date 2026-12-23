@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import pathlib
+import platform
 import pty
 import select
 import shutil
@@ -40,7 +41,8 @@ binary=pathlib.Path(args.trace).resolve()
 agent=AGENTS[args.agent]['binary']
 version=subprocess.check_output([agent,'--version'],text=True,stderr=subprocess.DEVNULL).strip()
 started=time.time()
-receipt={'agent':args.agent,'agent_version':version,'capture_mode':AGENTS[args.agent]['mode'],'status':'unverified','checks':{},'started_at':int(started*1000)}
+receipt={'agent':args.agent,'agent_version':version,'capture_mode':AGENTS[args.agent]['mode'],'status':'unverified','checks':{},'started_at':int(started*1000),
+ 'os':{'Linux':'linux','Darwin':'macos'}.get(platform.system(),platform.system().lower()),'arch':platform.machine()}
 receipt['trace_binary_sha256']=hashlib.sha256(binary.read_bytes()).hexdigest()
 if args.manifest:
  manifest=json.loads(pathlib.Path(args.manifest).read_text())

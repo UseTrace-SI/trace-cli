@@ -198,7 +198,7 @@ func ownersByLine(hints []interop.Hint, path string, limit int) []*interop.Hint 
 }
 
 func sameOwner(a, b *interop.Hint) bool {
-	return a.Contributor == b.Contributor && a.Tool == b.Tool && a.Model == b.Model && a.Session == b.Session
+	return a.Contributor == b.Contributor && a.Tool == b.Tool && a.Model == b.Model && a.Session == b.Session && a.Evidence == b.Evidence
 }
 
 // Carry writes target's note from the pull request's notes.
@@ -282,7 +282,7 @@ func hasAI(rec export.Record) bool {
 }
 
 type carriedOwner struct {
-	contributor, tool, model, session, from string
+	contributor, tool, model, session, from, evidence string
 }
 
 // build maps every line target added to the pull request head and takes
@@ -347,7 +347,7 @@ func (c *Carrier) build(target string) (rec export.Record, used []string, unveri
 				continue
 			}
 			hint := src[h-1]
-			key := carriedOwner{hint.Contributor, hint.Tool, hint.Model, hint.Session, hint.Commit}
+			key := carriedOwner{hint.Contributor, hint.Tool, hint.Model, hint.Session, hint.Commit, hint.Evidence}
 			i, seen := index[key]
 			if !seen {
 				file.Conversations = append(file.Conversations, conversation(key))
@@ -400,5 +400,8 @@ func conversation(k carriedOwner) export.Conversation {
 		c.Related = append(c.Related, export.Related{Type: "git-ai.session", URL: k.session})
 	}
 	c.Related = append(c.Related, export.Related{Type: interop.CarriedFromType, URL: interop.CarriedFromPrefix + k.from})
+	if k.evidence != "" {
+		c.Related = append(c.Related, export.Related{Type: interop.EvidenceType, URL: interop.EvidencePrefix + k.evidence})
+	}
 	return c
 }

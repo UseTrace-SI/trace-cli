@@ -78,7 +78,10 @@ func TestMergeTurnContext(t *testing.T) {
 		{"hook", "", "hook"},
 		{"hook", "hook", "hook"},
 		{"hook", "transcript contains hook", "transcript contains hook"},
-		{"hook context", "transcript context", "hook context\n\ntranscript context"},
+		{"hook context", "transcript context", "transcript context\n\nhook context"},
+		{"Assistant response: One.\n\nTwo.\n\nAssistant response: Last.\n\nThinking: only here",
+			"Assistant response: One.\n\nTwo.\n\nThinking: Why?\n\nAssistant response: Last.",
+			"Assistant response: One.\n\nTwo.\n\nThinking: Why?\n\nAssistant response: Last.\n\nThinking: only here"},
 	} {
 		if got := mergeTurnContext(tt.recorded, tt.transcript); got != tt.want {
 			t.Errorf("mergeTurnContext(%q, %q) = %q, want %q", tt.recorded, tt.transcript, got, tt.want)

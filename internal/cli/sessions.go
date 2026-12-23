@@ -45,6 +45,9 @@ func sessionsCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			if *jsonOutput {
 				return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"trees": trees})
 			}
+			if len(trees) == 0 {
+				fmt.Fprintln(c.OutOrStdout(), "No sessions recorded yet.")
+			}
 			for _, n := range trees {
 				if err := printSessionTree(c.OutOrStdout(), n, 0); err != nil {
 					return err
@@ -73,11 +76,15 @@ func sessionsCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if err := rows.Err(); err != nil {
 			return fmt.Errorf("reading sessions: %w", err)
 		}
+		if len(sessions) == 0 && !*jsonOutput {
+			fmt.Fprintln(c.OutOrStdout(), "No sessions recorded yet.")
+			return nil
+		}
 		if *jsonOutput {
 			return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"sessions": sessions})
 		}
 		for _, s := range sessions {
-			if _, err := fmt.Fprintf(c.OutOrStdout(), "%s\t%s\t%d\n", s.ID, s.Agent, s.StartedAt); err != nil {
+			if _, err := fmt.Fprintf(c.OutOrStdout(), "%s\t%s\t%s\n", s.ID, s.Agent, formatUnixMillis(s.StartedAt)); err != nil {
 				return err
 			}
 		}

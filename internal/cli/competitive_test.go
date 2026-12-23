@@ -297,7 +297,7 @@ func TestAgentHelpJSON(t *testing.T) {
 	if !strings.Contains(got["help"], "trace why") {
 		t.Fatalf("missing command help: %s", out.String())
 	}
-	if !strings.Contains(got["help"], "19 tools") || !strings.Contains(got["help"], "get_session_tree") || !strings.Contains(got["help"], "graph_impact") {
+	if !strings.Contains(got["help"], "20 tools") || !strings.Contains(got["help"], "get_session_tree") || !strings.Contains(got["help"], "graph_impact") || !strings.Contains(got["help"], "explain_line") {
 		t.Fatalf("agent-help missing dynamic MCP tool list: %s", got["help"])
 	}
 }

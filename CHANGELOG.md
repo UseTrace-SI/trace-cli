@@ -7,10 +7,243 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 While the version is below 1.0.0, minor and patch releases may change behavior,
 flags and file formats.
 
-## [Unreleased] - next: 0.0.3
+## [Unreleased] - next: 0.0.4
 
-Changes after the 0.0.2 source (`234cb99`, pinned in the platform's
-`stack.lock.json`). They are not part of 0.0.2.
+### Added
+
+- **`trace agent show`.** What Trace records for each of the 31 agents, its
+  main limit, and the latest live check with the real agent on each system.
+  The same facts are in `docs/capabilities.json`, with the release each command
+  and flag first appeared in. An agent is called verified only when a receipt
+  of a passing live run is recorded; a failed or missing run says so.
+- **Command groups.** `trace session list|info|current|tokens|stop|attach`,
+  `trace checkpoint list|explain|diff|search|tokens|rewind|resume|push`,
+  `trace auth login|logout|status`, `trace agent list`, `trace recap`,
+  `trace doctor bundle|logs`, `trace trail ready|reopen|resume`,
+  `trace trail finding list|show` and `trace labs`. The flat commands keep
+  working, and the TUI offers the new ones too. `trace session attach` adds a
+  Claude Code session that ran without Trace, redacted and undoable.
+- **`trace verify`** says whether a change is proven ready to review. It joins
+  required checks, `.trace-policy` rules, approval, open findings and who wrote
+  each changed line. A result counts only for the exact commit it ran on, so an
+  old, skipped, missing or unrelated pass is never shown as verified.
+- **`require-check NAME`** in `.trace-policy` names a check that must pass on
+  the last commit. It is read from the base, so a change cannot drop it.
+- **`trace trail gate --strict`** passes only with proof, and `trace trail eval`
+  records whether the files matched the commit. `--isolated` runs a check in a
+  temporary checkout.
+- **Tests of the changed code.** `trace verify` lists each function a change
+  touched and says whether a test that uses it passed on exactly this commit,
+  which test that is and why it was selected. `trace trail eval --report` records
+  the results of `go test -json`, JUnit XML, Jest, Vitest and Mocha; in CI,
+  `trace verify --tests` and the action's `test-reports` read the reports a job
+  already wrote. An unrelated pass, a skipped test or an edited test file proves
+  nothing. See [tests of the changed code](docs/cli.md#tests-of-the-changed-code).
+- **`require-relevant-tests [GLOB]`** in `.trace-policy` asks for such a pass for
+  every changed function. `require-tests-on-ai-impact`, which only looks for a
+  changed test file, still works as before.
+- **One reference for a turn everywhere.** `why`, `blame`, `show`, `verify` and
+  pull request reports name the turn as `trace://turn/ID` (`turn_id` in JSON).
+  Unlike a step number it is the same in every clone. `trace show`, `anchor` and
+  `checkpoint explain|tokens` accept it.
+- **`trace revert TURN`** takes back what one agent turn changed and keeps all
+  later work, yours and other agents'. It previews the exact patch, can make the
+  change in a separate worktree or on a new branch, refuses when later edits
+  overlap, and will not apply a preview that is out of date. It names the
+  functions that change, who calls them and the tests that can reach them.
+- **`trace explain FILE:LINE`** says why a line is there: who wrote it and how
+  sure that is, what the turn was asked to do, the edit, the commit, who uses the
+  code, which tests reach it and whether they passed, open findings, and whether
+  `trace revert` or `git revert` can take it back. It also takes the address of a
+  line on GitHub, works in a clone with only the repository's notes, and lists
+  what is not known. The conversation stays out unless you ask for it; when the
+  turn was uploaded, the answer has its page on the dashboard. The MCP tool
+  `explain_line`, `/explain` in the TUI, the pull request comment and
+  [tasks for VS Code, Cursor and Zed](docs/editors.md) lead to the same answer.
+- **`trace evidence`** shares what a team needs from a review and nothing else:
+  findings and what became of them, how checks ended, how many lines came from
+  which agent, and decisions with their reasons. Signed statements travel as Git
+  notes in the repository's own remote, or in a file. Prompts, messages, code and
+  commands stay on your computer, `--dry-run` shows the exact lines first, and
+  `no-share GLOB` in `.trace-policy` keeps files out. A closing from a computer
+  that was offline cannot hide a newer report. `trace verify` counts the open
+  findings that teammates shared. See [sharing review evidence](docs/evidence.md).
+- **`trace trail finding reopen`**, and `--reason` for `resolve` and `dismiss`.
+  `trace trail finding show` prints a finding's whole history with the commit at
+  which it was closed.
+- The terminal UI no longer shows "0 rows pending" when it cannot read how far the
+  upload got. It says so.
+- The MCP tool `why_line` reads commit notes, like `trace why`, and takes a
+  commit as `rev`.
+- **`trace resume --preview`** shows the plan and the handoff and changes nothing.
+- **How a line's author is known.** `trace why`, `blame`, `verify`, commit notes
+  and the MCP tools now carry the evidence: a tool call named the file, or the
+  file only changed while a command or the turn was running (`inferred`). When
+  the recording does not show who made a change, the line says `unknown` and
+  lists the turns that could have. See [attribution and its
+  limits](docs/attribution-limits.md#who-changed-a-file).
+- **What the recording is missing.** `trace status` and `trace doctor` count
+  lost prompts, files that changed while Trace was not running, files too large
+  to store, and events that were dropped or failed. `trace show` names the files
+  that changed during a turn without being credited to it.
+- **`original_path`** in `why` and `blame` names a renamed file's earlier name.
+- **`trace --help` is grouped** by what a command is for, and every command has
+  a description.
+
+### Changed
+
+- **The cost in `trace report` is the cost of the change.** It used to add up
+  every turn from a week before the first commit, including other work.
+  `usd_per_commit` and `usd_per_ai_line` now divide the cost of the turns that
+  wrote the lines. The old total stays in `total_usd` and is labelled as the
+  period's. Unpriced turns are counted, and estimates are called estimates.
+- **The pull request action reports readiness.** It reads existing check runs,
+  statuses, reviews and conversations, and writes the job summary too, which
+  works for forks. It needs `checks: read`, `statuses: read` and, to tell reruns
+  apart, `actions: read`. It also works before a repository has Trace notes.
+- **`trace resume SESSION` keeps work done after the session's last step** and
+  tells the next agent about it. It used to rewind over it; `--rewind` still does.
+  Naming a step rewinds to it as before. `--fork` copies the files as they are.
+- **The handoff says more.** It includes recorded checks, the last response, a
+  last request that never finished, who changed files since, files that are not
+  recorded, and which instruction files the project has. When the session itself
+  continued an earlier one, it keeps the original goal and all turns.
+- **A person's change during a turn is no longer the agent's.** Every file that
+  changed while a turn ran used to be credited to it. Now a change needs a tool
+  call that names the file or a command that was running.
+- **More Claude Code and Cursor hooks**, for failed commands, MCP tools,
+  subagents and interruptions. Run `trace init` or `trace setup` again to
+  install them; until then those events are found in Claude Code's transcript or,
+  for Cursor, missing.
+- **A resolved finding opens again** when `trace trail review` of a later commit
+  still reports it. It used to stay resolved, which hid a fix that did not work. A
+  dismissed finding stays dismissed.
+- **Policy rules also cover the lines that a merge commit adds itself**, such as
+  a conflict resolved by an agent. Lines that come from a merged branch are still
+  judged by their own commits. `require-signed-notes` asks for no note on a merge
+  commit, because Trace writes none.
+- **`require-relevant-tests` is not met by code Trace Graph cannot read.** A
+  changed source file in an unsupported language used to pass.
+- **`trace verify` stays `pending` when GitHub's reviews, conversations or checks
+  could not be read.** It could say `ready` before.
+- **`trace worktree gc` keeps a worktree whose commit is on no branch or tag** and
+  lists it, because removing it could lose that commit.
+- **`trace notes setup` fetches into `refs/notes/remotes/REMOTE/`** and merges from
+  there, so a plain `git fetch` no longer overwrites notes that you have not
+  pushed. Run it again to replace the old setting.
+- **Costs use the Claude prices published on 23 December 2026**, and a model that
+  Trace has no price for is unpriced instead of getting a similar model's price.
+- One file that is too large or not readable no longer stops the recording of a
+  turn. The turn is recorded without it, and says so.
+- `trace trail gate` says so when nothing was verified. Its result is unchanged.
+- `trace sessions` prints start times as dates instead of milliseconds. `--json`
+  is unchanged.
+
+### Fixed
+
+- **Events queued while Trace was busy could be read in the wrong order**, mostly
+  on Windows, whose clock moves in steps, or after the clock was set back.
+- **A file written within milliseconds of a prompt** could be recorded as a
+  person's change, because Linux dates files by a clock that is slightly behind.
+- **Test results kept the local path of a test file** when the repository was
+  opened through a symbolic link, so the file was not recognized as its own.
+- **Codex sessions on Windows were recorded late or not at all** while Codex had
+  the session file open, because Windows lists such a file with an old size.
+- **Every command waited five seconds in a terminal that does not answer
+  questions about its colors**, such as one made by a script. Trace no longer
+  asks.
+- **The terminal UI killed running commands.** Any other command key, Esc,
+  quitting and a limit of 30 seconds ended a rewind in the middle, with some
+  files restored and others not. A command that changes files or history now
+  runs to its end, and reviews, uploads and refreshes have up to 30 minutes.
+- **A cancelled rewind preview could come back** while you typed, and the next
+  `y` applied it. A result that arrives late no longer replaces a form either.
+- **Recorded text could control the terminal.** A prompt, diff or file name with
+  escape sequences could write to the clipboard or clear the screen. They are
+  removed in the terminal UI and wherever `trace` prints to a terminal.
+- **The terminal UI acted on another step than the one it showed**: after a
+  jump to an older step, when a new step was recorded, and after a filter.
+  `#12` could open step 129, and `@main.go` another file of that name.
+- **The terminal UI crashed on some emoji**, froze on very long lines, lost its
+  header to diffs with tabs, and selected the wrong row with the mouse in
+  System. Opening a code search result always failed.
+- **File names in the session brief** are cleaned and redacted like its other
+  text. One with line breaks could add instructions for the next agent.
+- **Errors that say what to do.** A step that does not exist, a directory
+  outside a Git repository and a repository without Trace were reported as
+  `sql: no rows in result set`, `exit status 128` and a failed `stat`. When Git
+  refuses a repository, such as one of another owner, its reason is shown.
+- **An interrupted prompt no longer swallows the next one.** After you stopped an
+  agent such as Claude Code mid-turn, the next prompt was not recorded and its
+  edits were credited to the first. The unfinished turn is now saved as
+  `interrupted`. A session that ends mid-turn is closed the same way, so later
+  edits by you are no longer credited to it. `trace status` lists open turns.
+- **Tokens and cost of Claude Code turns were 2.1 to 2.5 times too high.** Claude
+  Code repeats a model request's usage in each record of its reply, and Trace
+  added up all of them. Each request now counts once. Turns recorded by 0.0.3 and
+  older keep the old numbers.
+- **Codex turns have a model, tokens and a cost again.** Codex 0.174 changed the
+  record that names the model, so it was never read, and tokens were lost when
+  the daemon read a turn in several parts. Subagents no longer replay the
+  parent's history, and a follow-up message joins the running turn.
+- **Lost hooks and killed agents.** A turn whose prompt or stop hook never came,
+  or whose agent was killed, is now closed at the right time and keeps its
+  prompt, tokens and edits. Before, it stayed open and took the next edits.
+- **Changes made while Trace was not running** are recorded as such instead of
+  being credited to the next turn. Changes found by a restarted daemon are
+  recorded once.
+- `trace session stop` no longer credits later edits to the session it ends.
+- `trace why` and `trace blame` follow a file that was renamed without a commit.
+- **`trace notes fetch` and `push` with a translated Git.** When the remote had no
+  notes yet, they failed on systems whose Git speaks another language than
+  English.
+- SARIF from `trace policy check` describes every rule. A broken `require-check`
+  pointed at the description of another one.
+- With `TRACE_AUTO_CLEANUP_WORKTREES=1`, only the end of a main session cleans up
+  its worktree, not the end of a subagent.
+- The pull request action no longer accepts an approval from someone without a
+  role in the repository. On a public repository anyone can leave one.
+- **Many more kinds of secrets are masked** before anything is stored: tokens of
+  Docker, xAI, Groq, Linear, Notion, Supabase, Databricks, Vault, age, Telegram
+  and Discord, cookies, and passwords after `--password`, `curl -u` and `mysql -p`,
+  in netrc files, XML, connection strings, URLs with `@` or `/` in the password,
+  and variables such as `DB_PASS`. Text that was recorded before stays as it is.
+- **Sync uploads history that was imported or merged later.** Rows that sorted
+  before the last uploaded one were never sent. Bundles merged by 0.0.3 or older
+  cannot be recognized; delete `.trace/sync-state.json` and sync once more to send
+  everything again. What the service already has is not stored twice. Two syncs of
+  one repository now take turns.
+- **One very long line in an agent's transcript**, such as a pasted picture, no
+  longer hides everything after it (Claude Code, Codex, Antigravity).
+- **An OpenCode part that cannot be recorded** no longer stops all sessions
+  without a word. It is tried five times, then left out, and the log says so.
+- **A missing stored version of a file** no longer stops the recording of that turn
+  and all later ones.
+- A file stored while another process ran `trace gc` could be collected at once.
+- **`trace uninstall` finds bridge scripts written by another path of the
+  `trace` program** (CrewAI, Codebuff, Aider, Hermes), and settings files that are
+  symbolic links stay links.
+- `trace notes setup` no longer writes through a hook that is a symbolic link into
+  the working tree.
+- A signed note or statement that names a field twice is refused. Readers disagree
+  on which one counts.
+- An optional check no longer hides a required check of the same name.
+- The MCP tool `get_timeline` could skip edits made in the same millisecond. It now
+  also returns `cursor_id`; pass both back for the next page. A blank history query no longer ends the MCP server.
+- `trace trail list --json` prints `[]` instead of `null` when there are none.
+- The GitLab template (`ci/gitlab-trace.yml`) is valid YAML.
+- **Undoing a rewind on Windows.** With history recorded on a Mac or Linux
+  computer, `trace undo` refused because Windows cannot keep the recorded file
+  permissions. It now compares only what Windows can store.
+
+### Removed
+
+- Unused internal code, including an external agent interface that no command
+  used, and a generated report that was committed by mistake.
+
+## [0.0.3] - 2026-12-22
+
+Built from `0811a60`. Changes after the 0.0.2 source (`234cb99`).
 
 ### Added
 

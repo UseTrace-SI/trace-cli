@@ -1,9 +1,12 @@
 package gitx
 
 import (
+	"bytes"
+	"encoding/binary"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -174,5 +177,193 @@ func TestNotesSetupKeepsLocalNotesOnPlainFetchAndRemoves(t *testing.T) {
 	}
 	if removed, err := RemoveNotesSetup(ctx, b); err != nil || len(removed) != 0 {
 		t.Fatalf("second remove: %+v %v", removed, err)
+	}
+}
+
+// moFile makes a message catalogue for Git with one translation.
+func moFile(message, translated string) []byte {
+	const header = "Content-Type: text/plain; charset=UTF-8\n"
+	ids, strs := "\x00"+message+"\x00", header+"\x00"+translated+"\x00"
+	const start = 7*4 + 2*2*8
+	numbers := []uint32{0x950412de, 0, 2, 7 * 4, 7*4 + 2*8, 0, 0,
+		0, start, uint32(len(message)), start + 1,
+		uint32(len(header)), uint32(start + len(ids)), uint32(len(translated)), uint32(start + len(ids) + len(header) + 1)}
+	var b []byte
+	for _, n := range numbers {
+		b = binary.LittleEndian.AppendUint32(b, n)
+	}
+	return append(b, ids+strs...)
+}
+
+// Trace reads some of Git's messages. With a translated Git, the first push of
+// notes once failed.
+func TestNotesWorkWithATranslatedGit(t *testing.T) {
+	gitIdentity(t)
+	_, a, _, base := twoClones(t)
+	catalogues := t.TempDir()
+	t.Setenv("GIT_TEXTDOMAINDIR", catalogues)
+	os.Unsetenv("LANGUAGE")
+	const translated = "Konnte Remote-Referenz %s nicht finden"
+	found := false
+	for _, locale := range []string{"en_US.UTF-8", "en_US.utf8", "en_GB.UTF-8", "en_GB.utf8", "de_DE.UTF-8"} {
+		dir := filepath.Join(catalogues, locale[:5], "LC_MESSAGES")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "git.mo"), moFile("couldn't find remote ref %s", translated), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("LC_ALL", locale)
+		out, _ := exec.Command("git", "-C", a, "fetch", "origin", "refs/notes/none").CombinedOutput()
+		if found = strings.Contains(string(out), "Konnte Remote-Referenz"); found {
+			break
+		}
+	}
+	if !found {
+		t.Skip("Git translates nothing here: none of the locales is installed")
+	}
+	if status, err := FetchNotes(t.Context(), a, "origin"); err != nil || status != NoRemoteNotes {
+		t.Errorf("fetching where there are none: %q, %v", status, err)
+	}
+	notesGit(t, a, "notes", "--ref="+NotesRef, "add", "-m", "mine", base)
+	if _, err := PushNotes(t.Context(), a, "origin", false); err != nil {
+		t.Errorf("the first push: %v", err)
+	}
+}
+
+func lines(texts ...string) (out [][]byte) {
+	for _, text := range texts {
+		out = append(out, []byte(text))
+	}
+	return out
+}
+
+func TestEvidenceNotes(t *testing.T) {
+	gitIdentity(t)
+	bare, a, b, base := twoClones(t)
+	ctx := t.Context()
+	push := func(root string, change func(EvidenceLines) EvidenceLines) error {
+		_, err := PushEvidence(ctx, root, "origin", change)
+		return err
+	}
+	add := func(texts ...string) func(EvidenceLines) EvidenceLines {
+		return func(now EvidenceLines) EvidenceLines {
+			return EvidenceLines{base: append(slices.Clone(now[base]), lines(texts...)...)}
+		}
+	}
+	read := func(root string) string {
+		t.Helper()
+		now, err := ReadEvidence(ctx, root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(bytes.Join(now[base], []byte(" ")))
+	}
+	if got := read(a); got != "" {
+		t.Errorf("without notes: %q", got)
+	}
+	if err := push(a, add()); err != nil || read(a) != "" {
+		t.Errorf("nothing to push: %v", err)
+	}
+	if err := push(a, add("one", "two", "one")); err != nil || read(a) != "one two" {
+		t.Fatalf("first push: %q, %v", read(a), err)
+	}
+	// b does not know a's lines; both arrive, each once, and one goes.
+	if err := push(b, add("three", "two")); err != nil || read(b) != "one three two" {
+		t.Fatalf("second push: %q, %v", read(b), err)
+	}
+	if status, err := FetchEvidence(ctx, a, "origin"); err != nil || status != NotesMerged || read(a) != "one three two" {
+		t.Errorf("fetch: %q, %q, %v", status, read(a), err)
+	}
+	if err := push(a, func(EvidenceLines) EvidenceLines { return EvidenceLines{base: lines("three")} }); err != nil || read(a) != "three" {
+		t.Errorf("leaving lines out: %q, %v", read(a), err)
+	}
+	if err := push(b, func(now EvidenceLines) EvidenceLines { return nil }); err != nil || read(b) != "" {
+		t.Errorf("leaving all out: %q, %v", read(b), err)
+	}
+
+	// The server moves while a pushes: it starts over with what is there.
+	calls := 0
+	if err := push(b, func(now EvidenceLines) EvidenceLines {
+		now[base] = append(now[base], lines("four")...)
+		return now
+	}); err != nil || read(b) != "four" {
+		t.Errorf("adding to what it was given: %q, %v", read(b), err)
+	}
+	if err := push(b, func(EvidenceLines) EvidenceLines { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := push(a, func(now EvidenceLines) EvidenceLines {
+		if calls++; calls == 1 {
+			if err := push(b, add("meanwhile")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return add("mine")(now)
+	}); err != nil || calls != 2 || read(a) != "meanwhile mine" {
+		t.Errorf("a push in between: %q after %d calls, %v", read(a), calls, err)
+	}
+
+	// A push that cannot be sent leaves the notes as they were.
+	before := notesGit(t, a, "rev-parse", EvidenceRef)
+	hook := filepath.Join(bare, "hooks", "update")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := push(a, add("never")); err == nil {
+		t.Error("a refused push gave no error")
+	}
+	if after := notesGit(t, a, "rev-parse", EvidenceRef); after != before || strings.Contains(read(a), "never") {
+		t.Errorf("after a refused push: %q", read(a))
+	}
+	if err := push(a, func(EvidenceLines) EvidenceLines { return EvidenceLines{"main": lines("x")} }); err == nil {
+		t.Error("a name in place of a commit was accepted")
+	}
+	if err := push(a, func(EvidenceLines) EvidenceLines {
+		return EvidenceLines{base: lines(strings.Repeat("x", MaxNoteBytes))}
+	}); err == nil || notesGit(t, a, "rev-parse", EvidenceRef) != before {
+		t.Errorf("a note that is too large: %v", err)
+	}
+	// Trace notes are another ref and stay as they are.
+	if out := notesGit(t, bare, "for-each-ref", "--format=%(refname)", "refs/notes"); out != EvidenceRef {
+		t.Errorf("refs on the server: %q", out)
+	}
+}
+
+func TestBetweenAndDiffPaths(t *testing.T) {
+	gitIdentity(t)
+	_, a, _, base := twoClones(t)
+	if err := os.WriteFile(filepath.Join(a, "new name.txt"), []byte("x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	notesGit(t, a, "add", "-A")
+	notesGit(t, a, "commit", "-qm", "two")
+	two := notesGit(t, a, "rev-parse", "HEAD")
+	notesGit(t, a, "mv", "new name.txt", "é.txt")
+	notesGit(t, a, "commit", "-qm", "three")
+	three := notesGit(t, a, "rev-parse", "HEAD")
+	got, err := Between(a, base, three, 10)
+	if err != nil || len(got) != 2 || !got[two] || !got[three] {
+		t.Errorf("between: %v, %v", got, err)
+	}
+	if got, err := Between(a, base, three, 1); err != nil || got != nil {
+		t.Errorf("more than the limit: %v, %v", got, err)
+	}
+	if got, err := Between(a, three, base, 1); err != nil || got == nil || len(got) != 0 {
+		t.Errorf("an empty range: %v, %v", got, err)
+	}
+	if paths, err := DiffPaths(t.Context(), a, two, three); err != nil || !slices.Equal(paths, []string{"new name.txt", "é.txt"}) {
+		t.Errorf("paths: %q, %v", paths, err)
+	}
+	if paths, err := DiffPaths(t.Context(), a, two, two); err != nil || len(paths) != 0 {
+		t.Errorf("no difference: %q, %v", paths, err)
+	}
+	for _, bad := range []string{"", "HEAD", "--all"} {
+		if _, err := Between(a, bad, three, 1); err == nil {
+			t.Errorf("base %q was accepted", bad)
+		}
+		if _, err := DiffPaths(t.Context(), a, two, bad); err == nil {
+			t.Errorf("head %q was accepted", bad)
+		}
 	}
 }

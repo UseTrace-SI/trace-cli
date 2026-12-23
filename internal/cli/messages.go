@@ -12,7 +12,7 @@ func messagesCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var step int64
 	var session string
 	var limit, offset int
-	cmd := &cobra.Command{Use: "messages", RunE: func(c *cobra.Command, _ []string) error {
+	cmd := &cobra.Command{Use: "messages", Short: "Read the recorded conversation", RunE: func(c *cobra.Command, _ []string) error {
 		if c.Flags().Changed("step") && step < 1 {
 			return fmt.Errorf("step must be positive")
 		}

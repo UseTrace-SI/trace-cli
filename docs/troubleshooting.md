@@ -82,11 +82,11 @@ Work through these in order:
    finishes responding.
 5. An agent that is only a Preview may not deliver every event; that is a
    known limit, not a local misconfiguration.
-6. Look for errors in `.trace/daemon.log`. `capture file ... exceeds
-   TRACE_MAX_FILE_BYTES` means a file is larger than the per-file limit:
-   exclude it in `.traceignore` or raise the limit, then restart the daemon.
-   `capture paused: insufficient disk space` means free space fell below
-   `TRACE_MIN_FREE_BYTES`.
+6. `trace status` and `trace doctor` say what is missing: events that were
+   dropped or could not be recorded, files changed while Trace was not running,
+   and files too large to store.
+7. Look for errors in `.trace/daemon.log`. `capture paused: insufficient disk
+   space` means free space fell below `TRACE_MIN_FREE_BYTES`.
 
 After upgrading Trace, restart the daemon (`trace daemon stop`, then
 `trace daemon start`) so it runs the new version.
@@ -95,11 +95,15 @@ After upgrading Trace, restart the daemon (`trace daemon stop`, then
 
 | Message | Cause and fix |
 | --- | --- |
-| `finding step: sql: no rows in result set` | The step number does not exist; list steps with `trace log` |
+| ``step N not found; list steps with `trace log` `` | The step number does not exist. 0.0.3 and older say `sql: no rows in result set` |
 | `expected file:line` | `trace why` needs a line, as in `trace why main.go:12` |
 | `reading file: ... no such file or directory` | The path is relative to the repository root and must exist in the working tree. Use `--rev COMMIT` for a file at a commit |
 | `origin uncertain after a large edit` | A very large edit made the line's origin ambiguous; Trace does not guess |
-| A line reads `human`, `baseline` or `uncertain` | See [attribution and its limits](attribution-limits.md). Rewrite tracking needs the Git hooks `trace init` installs |
+| A line reads `human`, `baseline`, `unknown` or `uncertain` | See [attribution and its limits](attribution-limits.md). Rewrite tracking needs the Git hooks `trace init` installs |
+| `(larger than TRACE_MAX_FILE_BYTES)`, `(not readable)` | Trace has no copy of that file, so it cannot be shown, explained or restored. Raise the limit and restart the daemon, or exclude the file in `.traceignore` |
+| `(prompt not recorded)` | The agent's prompt hook did not reach Trace and its session file does not have the prompt either. The turn's edits are recorded |
+| A step is tagged `interrupted` | The turn was cancelled, failed, or its agent was stopped before it finished. Its changes are recorded |
+| `Not recorded in the last 7 days: ...` in `trace status` | What the recording is missing. Lines changed at those moments read as `unknown`; nothing needs to be done |
 | Older steps are missing | `trace gc` and the daemon's automatic cleanup remove history older than 30 days when sync is not configured; `TRACE_AUTO_GC=0` turns the automatic cleanup off |
 
 ## Rewind, fork and resume
@@ -132,7 +136,7 @@ After upgrading Trace, restart the daemon (`trace daemon stop`, then
 
 | Message | Cause and fix |
 | --- | --- |
-| `sync is off; run trace login` or `reading sync login; run trace login first` | Sync is optional and off until you sign in |
+| `sync is off` | Sync is optional and off until you sign in |
 | `Not logged in. Run trace login to connect this computer.` | Shown by `trace whoami`; local recording does not need a login |
 | `run trace login again` | The saved login was replaced or was saved by an older version; sign in again in this checkout |
 | Sync fails on Linux with a credential-store error | Hosted sync needs `secret-tool`, an unlocked Secret Service and its D-Bus session, also for the background daemon |

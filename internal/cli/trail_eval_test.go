@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/UseTrace-SI/trace-cli/internal/checks"
 )
 
 // evalRepo creates a repository with a baseline keyframe, a trail, and one
@@ -25,9 +27,9 @@ func evalRepo(t *testing.T) (*rewriteRepo, string) {
 	return r, trail.ID
 }
 
-func decodeEval(t *testing.T, out string) trailEval {
+func decodeEval(t *testing.T, out string) checks.Eval {
 	t.Helper()
-	var ev trailEval
+	var ev checks.Eval
 	if err := json.Unmarshal([]byte(out), &ev); err != nil {
 		t.Fatalf("decoding eval %q: %v", out, err)
 	}
@@ -61,7 +63,7 @@ func TestTrailEvalRecordsPassAndFail(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var timeline []trailEval
+	var timeline []checks.Eval
 	if err := json.Unmarshal([]byte(out), &timeline); err != nil || len(timeline) != 2 {
 		t.Fatalf("timeline = %v, %s", err, out)
 	}

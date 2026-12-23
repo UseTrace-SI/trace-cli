@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
@@ -776,5 +777,55 @@ func TestSyncOversizedTurnNeverDeadlocksFreeTier(t *testing.T) {
 				t.Fatalf("local reasoning mutated: len=%d want %d err=%v", len(localReasoning), len(hugeReasoning), err)
 			}
 		})
+	}
+}
+
+// Who wrote a commit's lines is only settled when the turn that made it ends,
+// and an uploaded commit is not sent again.
+func TestCommitsWaitForTheRunningTurn(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "trace.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	now := time.Now().UnixMilli()
+	const minute = 60_000
+	run := func(statement string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(statement, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("INSERT INTO keyframes(id,seq,manifest_hash,tag,created_at) VALUES('K1',1,'0','turn',1)")
+	run("INSERT INTO sessions(id,agent,agent_sid,worktree,started_at) VALUES('S','codex','s','/w',?)", now-60*minute)
+	run("INSERT INTO turns(id,session_id,seq,started_at) VALUES('T','S',1,?)", now-30*minute)
+	before, during := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	run("INSERT INTO commits(sha,keyframe_id,at) VALUES(?,'K1',?),(?,'K1',?)", before, now-40*minute, during, now-10*minute)
+	commits := func(after string) (n int, next string) {
+		t.Helper()
+		rows, cursors, err := readRows(db.DB, nil, "commits", after, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cursors) > 0 {
+			next = cursors[len(cursors)-1]
+		}
+		return len(rows), next
+	}
+	n, next := commits("")
+	if n != 1 {
+		t.Fatalf("%d commits while the turn runs, want the one before it", n)
+	}
+	if n, _ := commits(next); n != 0 {
+		t.Fatalf("%d more commits while the turn runs", n)
+	}
+	run("UPDATE turns SET ended_at=?", now)
+	if n, _ := commits(next); n != 1 {
+		t.Fatalf("%d commits after the turn, want the other one", n)
+	}
+	run("UPDATE turns SET ended_at=NULL,started_at=?", now-25*60*minute)
+	run("UPDATE commits SET at=at-?", 24*60*minute)
+	if n, _ := commits(""); n != 2 {
+		t.Fatalf("%d commits, want both: a turn that never ends must not hold them for ever", n)
 	}
 }

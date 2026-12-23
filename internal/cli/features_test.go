@@ -12,6 +12,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	"github.com/UseTrace-SI/trace-cli/internal/store"
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
 func initTestRepoWithTrace(t *testing.T) (string, *store.DB, *blob.Store) {
@@ -96,7 +97,7 @@ func TestExportPRMarkdownCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0600 {
+	if info.Mode().Perm() != testpath.Perm(0600) {
 		t.Fatalf("expected 0600 permissions, got %o", info.Mode().Perm())
 	}
 }

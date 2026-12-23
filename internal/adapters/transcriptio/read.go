@@ -24,6 +24,28 @@ func OpenRegularNoFollow(path string) (*os.File, os.FileInfo, error) {
 	return openRegularNoFollow(path)
 }
 
+// NextLine reads one complete line and how many bytes it takes. A line longer
+// than MaxLineBytes is nil, so that a pasted picture costs one record and not
+// everything after it. A line without its end is io.EOF and not consumed.
+func NextLine(reader *bufio.Reader) (line []byte, size int64, err error) {
+	for {
+		part, err := reader.ReadSlice('\n')
+		size += int64(len(part))
+		if size <= MaxLineBytes {
+			line = append(line, part...)
+		} else {
+			line = nil
+		}
+		if err == bufio.ErrBufferFull {
+			continue
+		}
+		if err != nil {
+			return nil, 0, err
+		}
+		return line, size, nil
+	}
+}
+
 // ReadBoundedLine reads up to '\n' while bounding buffered bytes to maxBytes.
 // Partial final lines return io.EOF with the bytes read so far, matching
 // bufio.Reader.ReadBytes('\n').

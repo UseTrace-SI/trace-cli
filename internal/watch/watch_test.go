@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -294,13 +295,13 @@ func TestRunWithOptionsWatchesCreatedSubdir(t *testing.T) {
 
 	var mu sync.Mutex
 	seen := map[string]bool{}
-	done := make(chan struct{})
+	done, watching := make(chan struct{}), make(chan struct{})
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- RunWithOptions(ctx, root, func(paths []string) {
+		errCh <- RunWithOptions(ctx, root, func(changed map[string]time.Time) {
 			mu.Lock()
 			defer mu.Unlock()
-			for _, p := range paths {
+			for p := range changed {
 				seen[p] = true
 			}
 			if seen[filepath.Join(root, "pkg", "hello.go")] {
@@ -310,11 +311,10 @@ func TestRunWithOptionsWatchesCreatedSubdir(t *testing.T) {
 					close(done)
 				}
 			}
-		}, Options{})
+		}, Options{Watching: func() { close(watching) }})
 	}()
 
-	// Give fsnotify a moment to attach root watch before creating a subdir + file.
-	time.Sleep(100 * time.Millisecond)
+	<-watching
 	target := filepath.Join(root, "pkg", "hello.go")
 	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
 		t.Fatal(err)
@@ -333,6 +333,57 @@ func TestRunWithOptionsWatchesCreatedSubdir(t *testing.T) {
 	cancel()
 	if err := <-errCh; err != nil {
 		t.Fatalf("RunWithOptions returned error: %v", err)
+	}
+}
+
+// A log that is written all the time must not delay the report of another file.
+func TestBusyFileDoesNotHoldBackOthers(t *testing.T) {
+	root := t.TempDir()
+	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %s: %v", out, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	watching, reported := make(chan struct{}), make(chan time.Time, 1)
+	errCh := make(chan error, 1)
+	busy, quietFile := filepath.Join(root, "busy.txt"), filepath.Join(root, "main.go")
+	go func() {
+		errCh <- RunWithOptions(ctx, root, func(changed map[string]time.Time) {
+			if at, ok := changed[quietFile]; ok {
+				reported <- at
+			}
+		}, Options{Watching: func() { close(watching) }})
+	}()
+	<-watching
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				return
+			case <-time.After(20 * time.Millisecond):
+				_ = os.WriteFile(busy, []byte(strconv.Itoa(i)), 0600)
+			}
+		}
+	}()
+	before := time.Now()
+	if err := os.WriteFile(quietFile, []byte("package main\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case at := <-reported:
+		if at.Before(before) || time.Since(at) < quiet {
+			t.Fatalf("reported as changed at %v, written after %v", at, before)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the other file held back the report")
+	}
+	close(stop)
+	<-stopped
+	cancel()
+	if err := <-errCh; err != nil {
+		t.Fatal(err)
 	}
 }
 

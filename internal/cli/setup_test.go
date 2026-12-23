@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/UseTrace-SI/trace-cli/internal/adapters"
+	"github.com/UseTrace-SI/trace-cli/internal/fakebin"
 	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
@@ -187,10 +188,7 @@ func TestPoolsideSetupReportsVersionAndRestart(t *testing.T) {
 	bin := t.TempDir()
 	testpath.SetHome(t, home)
 	t.Setenv("PATH", bin)
-	pool := filepath.Join(bin, "pool")
-	if err := os.WriteFile(pool, []byte("#!/bin/sh\nprintf '1.0.14\\n'\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	fakebin.Script(t, bin, "pool", "printf '1.0.14\\n'\n")
 	for _, jsonOutput := range []bool{false, true} {
 		output := new(bytes.Buffer)
 		cmd := setupCommand(&jsonOutput)

@@ -2,13 +2,11 @@ package cli
 
 import (
 	"encoding/json"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
+	"github.com/UseTrace-SI/trace-cli/internal/fakebin"
 )
 
 // stackRepo records a parent commit on feature/x, a child on feature/y, and
@@ -98,15 +96,7 @@ func TestTrailStackChainsPullRequests(t *testing.T) {
 
 func TestTrailStackDegradesWithoutGH(t *testing.T) {
 	r, trailID, _, _, _, _ := stackRepo(t)
-	gitPath, err := exec.LookPath("git")
-	if err != nil {
-		t.Skip("git is not installed")
-	}
-	dir := t.TempDir()
-	if err := os.Symlink(gitPath, filepath.Join(dir, "git")); err != nil {
-		t.Skipf("cannot stage a PATH without gh: %v", err)
-	}
-	t.Setenv("PATH", dir)
+	t.Setenv("PATH", fakebin.GitPath(t, t.TempDir()))
 	out, err := runTrail(t, r.root, true, "stack", trailID)
 	if err != nil {
 		t.Fatalf("stack without gh: %v\n%s", err, out)

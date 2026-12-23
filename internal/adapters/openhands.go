@@ -18,7 +18,18 @@ type openhandsAdapter struct {
 func (openhandsAdapter) Name() string { return "openhands" }
 
 func (openhandsAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "OpenHands CLI", Verification: Preview}
+	return Capabilities{
+		DisplayName: "OpenHands CLI",
+		Type:        Native,
+		Prompt:      Yes,
+		Tools:       Yes,
+		Reads:       Yes,
+		Response:    No,
+		Subagents:   No,
+		Usage:       No,
+		Snapshots:   Yes,
+		Limits:      "A project hooks file must already exist to enable one repository.",
+	}
 }
 
 func (openhandsAdapter) ResolveHookRoot(c *HookCall) (string, error) {

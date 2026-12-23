@@ -18,11 +18,14 @@ var ruleDescriptions = map[string]string{
 	MaxUnreviewedAICallers: "Unreviewed AI edits do not exceed the transitive call-graph caller limit",
 	RequireTestsOnAIImpact: "AI production edits include test changes or verified human review",
 	ProtectAgentConfigs:    "AI edits to agent rules, hooks, MCP or policy configs require verified human review",
+	RequireCheck:           "A named check passed on the last commit",
+	RequireRelevantTests:   "Tests that use the changed code passed on the last commit",
 }
 
 var ruleOrder = []string{
 	RequireSignedNotes, MaxAIShare, ForbidAgent, ForbidModel, RequireReview,
 	MaxUnreviewedAICallers, RequireTestsOnAIImpact, ProtectAgentConfigs,
+	RequireCheck, RequireRelevantTests,
 }
 
 // SARIF renders a result as a SARIF 2.1.0 log, one result per violation.

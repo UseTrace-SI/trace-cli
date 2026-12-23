@@ -18,7 +18,18 @@ type factoryAdapter struct {
 func (factoryAdapter) Name() string { return "factory" }
 
 func (factoryAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "Factory Droid", Verification: Verified}
+	return Capabilities{
+		DisplayName: "Factory Droid",
+		Type:        Native,
+		Prompt:      Yes,
+		Tools:       Yes,
+		Reads:       Yes,
+		Response:    Partial,
+		Subagents:   Partial,
+		Usage:       Partial,
+		Snapshots:   Yes,
+		Limits:      "The text of subagents is recorded; the main agent's final response is not.",
+	}
 }
 
 func (factoryAdapter) HookAliases() []string { return []string{"factory-global"} }

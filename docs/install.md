@@ -6,7 +6,7 @@ two optional companions, `trace-brain` and `trace-graph` (see
 all three plus `trc`, a short alias for `trace`. A source build and the Nix
 package contain the CLI only.
 
-Examples on this page use version `0.0.2` (tag `v0.0.2`). Which version is
+Examples on this page use the current version, `0.0.3` (tag `v0.0.3`). Which version is
 currently published is reported by `trace update-check` and by
 `https://usetrace.si/stack.json`.
 
@@ -56,12 +56,12 @@ Options are passed after `sh -s --`, or as environment variables:
 
 | Flag | Environment variable | Effect |
 | --- | --- | --- |
-| `--version VERSION` | `TRACE_VERSION` | Install a specific version, for example `v0.0.2`. Without it, the installer installs the version the hosted service currently publishes |
+| `--version VERSION` | `TRACE_VERSION` | Install a specific version, for example `v0.0.3`. Without it, the installer installs the version the hosted service currently publishes |
 | `--install-dir PATH` | `TRACE_INSTALL_DIR` | Install into another directory (default `$HOME/.local/bin`) |
 | `--help` | | Print usage |
 
 ```sh
-curl -fsSL https://usetrace.si/install.sh | sh -s -- --version v0.0.2
+curl -fsSL https://usetrace.si/install.sh | sh -s -- --version v0.0.3
 curl -fsSL https://usetrace.si/install.sh | sh -s -- --install-dir "$HOME/bin"
 ```
 
@@ -153,8 +153,8 @@ been verified.
 
 ## Windows
 
-Windows support is a preview: 0.0.2 publishes
-`trace_0.0.2_windows_amd64.zip` and `trace_0.0.2_windows_arm64.zip`, each with
+Windows support is a preview: each release publishes
+`trace_0.0.3_windows_amd64.zip` and `trace_0.0.3_windows_arm64.zip`, each with
 `trace.exe`, `trace-brain.exe` and `trace-graph.exe`. The PowerShell installer
 is hosted:
 
@@ -169,9 +169,9 @@ installation untouched if a step fails. Set `TRACE_VERSION` to pin a release,
 or download the script and pass `-Version`:
 
 ```powershell
-$env:TRACE_VERSION = 'v0.0.2'; irm https://usetrace.si/install.ps1 | iex
+$env:TRACE_VERSION = 'v0.0.3'; irm https://usetrace.si/install.ps1 | iex
 Invoke-WebRequest https://usetrace.si/install.ps1 -OutFile install.ps1
-.\install.ps1 -Version v0.0.2
+.\install.ps1 -Version v0.0.3
 ```
 
 `-AddToPath` adds the directory to the current user's `PATH`; without it the
@@ -219,9 +219,9 @@ from `https://usetrace.si/downloads/v<version>/` and check your archive
 against it:
 
 ```sh
-curl -fsSLO https://usetrace.si/downloads/v0.0.2/checksums.txt
-curl -fsSLO https://usetrace.si/downloads/v0.0.2/trace_0.0.2_linux_amd64.tar.gz
-grep 'trace_0.0.2_linux_amd64.tar.gz' checksums.txt | sha256sum --check -
+curl -fsSLO https://usetrace.si/downloads/v0.0.3/checksums.txt
+curl -fsSLO https://usetrace.si/downloads/v0.0.3/trace_0.0.3_linux_amd64.tar.gz
+grep 'trace_0.0.3_linux_amd64.tar.gz' checksums.txt | sha256sum --check -
 ```
 
 On macOS use `shasum -a 256 --check -` for the last step, and replace

@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 
 	"github.com/UseTrace-SI/trace-cli/internal/adapters/hookcmd"
 )
@@ -16,11 +14,12 @@ var bridge string
 
 const relative = ".trace/integrations/trace_crewai.py"
 
+func managed(data []byte) bool { return hookcmd.IsBridge(string(data), bridge, "TRACE = ", "ROOT = ") }
+
 func Install(root string) error {
 	p := filepath.Join(root, relative)
-	data := strings.ReplaceAll(bridge, "__TRACE_BIN__", strconv.Quote(hookcmd.Path()))
-	data = strings.ReplaceAll(data, "__TRACE_ROOT__", strconv.Quote(root))
-	if b, err := os.ReadFile(p); err == nil && string(b) != data {
+	data := hookcmd.Bridge(bridge, hookcmd.Path(), root)
+	if b, err := os.ReadFile(p); err == nil && !managed(b) {
 		return fmt.Errorf("refusing to replace modified CrewAI bridge at %s", p)
 	} else if err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("reading CrewAI bridge: %w", err)
@@ -43,9 +42,7 @@ func Uninstall(root string) error {
 	if err != nil {
 		return fmt.Errorf("reading CrewAI bridge: %w", err)
 	}
-	data := strings.ReplaceAll(bridge, "__TRACE_BIN__", strconv.Quote(hookcmd.Path()))
-	data = strings.ReplaceAll(data, "__TRACE_ROOT__", strconv.Quote(root))
-	if string(b) != data {
+	if !managed(b) {
 		return fmt.Errorf("refusing to remove modified CrewAI bridge at %s", p)
 	}
 	if err := os.Remove(p); err != nil {

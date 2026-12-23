@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -38,7 +40,20 @@ func initializedRoot(flag string) (string, error) {
 		return "", err
 	}
 	if _, err := os.Stat(filepath.Join(root, ".trace", "trace.db")); err != nil {
-		return "", fmt.Errorf("trace is not initialized: %w", err)
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", fmt.Errorf("trace is not initialized in %s; run `trace init` there", root)
+		}
+		return "", fmt.Errorf("reading Trace's history: %w", err)
 	}
 	return root, nil
+}
+
+// currentDir is where a relative file name starts, or "" when that is not
+// known.
+func currentDir() string {
+	dir, err := os.Getwd()
+	if err != nil {
+		return ""
+	}
+	return dir
 }

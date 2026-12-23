@@ -234,4 +234,16 @@ func TestCommittedTrust(t *testing.T) {
 	if _, problems := CommittedTrust(root, strings.Repeat("0", 40)); len(problems) == 0 {
 		t.Fatal("a missing commit reported no problem")
 	}
+	// TeamTrust reads the main branch, not the change that is checked out, and
+	// includes the install's own key.
+	run("checkout", "-q", "-b", "change")
+	run("commit", "-q", "-a", "-m", "the change trusts itself")
+	team, problems := TeamTrust(root)
+	if len(problems) != 0 || !team.Has(listed.Public().(ed25519.PublicKey)) || !team.Has(own.Public().(ed25519.PublicKey)) || team.Has(other.Public().(ed25519.PublicKey)) {
+		t.Errorf("team trust: %v", problems)
+	}
+	run("branch", "-f", "main", "change")
+	if team, _ := TeamTrust(root); team.Has(listed.Public().(ed25519.PublicKey)) || !team.Has(other.Public().(ed25519.PublicKey)) {
+		t.Error("team trust does not follow the main branch")
+	}
 }

@@ -18,6 +18,9 @@ import (
 
 func testManager(t *testing.T) (Manager, ed25519.PublicKey, ed25519.PrivateKey) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("managed plugins are not supported on Windows")
+	}
 	temporary, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

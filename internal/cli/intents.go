@@ -19,12 +19,13 @@ type sessionIntent struct {
 	Intent    string `json:"intent"`
 }
 
-// sessionCommand groups the session-namespace commands (`trace session
-// intents`, `trace session resume`)
-// shape. The flat `trace sessions` and `trace resume` commands remain.
+// sessionCommand groups the commands about one agent session. The flat
+// `trace sessions`, `trace turns` and `trace resume` commands remain.
 func sessionCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
-	cmd := &cobra.Command{Use: "session", Short: "Work with recorded sessions"}
-	cmd.AddCommand(sessionIntentsCommand(repoPath, jsonOutput), resumeCommand(repoPath, jsonOutput))
+	cmd := &cobra.Command{Use: "session", Short: "List, inspect, continue or attach agent sessions"}
+	cmd.AddCommand(under(sessionsCommand(repoPath, jsonOutput), "list", ""), sessionInfoCommand(repoPath, jsonOutput),
+		sessionCurrentCommand(repoPath, jsonOutput), sessionTokensCommand(repoPath, jsonOutput), sessionStopCommand(repoPath, jsonOutput),
+		sessionAttachCommand(repoPath, jsonOutput), sessionIntentsCommand(repoPath, jsonOutput), resumeCommand(repoPath, jsonOutput))
 	return cmd
 }
 

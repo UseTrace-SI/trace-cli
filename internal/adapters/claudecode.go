@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+
+	"github.com/UseTrace-SI/trace-cli/internal/adapters/transcriptio"
 
 	"github.com/UseTrace-SI/trace-cli/internal/adapters/claudecode"
 	"github.com/UseTrace-SI/trace-cli/internal/adapters/copilot"
@@ -11,9 +14,6 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/event"
 	"github.com/UseTrace-SI/trace-cli/internal/userstate"
 )
-
-// claudeGlobalEvents are the events `trace setup` installs for Claude Code.
-var claudeGlobalEvents = []string{"SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "StopFailure", "SessionEnd"}
 
 type claudeCode struct {
 	Hooks
@@ -23,7 +23,18 @@ type claudeCode struct {
 func (claudeCode) Name() string { return "claude-code" }
 
 func (claudeCode) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "Claude Code", Verification: Verified}
+	return Capabilities{
+		DisplayName: "Claude Code",
+		Type:        Native,
+		Prompt:      Yes,
+		Tools:       Yes,
+		Reads:       Yes,
+		Response:    Yes,
+		Subagents:   Partial,
+		Usage:       Yes,
+		Snapshots:   Yes,
+		Limits:      "Files that shell commands write are credited by the time the command ran. Edits made by subagents are credited to the parent's turn.",
+	}
 }
 
 func (claudeCode) ResolveHookRoot(c *HookCall) (string, error) {
@@ -80,7 +91,7 @@ func (a claudeCode) SetupGlobal(home string, remove bool) error {
 	if remove {
 		return hookconfig.Uninstall(root, a.Name(), relative, true)
 	}
-	return hookconfig.Install(root, a.Name(), relative, claudeGlobalEvents, true)
+	return claudecode.InstallInto(root, relative)
 }
 
 func (claudeCode) LaunchCommand(context string) (string, []string) {
@@ -91,26 +102,25 @@ func (claudeCode) ReviewCommand() (string, []string) {
 	return "claude", []string{"--print", "--output-format", "text", "--tools", "", "--strict-mcp-config", "--no-session-persistence"}
 }
 
-// TranscriptStart: the turn's part of the transcript begins at its size
-// when the turn starts.
-func (claudeCode) TranscriptStart(path string) (string, int64) {
-	if info, err := os.Stat(path); err == nil {
-		return "", info.Size()
-	}
-	return "", 0
+// TranscriptStart: the turn's part of the transcript is what was written after
+// the turn started.
+func (claudeCode) TranscriptStart(path string, from, at int64) (string, int64) {
+	return "", transcriptio.OffsetAt(path, from, at)
 }
 
-func (claudeCode) ReadTranscript(path string, offset int64, root string) (TranscriptTurn, int64) {
-	turn, next, _ := (claudeCode{}).ReadTranscriptCursor(path, offset, "", root)
+func (claudeCode) ReadTranscript(path string, offset, until int64, root string) (TranscriptTurn, int64) {
+	turn, next, _ := (claudeCode{}).ReadTranscriptCursor(path, offset, until, "", root)
 	return turn, next
 }
 
-func (claudeCode) ReadTranscriptCursor(path string, offset int64, lastEntryID, root string) (TranscriptTurn, int64, string) {
-	context, next, entryID, err := claudecode.ReadTranscriptCursor(path, offset, lastEntryID, root)
+func (claudeCode) ReadTranscriptCursor(path string, offset, until int64, lastEntryID, root string) (TranscriptTurn, int64, string) {
+	context, next, entryID, err := claudecode.ReadTranscriptCursor(path, offset, until, lastEntryID, root)
 	if err != nil {
 		return TranscriptTurn{}, offset, lastEntryID
 	}
-	return TranscriptTurn{
+	turn := TranscriptTurn{
+		Prompt:           context.Prompt,
+		PromptAt:         context.PromptAt,
 		Reasoning:        context.Reasoning,
 		ToolCalls:        context.ToolCalls,
 		FilesRead:        context.FilesRead,
@@ -119,8 +129,24 @@ func (claudeCode) ReadTranscriptCursor(path string, offset int64, lastEntryID, r
 		CacheReadTokens:  context.CacheReadTokens,
 		CacheWriteTokens: context.CacheWriteTokens,
 		Model:            context.Model,
-	}, next, entryID
+		Finished:         context.Finished,
+		Running:          context.Running,
+		LastAt:           context.LastAt,
+	}
+	for _, call := range context.Calls {
+		turn.Calls = append(turn.Calls, ToolCall(call))
+		if call.Path == "" {
+			turn.HasCommand = true
+		} else if !slices.Contains(turn.WrittenPaths, call.Path) {
+			turn.WrittenPaths = append(turn.WrittenPaths, call.Path)
+		}
+	}
+	return turn, next, entryID
 }
+
+// ReportsEveryChange: hooks report edits, commands and MCP tools, also failed
+// ones, and the transcript shows any that a hook missed.
+func (claudeCode) ReportsEveryChange() bool { return true }
 
 // ResponseInReasoning: the Stop hook carries the final assistant message.
 func (claudeCode) ResponseInReasoning() bool { return true }

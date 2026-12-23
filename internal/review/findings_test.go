@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 )
 
 func TestParseAcceptsSchemaAnswersInCommonWrappings(t *testing.T) {
@@ -265,7 +267,7 @@ func TestMarkdownNeutralizesAutolinks(t *testing.T) {
 
 func TestPrintableStripsTerminalControls(t *testing.T) {
 	in := "ok\x1b[31mred\x1b[0m \x1b]8;;https://x\x07link\x1b]8;;\x07 \u202eevil\u202c\r\n\ttab\x00\u009b"
-	if got := Printable(in); got != "okred link evil\n\ttab" {
+	if got := textutil.Printable(in); got != "okred link evil\n\ttab" {
 		t.Fatalf("Printable = %q", got)
 	}
 }

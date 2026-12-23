@@ -1,0 +1,1964 @@
+{
+  "format": 1,
+  "releases": [
+    {
+      "version": "0.0.1",
+      "date": "2026-12-09",
+      "commit": "5e8126a0fd4502be28d00d57d036b4d5ac2731a4"
+    },
+    {
+      "version": "0.0.2",
+      "date": "2026-12-15",
+      "commit": "234cb99d78ba8e92edefd0106f643074d5c1c366"
+    },
+    {
+      "version": "0.0.3",
+      "date": "2026-12-22",
+      "commit": "0811a60aa803729aa5e5984a31723f2036e5e81e"
+    }
+  ],
+  "next": "0.0.4",
+  "counts": {
+    "agents": 31,
+    "verified": 5,
+    "preview": 26,
+    "native": 24,
+    "bridges": 4,
+    "launchers": 3
+  },
+  "agents": [
+    {
+      "name": "claude-code",
+      "display_name": "Claude Code",
+      "type": "native",
+      "status": "verified",
+      "since": "0.0.1",
+      "setup": {
+        "repository": true,
+        "every_repository": true,
+        "run": false
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "yes",
+        "reads": "yes",
+        "response": "yes",
+        "subagents": "partial",
+        "usage": "yes",
+        "snapshots": "yes",
+        "attribution": "yes",
+        "restore": "yes",
+        "import": "no",
+        "resume": "yes",
+        "handoff_from": "yes",
+        "session_brief": "yes",
+        "review": "yes"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "verified",
+          "agent_version": "2.1.355",
+          "trace_version": "0.0.3",
+          "trace_commit": "0811a60aa803729aa5e5984a31723f2036e5e81e",
+          "release_build": true,
+          "checked_at": "2026-12-22T08:43:01Z",
+          "receipt_sha256": "bd298f618cf88161d54d2aa3daa3e2935de3e1737b56a9e24060672bf9158a78"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "Files that shell commands write are credited by the time the command ran. Edits made by subagents are credited to the parent's turn."
+    },
+    {
+      "name": "codex",
+      "display_name": "Codex",
+      "type": "native",
+      "status": "verified",
+      "since": "0.0.1",
+      "setup": {
+        "repository": true,
+        "every_repository": true,
+        "run": false
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "partial",
+        "reads": "partial",
+        "response": "yes",
+        "subagents": "yes",
+        "usage": "yes",
+        "snapshots": "yes",
+        "attribution": "yes",
+        "restore": "yes",
+        "import": "no",
+        "resume": "yes",
+        "handoff_from": "yes",
+        "session_brief": "yes",
+        "review": "yes"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "verified",
+          "agent_version": "0.178.0",
+          "trace_version": "0.0.3",
+          "trace_commit": "fed4c3d95ff518d4ce91a65c6a6cec9356e697de",
+          "checked_at": "2026-12-21T15:48:06Z",
+          "receipt_sha256": "fbc9d881d587c27a003406deeccdc554594e93a92f44f7e8e35c0cefee8b95e0"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "Codex names the files of its patches, but not those its shell commands write: these are credited by the time the command ran. Sessions started with --ephemeral are not recorded."
+    },
+    {
+      "name": "cursor",
+      "display_name": "Cursor Agent",
+      "type": "native",
+      "status": "no_receipt",
+      "since": "0.0.1",
+      "setup": {
+        "repository": true,
+        "every_repository": true,
+        "run": false
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "yes",
+        "reads": "yes",
+        "response": "yes",
+        "subagents": "partial",
+        "usage": "partial",
+        "snapshots": "yes",
+        "attribution": "yes",
+        "restore": "yes",
+        "import": "no",
+        "resume": "yes",
+        "handoff_from": "yes",
+        "session_brief": "no",
+        "review": "no"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "no_receipt"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "Records local workspaces with one folder. Cursor's cloud agents do not run user hooks."
+    },
+    {
+      "name": "windsurf",
+      "display_name": "Windsurf Cascade",
+      "type": "native",
+      "status": "no_receipt",
+      "since": "0.0.1",
+      "setup": {
+        "repository": true,
+        "every_repository": true,
+        "run": false
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "yes",
+        "reads": "yes",
+        "response": "yes",
+        "subagents": "no",
+        "usage": "no",
+        "snapshots": "partial",
+        "attribution": "partial",
+        "restore": "yes",
+        "import": "no",
+        "resume": "no",
+        "handoff_from": "yes",
+        "session_brief": "no",
+        "review": "no"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "no_receipt"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "Cascade sends its response asynchronously, so a turn can close late."
+    },
+    {
+      "name": "copilot",
+      "display_name": "Copilot CLI",
+      "type": "native",
+      "status": "no_receipt",
+      "since": "0.0.1",
+      "setup": {
+        "repository": true,
+        "every_repository": true,
+        "run": false
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "yes",
+        "reads": "yes",
+        "response": "no",
+        "subagents": "no",
+        "usage": "partial",
+        "snapshots": "yes",
+        "attribution": "yes",
+        "restore": "yes",
+        "import": "no",
+        "resume": "no",
+        "handoff_from": "yes",
+        "session_brief": "no",
+        "review": "no"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "no_receipt"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "Copilot's hooks do not include the final response."
+    },
+    {
+      "name": "qwen",
+      "display_name": "Qwen Code",
+      "type": "native",
+      "status": "no_receipt",
+      "since": "0.0.1",
+      "setup": {
+        "repository": true,
+        "every_repository": true,
+        "run": false
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "yes",
+        "reads": "yes",
+        "response": "yes",
+        "subagents": "no",
+        "usage": "no",
+        "snapshots": "yes",
+        "attribution": "yes",
+        "restore": "yes",
+        "import": "no",
+        "resume": "no",
+        "handoff_from": "yes",
+        "session_brief": "no",
+        "review": "no"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "no_receipt"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "Events from subagents are ignored."
+    },
+    {
+      "name": "factory",
+      "display_name": "Factory Droid",
+      "type": "native",
+      "status": "verified",
+      "since": "0.0.1",
+      "setup": {
+        "repository": true,
+        "every_repository": true,
+        "run": false
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "yes",
+        "reads": "yes",
+        "response": "partial",
+        "subagents": "partial",
+        "usage": "partial",
+        "snapshots": "yes",
+        "attribution": "yes",
+        "restore": "yes",
+        "import": "no",
+        "resume": "no",
+        "handoff_from": "yes",
+        "session_brief": "no",
+        "review": "no"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "verified",
+          "agent_version": "1.38.1",
+          "trace_version": "0.0.3",
+          "trace_commit": "0811a60aa803729aa5e5984a31723f2036e5e81e",
+          "release_build": true,
+          "checked_at": "2026-12-22T08:44:31Z",
+          "receipt_sha256": "efaa6f80aee9263df02e58a00d03ca7f68fc22e1588ab0c190c107dfd37ba088"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "The text of subagents is recorded; the main agent's final response is not."
+    },
+    {
+      "name": "amp",
+      "display_name": "Amp",
+      "type": "native",
+      "status": "no_receipt",
+      "since": "0.0.1",
+      "setup": {
+        "repository": true,
+        "every_repository": true,
+        "run": false
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "yes",
+        "reads": "no",
+        "response": "yes",
+        "subagents": "no",
+        "usage": "no",
+        "snapshots": "partial",
+        "attribution": "partial",
+        "restore": "yes",
+        "import": "no",
+        "resume": "no",
+        "handoff_from": "yes",
+        "session_brief": "no",
+        "review": "no"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "no_receipt"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "Events wait in a queue that can lose some when it fills or Amp exits."
+    },
+    {
+      "name": "pi",
+      "display_name": "Pi",
+      "type": "native",
+      "status": "no_receipt",
+      "since": "0.0.1",
+      "setup": {
+        "repository": true,
+        "every_repository": true,
+        "run": false
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "yes",
+        "reads": "yes",
+        "response": "yes",
+        "subagents": "no",
+        "usage": "no",
+        "snapshots": "partial",
+        "attribution": "partial",
+        "restore": "yes",
+        "import": "no",
+        "resume": "no",
+        "handoff_from": "yes",
+        "session_brief": "no",
+        "review": "no"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "no_receipt"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "Events wait in a queue that can lose some when it fills or Pi exits."
+    },
+    {
+      "name": "omp",
+      "display_name": "Oh My Pi",
+      "type": "native",
+      "status": "no_receipt",
+      "since": "0.0.1",
+      "setup": {
+        "repository": true,
+        "every_repository": true,
+        "run": false
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "yes",
+        "reads": "yes",
+        "response": "yes",
+        "subagents": "no",
+        "usage": "no",
+        "snapshots": "partial",
+        "attribution": "partial",
+        "restore": "yes",
+        "import": "no",
+        "resume": "no",
+        "handoff_from": "yes",
+        "session_brief": "no",
+        "review": "no"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "no_receipt"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "Events wait in a queue that can lose some when it fills or the agent exits."
+    },
+    {
+      "name": "kilo",
+      "display_name": "Kilo",
+      "type": "native",
+      "status": "no_receipt",
+      "since": "0.0.1",
+      "setup": {
+        "repository": true,
+        "every_repository": true,
+        "run": false
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "yes",
+        "reads": "yes",
+        "response": "yes",
+        "subagents": "no",
+        "usage": "no",
+        "snapshots": "partial",
+        "attribution": "partial",
+        "restore": "yes",
+        "import": "no",
+        "resume": "no",
+        "handoff_from": "yes",
+        "session_brief": "no",
+        "review": "no"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "no_receipt"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "Events wait in a queue that can lose some when it fills or Kilo exits."
+    },
+    {
+      "name": "opencode",
+      "display_name": "OpenCode",
+      "type": "native",
+      "status": "verified",
+      "since": "0.0.1",
+      "setup": {
+        "repository": true,
+        "every_repository": true,
+        "run": false
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "yes",
+        "reads": "yes",
+        "response": "yes",
+        "subagents": "no",
+        "usage": "yes",
+        "snapshots": "yes",
+        "attribution": "yes",
+        "restore": "yes",
+        "import": "no",
+        "resume": "no",
+        "handoff_from": "yes",
+        "session_brief": "no",
+        "review": "no"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "verified",
+          "agent_version": "2.5.1",
+          "trace_version": "0.0.3",
+          "trace_commit": "0811a60aa803729aa5e5984a31723f2036e5e81e",
+          "release_build": true,
+          "checked_at": "2026-12-22T08:44:10Z",
+          "receipt_sha256": "403c70cf288aefae4ac507c576500e8108c93efd4d2e931a6057e3096601b8c1"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "Verified in one repository, where Trace reads OpenCode's database. The user-wide plugin queues events and is not verified."
+    },
+    {
+      "name": "openclaude",
+      "display_name": "OpenClaude",
+      "type": "native",
+      "status": "no_receipt",
+      "since": "0.0.1",
+      "setup": {
+        "repository": true,
+        "every_repository": true,
+        "run": false
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "yes",
+        "reads": "no",
+        "response": "yes",
+        "subagents": "partial",
+        "usage": "no",
+        "snapshots": "yes",
+        "attribution": "yes",
+        "restore": "yes",
+        "import": "no",
+        "resume": "no",
+        "handoff_from": "yes",
+        "session_brief": "no",
+        "review": "no"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "no_receipt"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "Edits made by subagents are credited to the parent's turn."
+    },
+    {
+      "name": "kiro",
+      "display_name": "Kiro",
+      "type": "native",
+      "status": "no_receipt",
+      "since": "0.0.1",
+      "setup": {
+        "repository": true,
+        "every_repository": true,
+        "run": false
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "yes",
+        "reads": "yes",
+        "response": "yes",
+        "subagents": "no",
+        "usage": "no",
+        "snapshots": "yes",
+        "attribution": "yes",
+        "restore": "yes",
+        "import": "no",
+        "resume": "no",
+        "handoff_from": "yes",
+        "session_brief": "no",
+        "review": "no"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "no_receipt"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "Covers Kiro CLI V3 only."
+    },
+    {
+      "name": "kimi",
+      "display_name": "Kimi Code CLI",
+      "type": "native",
+      "status": "no_receipt",
+      "since": "0.0.1",
+      "setup": {
+        "repository": false,
+        "every_repository": true,
+        "run": false
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "yes",
+        "reads": "yes",
+        "response": "yes",
+        "subagents": "partial",
+        "usage": "no",
+        "snapshots": "yes",
+        "attribution": "yes",
+        "restore": "yes",
+        "import": "no",
+        "resume": "no",
+        "handoff_from": "yes",
+        "session_brief": "no",
+        "review": "no"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "no_receipt"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "Edits made by subagents are credited to the parent's turn."
+    },
+    {
+      "name": "auggie",
+      "display_name": "Auggie",
+      "type": "native",
+      "status": "no_receipt",
+      "since": "0.0.1",
+      "setup": {
+        "repository": false,
+        "every_repository": true,
+        "run": false
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "yes",
+        "reads": "yes",
+        "response": "yes",
+        "subagents": "no",
+        "usage": "no",
+        "snapshots": "partial",
+        "attribution": "partial",
+        "restore": "yes",
+        "import": "no",
+        "resume": "no",
+        "handoff_from": "yes",
+        "session_brief": "no",
+        "review": "no"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "no_receipt"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "Prompt and stop hooks run asynchronously and can arrive out of order. Sessions over several Git worktrees are skipped."
+    },
+    {
+      "name": "openhands",
+      "display_name": "OpenHands CLI",
+      "type": "native",
+      "status": "no_receipt",
+      "since": "0.0.1",
+      "setup": {
+        "repository": true,
+        "every_repository": true,
+        "run": false
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "yes",
+        "reads": "yes",
+        "response": "no",
+        "subagents": "no",
+        "usage": "no",
+        "snapshots": "yes",
+        "attribution": "yes",
+        "restore": "yes",
+        "import": "no",
+        "resume": "no",
+        "handoff_from": "yes",
+        "session_brief": "no",
+        "review": "no"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "no_receipt"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "A project hooks file must already exist to enable one repository."
+    },
+    {
+      "name": "cline",
+      "display_name": "Cline CLI",
+      "type": "native",
+      "status": "no_receipt",
+      "since": "0.0.1",
+      "setup": {
+        "repository": true,
+        "every_repository": true,
+        "run": false
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "yes",
+        "reads": "yes",
+        "response": "yes",
+        "subagents": "no",
+        "usage": "no",
+        "snapshots": "partial",
+        "attribution": "partial",
+        "restore": "yes",
+        "import": "no",
+        "resume": "no",
+        "handoff_from": "yes",
+        "session_brief": "no",
+        "review": "no"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "no_receipt"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "Lifecycle hooks may run asynchronously. The VS Code and JetBrains extensions are not covered."
+    },
+    {
+      "name": "poolside",
+      "display_name": "Poolside",
+      "type": "native",
+      "status": "no_receipt",
+      "since": "0.0.1",
+      "setup": {
+        "repository": false,
+        "every_repository": true,
+        "run": false
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "yes",
+        "reads": "yes",
+        "response": "no",
+        "subagents": "no",
+        "usage": "no",
+        "snapshots": "partial",
+        "attribution": "partial",
+        "restore": "yes",
+        "import": "no",
+        "resume": "no",
+        "handoff_from": "yes",
+        "session_brief": "no",
+        "review": "no"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "no_receipt"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "Pool sends no event for a cancelled turn or the end of a session."
+    },
+    {
+      "name": "hermes",
+      "display_name": "Hermes",
+      "type": "native",
+      "status": "no_receipt",
+      "since": "0.0.1",
+      "setup": {
+        "repository": false,
+        "every_repository": true,
+        "run": false
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "yes",
+        "reads": "yes",
+        "response": "yes",
+        "subagents": "no",
+        "usage": "no",
+        "snapshots": "partial",
+        "attribution": "partial",
+        "restore": "yes",
+        "import": "no",
+        "resume": "no",
+        "handoff_from": "yes",
+        "session_brief": "no",
+        "review": "no"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "no_receipt"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "Needs TRACE_HERMES_REPO, and events wait in a queue that can lose some."
+    },
+    {
+      "name": "zoo",
+      "display_name": "Zoo Code",
+      "type": "native",
+      "status": "no_receipt",
+      "since": "0.0.1",
+      "setup": {
+        "repository": false,
+        "every_repository": true,
+        "run": false
+      },
+      "records": {
+        "prompt": "partial",
+        "tools": "partial",
+        "reads": "no",
+        "response": "yes",
+        "subagents": "no",
+        "usage": "no",
+        "snapshots": "partial",
+        "attribution": "partial",
+        "restore": "yes",
+        "import": "no",
+        "resume": "no",
+        "handoff_from": "yes",
+        "session_brief": "no",
+        "review": "no"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "no_receipt"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "The prompt is the task's original text; feedback in the middle of a task joins the same turn."
+    },
+    {
+      "name": "agy",
+      "display_name": "Antigravity CLI",
+      "type": "native",
+      "status": "verified",
+      "since": "0.0.1",
+      "setup": {
+        "repository": true,
+        "every_repository": false,
+        "run": false
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "yes",
+        "reads": "yes",
+        "response": "yes",
+        "subagents": "no",
+        "usage": "no",
+        "snapshots": "yes",
+        "attribution": "yes",
+        "restore": "yes",
+        "import": "no",
+        "resume": "yes",
+        "handoff_from": "yes",
+        "session_brief": "yes",
+        "review": "no"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "verified",
+          "agent_version": "1.6.1",
+          "trace_version": "0.0.3",
+          "trace_commit": "0811a60aa803729aa5e5984a31723f2036e5e81e",
+          "release_build": true,
+          "checked_at": "2026-12-22T08:43:29Z",
+          "receipt_sha256": "0a1f2420c64fe9765c1942e8d4e6c3d607e349970d6441d42f4816841ae7a5cc"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "Print mode (agy -p) exits before its last hooks, so that turn stays open."
+    },
+    {
+      "name": "grok",
+      "display_name": "Grok Build",
+      "type": "native",
+      "status": "no_receipt",
+      "since": "0.0.1",
+      "setup": {
+        "repository": true,
+        "every_repository": false,
+        "run": false
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "yes",
+        "reads": "yes",
+        "response": "yes",
+        "subagents": "no",
+        "usage": "no",
+        "snapshots": "yes",
+        "attribution": "yes",
+        "restore": "yes",
+        "import": "no",
+        "resume": "no",
+        "handoff_from": "yes",
+        "session_brief": "no",
+        "review": "no"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "no_receipt"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "Needs folder trust in Grok."
+    },
+    {
+      "name": "goose",
+      "display_name": "Goose",
+      "type": "native",
+      "status": "no_receipt",
+      "since": "0.0.1",
+      "setup": {
+        "repository": true,
+        "every_repository": false,
+        "run": false
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "yes",
+        "reads": "yes",
+        "response": "yes",
+        "subagents": "no",
+        "usage": "no",
+        "snapshots": "yes",
+        "attribution": "yes",
+        "restore": "yes",
+        "import": "no",
+        "resume": "no",
+        "handoff_from": "yes",
+        "session_brief": "no",
+        "review": "no"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "no_receipt"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "One repository at a time; there is no user-level setup."
+    },
+    {
+      "name": "langgraph",
+      "display_name": "LangGraph",
+      "type": "bridge",
+      "status": "no_receipt",
+      "since": "0.0.1",
+      "setup": {
+        "repository": true,
+        "every_repository": false,
+        "run": false
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "partial",
+        "reads": "no",
+        "response": "no",
+        "subagents": "no",
+        "usage": "no",
+        "snapshots": "partial",
+        "attribution": "partial",
+        "restore": "yes",
+        "import": "no",
+        "resume": "no",
+        "handoff_from": "yes",
+        "session_brief": "no",
+        "review": "no"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "no_receipt"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "Records root graph runs. Events wait in a thread that is lost when the process exits early."
+    },
+    {
+      "name": "crewai",
+      "display_name": "CrewAI",
+      "type": "bridge",
+      "status": "no_receipt",
+      "since": "0.0.1",
+      "setup": {
+        "repository": true,
+        "every_repository": false,
+        "run": false
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "partial",
+        "reads": "no",
+        "response": "no",
+        "subagents": "no",
+        "usage": "no",
+        "snapshots": "partial",
+        "attribution": "partial",
+        "restore": "yes",
+        "import": "no",
+        "resume": "no",
+        "handoff_from": "yes",
+        "session_brief": "no",
+        "review": "no"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "no_receipt"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "Records each crew run as one turn, not each agent in the crew."
+    },
+    {
+      "name": "continue",
+      "display_name": "Continue",
+      "type": "launcher",
+      "status": "no_receipt",
+      "since": "0.0.1",
+      "setup": {
+        "repository": false,
+        "every_repository": false,
+        "run": true
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "partial",
+        "reads": "no",
+        "response": "no",
+        "subagents": "no",
+        "usage": "no",
+        "snapshots": "yes",
+        "attribution": "yes",
+        "restore": "yes",
+        "import": "yes",
+        "resume": "no",
+        "handoff_from": "yes",
+        "session_brief": "no",
+        "review": "yes"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "no_receipt"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "Records only what `trace run continue` starts."
+    },
+    {
+      "name": "vibe",
+      "display_name": "Mistral Vibe",
+      "type": "launcher",
+      "status": "no_receipt",
+      "since": "0.0.1",
+      "setup": {
+        "repository": false,
+        "every_repository": false,
+        "run": true
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "partial",
+        "reads": "no",
+        "response": "partial",
+        "subagents": "no",
+        "usage": "no",
+        "snapshots": "yes",
+        "attribution": "yes",
+        "restore": "yes",
+        "import": "no",
+        "resume": "no",
+        "handoff_from": "yes",
+        "session_brief": "no",
+        "review": "yes"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "no_receipt"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "Records only what `trace run vibe` starts; its output is kept when it is not a terminal."
+    },
+    {
+      "name": "crush",
+      "display_name": "Crush",
+      "type": "launcher",
+      "status": "no_receipt",
+      "since": "0.0.1",
+      "setup": {
+        "repository": false,
+        "every_repository": false,
+        "run": true
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "partial",
+        "reads": "no",
+        "response": "no",
+        "subagents": "no",
+        "usage": "no",
+        "snapshots": "yes",
+        "attribution": "yes",
+        "restore": "yes",
+        "import": "no",
+        "resume": "no",
+        "handoff_from": "yes",
+        "session_brief": "no",
+        "review": "yes"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "no_receipt"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "Records only what `trace run crush` starts."
+    },
+    {
+      "name": "aider",
+      "display_name": "Aider",
+      "type": "bridge",
+      "status": "no_receipt",
+      "since": "0.0.1",
+      "setup": {
+        "repository": true,
+        "every_repository": false,
+        "run": true
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "partial",
+        "reads": "no",
+        "response": "partial",
+        "subagents": "no",
+        "usage": "no",
+        "snapshots": "partial",
+        "attribution": "partial",
+        "restore": "yes",
+        "import": "yes",
+        "resume": "no",
+        "handoff_from": "yes",
+        "session_brief": "no",
+        "review": "yes"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "no_receipt"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "Covers Coder.run calls through the Python bridge and what `trace run aider` starts, not interactive sessions."
+    },
+    {
+      "name": "codebuff",
+      "display_name": "Codebuff",
+      "type": "bridge",
+      "status": "no_receipt",
+      "since": "0.0.1",
+      "setup": {
+        "repository": true,
+        "every_repository": false,
+        "run": false
+      },
+      "records": {
+        "prompt": "yes",
+        "tools": "partial",
+        "reads": "no",
+        "response": "no",
+        "subagents": "no",
+        "usage": "no",
+        "snapshots": "partial",
+        "attribution": "partial",
+        "restore": "yes",
+        "import": "no",
+        "resume": "no",
+        "handoff_from": "yes",
+        "session_brief": "no",
+        "review": "no"
+      },
+      "acceptance": {
+        "linux": {
+          "status": "no_receipt"
+        },
+        "macos": {
+          "status": "no_receipt"
+        },
+        "windows": {
+          "status": "no_receipt"
+        }
+      },
+      "limits": "Covers SDK run calls through the wrapper, not interactive sessions."
+    }
+  ],
+  "others": [
+    {
+      "name": "Git",
+      "command": "trace init",
+      "status": "no_receipt",
+      "since": "0.0.1",
+      "limits": "Its post-commit and post-rewrite hooks link commits, amends and rebases to turns. They record no agent activity."
+    },
+    {
+      "name": "Agent Client Protocol",
+      "command": "trace acp -- <agent command>",
+      "status": "no_receipt",
+      "since": "0.0.1",
+      "limits": "Records what the editor and the agent exchange. Edits the agent makes without reporting them come from a scan."
+    }
+  ],
+  "imports": [
+    {
+      "from": "aider",
+      "reads": "Aider's chat history file",
+      "status": "no_receipt",
+      "since": "0.0.2"
+    },
+    {
+      "from": "continue",
+      "reads": "Continue's saved sessions",
+      "status": "no_receipt",
+      "since": "0.0.2"
+    },
+    {
+      "from": "git-ai",
+      "reads": "line attribution in Git AI's notes",
+      "status": "no_receipt",
+      "since": "0.0.1"
+    },
+    {
+      "from": "agent-trace",
+      "reads": "line attribution in Agent Trace records",
+      "status": "no_receipt",
+      "since": "0.0.2"
+    }
+  ],
+  "checked_live": [
+    "the agent runs with Trace enabled and exits normally",
+    "a completed turn is recorded",
+    "the file the agent changed is in the turn's snapshot"
+  ],
+  "commands": {
+    "--json": "0.0.1",
+    "--repo": "0.0.1",
+    "--version": "0.0.1",
+    "acp": "0.0.1",
+    "acp --name": "0.0.1",
+    "acp --stop-grace": "0.0.1",
+    "activity": "0.0.1",
+    "activity --days": "0.0.1",
+    "agent": "0.0.1",
+    "agent add": "0.0.1",
+    "agent add --force": "0.0.1",
+    "agent list": "0.0.4",
+    "agent remove": "0.0.1",
+    "agent show": "0.0.4",
+    "agent-help": "0.0.3",
+    "agent-help --write": "0.0.3",
+    "agent:agy": "0.0.1",
+    "agent:aider": "0.0.1",
+    "agent:amp": "0.0.1",
+    "agent:auggie": "0.0.1",
+    "agent:claude-code": "0.0.1",
+    "agent:cline": "0.0.1",
+    "agent:codebuff": "0.0.1",
+    "agent:codex": "0.0.1",
+    "agent:continue": "0.0.1",
+    "agent:copilot": "0.0.1",
+    "agent:crewai": "0.0.1",
+    "agent:crush": "0.0.1",
+    "agent:cursor": "0.0.1",
+    "agent:factory": "0.0.1",
+    "agent:git": "0.0.1",
+    "agent:goose": "0.0.1",
+    "agent:grok": "0.0.1",
+    "agent:hermes": "0.0.1",
+    "agent:kilo": "0.0.1",
+    "agent:kimi": "0.0.1",
+    "agent:kiro": "0.0.1",
+    "agent:langgraph": "0.0.1",
+    "agent:omp": "0.0.1",
+    "agent:openclaude": "0.0.1",
+    "agent:opencode": "0.0.1",
+    "agent:openhands": "0.0.1",
+    "agent:pi": "0.0.1",
+    "agent:poolside": "0.0.1",
+    "agent:qwen": "0.0.1",
+    "agent:vibe": "0.0.1",
+    "agent:windsurf": "0.0.1",
+    "agent:zoo": "0.0.1",
+    "agents": "0.0.1",
+    "anchor": "0.0.3",
+    "api": "0.0.1",
+    "api --endpoint": "0.0.1",
+    "api --input": "0.0.1",
+    "api --method": "0.0.1",
+    "api --remote": "0.0.1",
+    "api --to": "0.0.1",
+    "auth": "0.0.4",
+    "auth login": "0.0.4",
+    "auth login --auto-sync": "0.0.4",
+    "auth login --client-id": "0.0.4",
+    "auth login --device": "0.0.4",
+    "auth login --device-auth": "0.0.4",
+    "auth login --endpoint": "0.0.4",
+    "auth login --github-app": "0.0.4",
+    "auth login --mode": "0.0.4",
+    "auth login --no-browser": "0.0.4",
+    "auth login --remote": "0.0.4",
+    "auth login --status": "0.0.4",
+    "auth logout": "0.0.4",
+    "auth logout --offline": "0.0.4",
+    "auth logout --project": "0.0.4",
+    "auth status": "0.0.4",
+    "auth status --offline": "0.0.4",
+    "blame": "0.0.1",
+    "blame --with-imported": "0.0.1",
+    "changelog": "0.0.3",
+    "changelog --limit": "0.0.3",
+    "changelog --only-cli": "0.0.3",
+    "checkpoint": "0.0.4",
+    "checkpoint diff": "0.0.4",
+    "checkpoint diff --content": "0.0.4",
+    "checkpoint explain": "0.0.4",
+    "checkpoint list": "0.0.4",
+    "checkpoint push": "0.0.4",
+    "checkpoint push --dry-run": "0.0.4",
+    "checkpoint resume": "0.0.4",
+    "checkpoint resume --agent": "0.0.4",
+    "checkpoint resume --fork": "0.0.4",
+    "checkpoint resume --max-context-bytes": "0.0.4",
+    "checkpoint resume --name": "0.0.4",
+    "checkpoint resume --no-launch": "0.0.4",
+    "checkpoint resume --no-rewind": "0.0.4",
+    "checkpoint resume --preview": "0.0.4",
+    "checkpoint resume --rewind": "0.0.4",
+    "checkpoint resume --session": "0.0.4",
+    "checkpoint resume --step": "0.0.4",
+    "checkpoint rewind": "0.0.4",
+    "checkpoint rewind --code-only": "0.0.4",
+    "checkpoint rewind --dry-run": "0.0.4",
+    "checkpoint rewind --expect-plan": "0.0.4",
+    "checkpoint rewind --files": "0.0.4",
+    "checkpoint rewind --undo": "0.0.4",
+    "checkpoint search": "0.0.4",
+    "checkpoint search --all-repos": "0.0.4",
+    "checkpoint search --compact": "0.0.4",
+    "checkpoint search --edited-path": "0.0.4",
+    "checkpoint search --fuzzy": "0.0.4",
+    "checkpoint search --limit": "0.0.4",
+    "checkpoint search --rank": "0.0.4",
+    "checkpoint search --scope": "0.0.4",
+    "checkpoint search --source": "0.0.4",
+    "checkpoint search --types": "0.0.4",
+    "checkpoint tokens": "0.0.4",
+    "clean": "0.0.1",
+    "clean --force": "0.0.1",
+    "cloud-run": "0.0.1",
+    "cloud-run --dry-run": "0.0.1",
+    "cloud-run --include": "0.0.1",
+    "cloud-run --project": "0.0.1",
+    "cloud-run --request-id": "0.0.1",
+    "cloud-run --timeout": "0.0.1",
+    "cloud-run cancel": "0.0.1",
+    "cloud-run forget": "0.0.1",
+    "cloud-run list": "0.0.1",
+    "cloud-run list --project": "0.0.1",
+    "cloud-run status": "0.0.1",
+    "comments": "0.0.1",
+    "comments add": "0.0.1",
+    "comments list": "0.0.1",
+    "companions": "0.0.1",
+    "companions disable-auto": "0.0.1",
+    "companions enable-auto": "0.0.1",
+    "companions refresh": "0.0.1",
+    "companions status": "0.0.1",
+    "config": "0.0.1",
+    "config get": "0.0.1",
+    "config set": "0.0.1",
+    "configure": "0.0.1",
+    "connect": "0.0.1",
+    "connect --device": "0.0.1",
+    "connect --endpoint": "0.0.1",
+    "connect --no-browser": "0.0.1",
+    "connect --preview": "0.0.1",
+    "connect --remote": "0.0.1",
+    "context": "0.0.1",
+    "context --format": "0.0.1",
+    "context --learned-endpoint": "0.0.1",
+    "context --learned-hybrid": "0.0.1",
+    "context --learned-include-documents": "0.0.1",
+    "context --learned-min-score": "0.0.1",
+    "context --learned-model": "0.0.1",
+    "context --learned-scope": "0.0.1",
+    "context --limit": "0.0.1",
+    "context --path": "0.0.1",
+    "context --window": "0.0.1",
+    "daemon": "0.0.1",
+    "daemon start": "0.0.1",
+    "daemon stop": "0.0.1",
+    "dag": "0.0.1",
+    "dag --limit": "0.0.2",
+    "dashboard": "0.0.1",
+    "dashboard --port": "0.0.1",
+    "diff": "0.0.1",
+    "diff --content": "0.0.1",
+    "disable": "0.0.1",
+    "disable --agent": "0.0.1",
+    "dispatch": "0.0.1",
+    "dispatch --limit": "0.0.1",
+    "doctor": "0.0.1",
+    "doctor --bundle": "0.0.1",
+    "doctor --fix": "0.0.1",
+    "doctor bundle": "0.0.4",
+    "doctor logs": "0.0.4",
+    "doctor logs --follow": "0.0.4",
+    "doctor logs --tail": "0.0.4",
+    "enable": "0.0.1",
+    "enable --agent": "0.0.1",
+    "enable --all": "0.0.1",
+    "enable --exclude": "0.0.3",
+    "enable --global": "0.0.3",
+    "enable --org": "0.0.3",
+    "evidence": "0.0.4",
+    "evidence approve": "0.0.4",
+    "evidence approve --reason": "0.0.4",
+    "evidence approve --rev": "0.0.4",
+    "evidence export": "0.0.4",
+    "evidence export --again": "0.0.4",
+    "evidence export --dry-run": "0.0.4",
+    "evidence export --expires": "0.0.4",
+    "evidence export --out": "0.0.4",
+    "evidence export --recipients-only": "0.0.4",
+    "evidence export --rev": "0.0.4",
+    "evidence export --without-text": "0.0.4",
+    "evidence fetch": "0.0.4",
+    "evidence import": "0.0.4",
+    "evidence list": "0.0.4",
+    "evidence list --all": "0.0.4",
+    "evidence list --rev": "0.0.4",
+    "evidence push": "0.0.4",
+    "evidence push --again": "0.0.4",
+    "evidence push --dry-run": "0.0.4",
+    "evidence push --expires": "0.0.4",
+    "evidence push --rev": "0.0.4",
+    "evidence push --without-text": "0.0.4",
+    "evidence request-changes": "0.0.4",
+    "evidence request-changes --reason": "0.0.4",
+    "evidence request-changes --rev": "0.0.4",
+    "evidence withdraw": "0.0.4",
+    "evidence withdraw --all": "0.0.4",
+    "experts": "0.0.1",
+    "experts --path": "0.0.1",
+    "explain": "0.0.4",
+    "explain --conversation": "0.0.4",
+    "explain --fetch": "0.0.4",
+    "explain --rev": "0.0.4",
+    "explain --with-imported": "0.0.4",
+    "export": "0.0.1",
+    "export --endpoint": "0.0.2",
+    "export --format": "0.0.1",
+    "export --github-pr": "0.0.1",
+    "export --github-pr-url": "0.0.1",
+    "export --include-content": "0.0.2",
+    "export --include-excluded-history": "0.0.1",
+    "export --out": "0.0.1",
+    "export --publish": "0.0.1",
+    "export --rev": "0.0.1",
+    "export --session": "0.0.1",
+    "feature:release_epoch": "0.0.1",
+    "feature:stack_advisories": "0.0.1",
+    "fork": "0.0.1",
+    "fork --agent": "0.0.1",
+    "fork --name": "0.0.1",
+    "fork --no-launch": "0.0.1",
+    "gc": "0.0.1",
+    "gc --dry-run": "0.0.1",
+    "gc --keep-days": "0.0.1",
+    "gc --min-blob-age": "0.0.2",
+    "git-native": "0.0.1",
+    "git-native checkpoint": "0.0.1",
+    "git-native disable": "0.0.1",
+    "git-native enable": "0.0.1",
+    "handoff": "0.0.1",
+    "handoff --include-excluded-history": "0.0.1",
+    "handoff --out": "0.0.1",
+    "hook": "0.0.1",
+    "import": "0.0.1",
+    "import --bundle": "0.0.1",
+    "import --from": "0.0.1",
+    "import --path": "0.0.2",
+    "init": "0.0.1",
+    "init --agent": "0.0.1",
+    "init --if-needed": "0.0.1",
+    "keys": "0.0.2",
+    "keys export": "0.0.2",
+    "labs": "0.0.4",
+    "log": "0.0.1",
+    "login": "0.0.1",
+    "login --auto-sync": "0.0.1",
+    "login --client-id": "0.0.1",
+    "login --device": "0.0.1",
+    "login --device-auth": "0.0.1",
+    "login --endpoint": "0.0.1",
+    "login --github-app": "0.0.1",
+    "login --mode": "0.0.1",
+    "login --no-browser": "0.0.1",
+    "login --remote": "0.0.1",
+    "login --status": "0.0.1",
+    "logout": "0.0.1",
+    "logout --offline": "0.0.1",
+    "logout --project": "0.0.1",
+    "mcp": "0.0.1",
+    "mcp --allow-remote": "0.0.2",
+    "mcp --allowed-origin": "0.0.2",
+    "mcp --auth-token": "0.0.2",
+    "mcp --http": "0.0.2",
+    "mcp --json-response": "0.0.2",
+    "mcp --stateless": "0.0.2",
+    "messages": "0.0.1",
+    "messages --limit": "0.0.1",
+    "messages --offset": "0.0.1",
+    "messages --session": "0.0.1",
+    "messages --step": "0.0.1",
+    "notes": "0.0.2",
+    "notes carry": "0.0.2",
+    "notes carry --dry-run": "0.0.2",
+    "notes carry --force": "0.0.2",
+    "notes carry --from": "0.0.2",
+    "notes carry --include-unverified": "0.0.2",
+    "notes carry --to": "0.0.2",
+    "notes fetch": "0.0.2",
+    "notes push": "0.0.2",
+    "notes push --dry-run": "0.0.2",
+    "notes setup": "0.0.2",
+    "notes setup --dry-run": "0.0.2",
+    "notes setup --remove": "0.0.2",
+    "notes show": "0.0.2",
+    "notes verify": "0.0.2",
+    "notes verify --rev": "0.0.2",
+    "notes verify --strict": "0.0.2",
+    "notes write": "0.0.2",
+    "notes write --dry-run": "0.0.2",
+    "notes write --force": "0.0.2",
+    "notes write --include-human": "0.0.2",
+    "notes write --rev": "0.0.2",
+    "op": "0.0.2",
+    "op log": "0.0.2",
+    "op log --limit": "0.0.2",
+    "op restore": "0.0.2",
+    "op show": "0.0.2",
+    "plugin": "0.0.1",
+    "plugin install": "0.0.1",
+    "plugin install --allow-downgrade": "0.0.1",
+    "plugin list": "0.0.1",
+    "plugin prune": "0.0.1",
+    "plugin remove": "0.0.1",
+    "plugin run": "0.0.1",
+    "plugin trust": "0.0.1",
+    "plugin trust --key": "0.0.1",
+    "plugin trust --publisher": "0.0.1",
+    "plugin trust --replace": "0.0.1",
+    "plugin untrust": "0.0.1",
+    "policy": "0.0.2",
+    "policy check": "0.0.2",
+    "policy check --approved": "0.0.2",
+    "policy check --format": "0.0.2",
+    "policy check --graph-impact": "0.0.2",
+    "policy check --policy": "0.0.2",
+    "policy check --policy-rev": "0.0.2",
+    "policy check --rev": "0.0.2",
+    "policy check --trust-rev": "0.0.2",
+    "policy check --trust-review-trailers": "0.0.2",
+    "recap": "0.0.4",
+    "recap --90": "0.0.4",
+    "recap --day": "0.0.4",
+    "recap --month": "0.0.4",
+    "recap --week": "0.0.4",
+    "report": "0.0.2",
+    "report --depth": "0.0.2",
+    "report --format": "0.0.2",
+    "report --path": "0.0.2",
+    "report --rev": "0.0.2",
+    "report --since": "0.0.2",
+    "report --trust-rev": "0.0.2",
+    "report --with-imported": "0.0.2",
+    "resume": "0.0.1",
+    "resume --agent": "0.0.1",
+    "resume --fork": "0.0.1",
+    "resume --max-context-bytes": "0.0.1",
+    "resume --name": "0.0.1",
+    "resume --no-launch": "0.0.1",
+    "resume --no-rewind": "0.0.1",
+    "resume --preview": "0.0.4",
+    "resume --rewind": "0.0.4",
+    "resume --session": "0.0.1",
+    "resume --step": "0.0.1",
+    "revert": "0.0.4",
+    "revert --apply": "0.0.4",
+    "revert --branch": "0.0.4",
+    "revert --expect-plan": "0.0.4",
+    "revert --file": "0.0.4",
+    "revert --preview": "0.0.4",
+    "revert --rev": "0.0.4",
+    "revert --turn": "0.0.4",
+    "revert --worktree": "0.0.4",
+    "review": "0.0.1",
+    "review --agent": "0.0.1",
+    "review --agents": "0.0.1",
+    "review --decision-query": "0.0.1",
+    "review --decision-valid-at": "0.0.1",
+    "review --fail-on": "0.0.2",
+    "review --file": "0.0.1",
+    "review --file-id": "0.0.1",
+    "review --format": "0.0.1",
+    "review --github-pr": "0.0.1",
+    "review --github-pr-url": "0.0.1",
+    "review --judge": "0.0.1",
+    "review --list-files": "0.0.1",
+    "review --list-sections": "0.0.1",
+    "review --no-launch": "0.0.1",
+    "review --openai-base-url": "0.0.2",
+    "review --openai-model": "0.0.2",
+    "review --rev": "0.0.1",
+    "review --rules": "0.0.1",
+    "review --section-id": "0.0.1",
+    "review --since-review": "0.0.1",
+    "review --staged": "0.0.1",
+    "review --structured": "0.0.1",
+    "review --timeout": "0.0.1",
+    "review --with-impact": "0.0.1",
+    "review --with-provenance": "0.0.1",
+    "review github-request": "0.0.1",
+    "review github-request --finding": "0.0.1",
+    "review github-request --preview": "0.0.1",
+    "review source": "0.0.1",
+    "review source --base": "0.0.1",
+    "review source --head": "0.0.1",
+    "review source --line": "0.0.1",
+    "review source --review-policy-rev": "0.0.1",
+    "review source --side": "0.0.1",
+    "rewind": "0.0.1",
+    "rewind --code-only": "0.0.1",
+    "rewind --dry-run": "0.0.1",
+    "rewind --expect-plan": "0.0.1",
+    "rewind --files": "0.0.1",
+    "rewind --undo": "0.0.1",
+    "run": "0.0.1",
+    "run --list": "0.0.2",
+    "run --prompt": "0.0.1",
+    "search": "0.0.1",
+    "search --all-repos": "0.0.1",
+    "search --compact": "0.0.2",
+    "search --edited-path": "0.0.1",
+    "search --fuzzy": "0.0.1",
+    "search --limit": "0.0.1",
+    "search --rank": "0.0.1",
+    "search --scope": "0.0.1",
+    "search --source": "0.0.2",
+    "search --types": "0.0.3",
+    "session": "0.0.3",
+    "session attach": "0.0.4",
+    "session attach --path": "0.0.4",
+    "session current": "0.0.4",
+    "session info": "0.0.4",
+    "session intents": "0.0.3",
+    "session intents --active-only": "0.0.3",
+    "session intents --limit": "0.0.3",
+    "session list": "0.0.4",
+    "session list --limit": "0.0.4",
+    "session list --tree": "0.0.4",
+    "session resume": "0.0.3",
+    "session resume --agent": "0.0.3",
+    "session resume --fork": "0.0.3",
+    "session resume --max-context-bytes": "0.0.3",
+    "session resume --name": "0.0.3",
+    "session resume --no-launch": "0.0.3",
+    "session resume --no-rewind": "0.0.3",
+    "session resume --preview": "0.0.4",
+    "session resume --rewind": "0.0.4",
+    "session resume --session": "0.0.3",
+    "session resume --step": "0.0.3",
+    "session stop": "0.0.4",
+    "session stop --all": "0.0.4",
+    "session tokens": "0.0.4",
+    "sessions": "0.0.1",
+    "sessions --limit": "0.0.1",
+    "sessions --tree": "0.0.2",
+    "setup": "0.0.1",
+    "setup --agent": "0.0.1",
+    "setup --remove": "0.0.1",
+    "shadow": "0.0.1",
+    "shadow delete": "0.0.1",
+    "shadow list": "0.0.1",
+    "shadow restore": "0.0.1",
+    "shadow start": "0.0.1",
+    "show": "0.0.1",
+    "stats": "0.0.1",
+    "stats --ai-attribution": "0.0.1",
+    "status": "0.0.1",
+    "sync": "0.0.1",
+    "sync --dry-run": "0.0.1",
+    "sync --watch": "0.0.1",
+    "sync disable-auto": "0.0.1",
+    "sync enable-auto": "0.0.1",
+    "sync pull": "0.0.1",
+    "sync pull --into": "0.0.1",
+    "sync push": "0.0.1",
+    "sync push --dry-run": "0.0.1",
+    "sync status": "0.0.1",
+    "timeline": "0.0.1",
+    "tokens": "0.0.1",
+    "trail": "0.0.1",
+    "trail close": "0.0.2",
+    "trail close --status": "0.0.2",
+    "trail create": "0.0.1",
+    "trail create --goal": "0.0.2",
+    "trail create --title": "0.0.1",
+    "trail create --type": "0.0.1",
+    "trail eval": "0.0.2",
+    "trail eval --isolated": "0.0.4",
+    "trail eval --name": "0.0.2",
+    "trail eval --optional": "0.0.2",
+    "trail eval --report": "0.0.4",
+    "trail evals": "0.0.2",
+    "trail extend": "0.0.2",
+    "trail finding": "0.0.2",
+    "trail finding address": "0.0.2",
+    "trail finding address --review": "0.0.2",
+    "trail finding dismiss": "0.0.2",
+    "trail finding dismiss --reason": "0.0.4",
+    "trail finding list": "0.0.4",
+    "trail finding list --status": "0.0.4",
+    "trail finding list github": "0.0.4",
+    "trail finding list github --github-pr": "0.0.4",
+    "trail finding list github --github-pr-url": "0.0.4",
+    "trail finding reopen": "0.0.4",
+    "trail finding reopen --reason": "0.0.4",
+    "trail finding resolve": "0.0.2",
+    "trail finding resolve --reason": "0.0.4",
+    "trail finding resolve-github": "0.0.2",
+    "trail finding resolve-github --dry-run": "0.0.2",
+    "trail finding resolve-github --github-pr": "0.0.2",
+    "trail finding resolve-github --github-pr-url": "0.0.2",
+    "trail finding show": "0.0.4",
+    "trail findings": "0.0.2",
+    "trail findings --status": "0.0.2",
+    "trail findings github": "0.0.2",
+    "trail findings github --github-pr": "0.0.2",
+    "trail findings github --github-pr-url": "0.0.2",
+    "trail gate": "0.0.2",
+    "trail gate --policy-rev": "0.0.4",
+    "trail gate --strict": "0.0.4",
+    "trail list": "0.0.1",
+    "trail list --status": "0.0.2",
+    "trail open": "0.0.2",
+    "trail open --agent": "0.0.2",
+    "trail open --branch": "0.0.2",
+    "trail open --dir": "0.0.2",
+    "trail open --no-launch": "0.0.2",
+    "trail ready": "0.0.4",
+    "trail reopen": "0.0.4",
+    "trail resume": "0.0.4",
+    "trail resume --agent": "0.0.4",
+    "trail resume --fork": "0.0.4",
+    "trail resume --max-context-bytes": "0.0.4",
+    "trail resume --name": "0.0.4",
+    "trail resume --no-launch": "0.0.4",
+    "trail resume --no-rewind": "0.0.4",
+    "trail resume --preview": "0.0.4",
+    "trail resume --rewind": "0.0.4",
+    "trail review": "0.0.2",
+    "trail review --agent": "0.0.2",
+    "trail review --agents": "0.0.2",
+    "trail review --decision-query": "0.0.2",
+    "trail review --decision-valid-at": "0.0.2",
+    "trail review --fail-on": "0.0.2",
+    "trail review --file": "0.0.2",
+    "trail review --file-id": "0.0.2",
+    "trail review --format": "0.0.2",
+    "trail review --github-pr": "0.0.2",
+    "trail review --github-pr-url": "0.0.2",
+    "trail review --judge": "0.0.2",
+    "trail review --list-files": "0.0.2",
+    "trail review --list-sections": "0.0.2",
+    "trail review --no-launch": "0.0.2",
+    "trail review --openai-base-url": "0.0.2",
+    "trail review --openai-model": "0.0.2",
+    "trail review --rev": "0.0.2",
+    "trail review --rules": "0.0.2",
+    "trail review --section-id": "0.0.2",
+    "trail review --since-review": "0.0.2",
+    "trail review --staged": "0.0.2",
+    "trail review --structured": "0.0.2",
+    "trail review --timeout": "0.0.2",
+    "trail review --with-impact": "0.0.2",
+    "trail review --with-provenance": "0.0.2",
+    "trail show": "0.0.1",
+    "trail stack": "0.0.2",
+    "trail stack --local": "0.0.2",
+    "trail stats": "0.0.2",
+    "trail stats --trail": "0.0.2",
+    "trail timeline": "0.0.3",
+    "trail update": "0.0.2",
+    "trail update --goal": "0.0.2",
+    "trail update --status": "0.0.2",
+    "trail update --title": "0.0.2",
+    "trail watch": "0.0.3",
+    "trail watch --interval": "0.0.3",
+    "trail watch --local": "0.0.3",
+    "trail watch --polls": "0.0.3",
+    "trailer-hook": "0.0.1",
+    "tui": "0.0.1",
+    "turns": "0.0.1",
+    "turns --limit": "0.0.1",
+    "turns --session": "0.0.1",
+    "undo": "0.0.2",
+    "undo --dry-run": "0.0.2",
+    "uninstall": "0.0.1",
+    "uninstall --purge": "0.0.1",
+    "update-check": "0.0.1",
+    "upgrade": "0.0.1",
+    "upgrade --dry-run": "0.0.1",
+    "upgrade --version": "0.0.1",
+    "upgrade --yes": "0.0.1",
+    "verify": "0.0.4",
+    "verify --approved": "0.0.4",
+    "verify --format": "0.0.4",
+    "verify --github": "0.0.4",
+    "verify --rev": "0.0.4",
+    "verify --save": "0.0.4",
+    "verify --self-check": "0.0.4",
+    "verify --tests": "0.0.4",
+    "verify --tests-commit": "0.0.4",
+    "version": "0.0.1",
+    "whoami": "0.0.1",
+    "whoami --offline": "0.0.1",
+    "why": "0.0.1",
+    "why --all": "0.0.1",
+    "why --messages": "0.0.1",
+    "why --rev": "0.0.1",
+    "why --with-imported": "0.0.1",
+    "worktree": "0.0.1",
+    "worktree gc": "0.0.1",
+    "worktree gc --dry-run": "0.0.1"
+  },
+  "removed": {
+    "agent:gemini": "0.0.3",
+    "completion": "0.0.4",
+    "completion bash": "0.0.4",
+    "completion bash --no-descriptions": "0.0.4",
+    "completion fish": "0.0.4",
+    "completion fish --no-descriptions": "0.0.4",
+    "completion powershell": "0.0.4",
+    "completion powershell --no-descriptions": "0.0.4",
+    "completion zsh": "0.0.4",
+    "completion zsh --no-descriptions": "0.0.4"
+  }
+}

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
+	"github.com/UseTrace-SI/trace-cli/internal/fakebin"
 	"github.com/UseTrace-SI/trace-cli/internal/review"
 )
 
@@ -184,9 +185,7 @@ case "$*" in
   *) cat "$TRACE_TEST_GH_DIR/pr.json" ;;
 esac
 `
-	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
+	fakebin.Script(t, dir, "gh", script)
 	t.Setenv("TRACE_TEST_GH_ARGS", stub.args)
 	t.Setenv("TRACE_TEST_GH_DIR", dir)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))

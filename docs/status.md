@@ -1,9 +1,8 @@
 # Verification status
 
-This page states what has been verified, and how, for the source tree that the
-0.0.2 release is prepared from. Rows marked *(after 0.0.1)* describe work that
-is newer than the 0.0.1 source and is part of 0.0.2; see the 0.0.2 section of
-the [changelog](../CHANGELOG.md). It separates checks run against real agents
+This page states what has been verified, and how. Rows marked
+*(after 0.0.1)* are part of 0.0.2 or later, and rows marked *(after 0.0.3)*
+are not released yet; see the [changelog](../CHANGELOG.md). It separates checks run against real agents
 from automated offline checks, so you can judge how much to rely on each part.
 
 ## Labels
@@ -19,7 +18,7 @@ from automated offline checks, so you can judge how much to rely on each part.
 
 | Platform | Status |
 | --- | --- |
-| macOS, Intel and Apple silicon | Supported. CI runs on `macos-latest`; live agent verification was done on macOS |
+| macOS, Intel and Apple silicon | Supported. CI runs on `macos-latest`. Claude Code and Codex were run live on macOS before receipts were kept, so no current live check is recorded for macOS |
 | Linux, x86-64 and ARM64 | Supported. CI runs on `ubuntu-latest`; live agent verification was done on Linux (see the runs below) |
 | Windows, x64 and ARM64 | Preview. Windows archives are published for 0.0.2. The `windows` CI job passed on the 0.0.2 source (`234cb99`): it builds and vets for Windows, runs the Windows-compatible package tests and a CLI smoke test on `windows-latest`. The full `go test ./...` suite has not run on Windows (`windows-full` was skipped; it is manual and now also nightly), and live agent capture on Windows has not been verified. See [Windows](windows.md) |
 
@@ -27,15 +26,16 @@ from automated offline checks, so you can judge how much to rely on each part.
 
 | Integration | Verified coverage | Not yet verified |
 | --- | --- | --- |
-| Claude Code | Real macOS and Linux capture, file edit, completed turn and keyframe | Interruption and resume with the real agent |
+| Claude Code | Real Linux capture, file edit, completed turn and keyframe | A repeat of the earlier macOS run, which has no kept receipt; interruption and resume with the real agent |
 | Factory Droid | Real Linux capture with `droid exec` (Droid 1.29.0, two self-hosted models), file edit, completed turn and keyframe | Any live run on macOS; interruption, resume and subagents; project and user-wide hooks together |
 | OpenCode | Real Linux capture of OpenCode 2.4.5 through the per-repository database reader, file edit, completed turn and keyframe | Any live run on macOS; interruption and resume; the user-wide observer plugin |
 | Antigravity CLI | Real Linux capture of 1.5.26 in an interactive session, file edit, completed turn and keyframe | Any live run on macOS; interruption and resume; print mode (`agy -p`) |
-| Codex | Real macOS rollout capture, active-turn interruption, daemon crash and restart, same-thread resume and exact file restoration. Real Linux rollout capture of codex-cli 0.174.0 (file edit, completed turn and keyframe) and of codex-cli 0.178.0 on 21 December 2026 (`scripts/live_acceptance.py`, rollout mode) | Interruption and resume on Linux; a separate acceptance run in trusted-hook mode |
+| Codex | Real Linux rollout capture: file edit, completed turn and keyframe with codex-cli 0.178.0. A run with 0.174.0 failed on 0.0.2 and led to a parser fix. Before receipts were kept, a macOS run also covered active-turn interruption, a daemon crash and restart, resume in the same thread and exact file restoration | A repeat of the macOS run; interruption and resume on Linux; a separate acceptance run in trusted-hook mode; the published 0.0.3 build, since the last run used a build from the day before |
 | All other adapters, SDK bridges, headless launchers and the ACP proxy | Preview | The same live lifecycle and delivery checks, required before an integration is labeled Verified |
 
-[Agent integrations](agents.md) lists every adapter with its setup and known
-limits. A failed provider turn does not certify an integration. Before a status
+[Agent integrations](agents.md) lists every adapter with its setup, known
+limits and [latest live check](agents.md#live-checks), and
+[`capabilities.json`](capabilities.json) has the same facts for programs. A failed provider turn does not certify an integration. Before a status
 in this table changes, successful, interrupted, resumed and parallel-worktree
 sessions are repeated on macOS and Linux.
 
@@ -63,7 +63,9 @@ authentication without changing global hook configuration or bypassing hook
 trust, so it consumes provider usage. It checks that the agent exited
 successfully, that the expected file bytes were written, and that a completed
 turn and a keyframe were recorded. The receipt records versions and capture
-assertions, never prompts or responses. For Codex it uses normal rollout
+assertions, never prompts or responses. `scripts/record_acceptance.py RECEIPT`
+adds its result, passed or failed, to the capability manifest, which decides
+whether an integration is called Verified; the receipt itself stays private. For Codex it uses normal rollout
 persistence and waits for Trace's initial adapter baseline before starting a
 turn; `--ephemeral` sessions omit the rollout file and are outside this capture
 mode.
@@ -102,14 +104,16 @@ fixture does not change.
 
 ### Payload contract checks
 
-Payload contracts were compared with the vendors' public documentation on
-2026-11-25. This is not live verification, and the adapters stay Preview.
+Payload contracts were compared with the vendors' public documentation. This is
+not live verification, and an adapter does not become Verified by it.
 
 | Agent | Source | Result |
 | --- | --- | --- |
-| Cursor | cursor.com/docs/agent/hooks | Event names, payload fields, `version: 1` configuration and read/prompt permission replies match |
-| Copilot CLI | docs.github.com hooks configuration reference | Event names, camelCase payloads and the `.github/hooks` and `$COPILOT_HOME/hooks` locations match. Copilot also runs hooks from a repository's `.claude/settings*.json` |
-| OpenCode, Cline | Current public documentation | It no longer describes the plugin hook names or file-based hook payloads these adapters use, so they could not be checked |
+| Claude Code | code.claude.com/docs/en/hooks, 2026-12-22 | Event names and fields match, including `duration_ms`, `PostToolUseFailure`, the subagent events and `Interrupt` (2.1.335 or newer). The transcript is not a documented format; its reader was checked against real files of 2.1.330 to 2.1.355 |
+| Codex | learn.chatgpt.com/docs/hooks, 2026-12-22 | Event names and fields match, including `turn_id` and the patch in `tool_input.command`. The session file is not a documented format; its reader was checked against real files of 0.174.0 to 0.179.0 |
+| Cursor | docs.grok.com/build/agents-window/hooks (cursor.com/docs/agent/hooks leads there), 2026-12-23 | Event names, payload fields, `version: 1` configuration and read/prompt permission replies match. The terminal UI has other event names and a separate configuration, which Trace does not install |
+| Copilot CLI | docs.github.com hooks configuration reference, 2026-11-25 | Event names, camelCase payloads and the `.github/hooks` and `$COPILOT_HOME/hooks` locations match. Copilot also runs hooks from a repository's `.claude/settings*.json` |
+| OpenCode, Cline | Public documentation of 2026-11-25 | It no longer describes the plugin hook names or file-based hook payloads these adapters use, so they could not be checked |
 
 ## Features
 
@@ -124,15 +128,25 @@ Payload contracts were compared with the vendors' public documentation on
 | *(after 0.0.1)* Durable operation log (`trace op log\|show\|restore`, `trace undo`) | Covered by offline tests | Append-only local `oplog` table with retention; every reversible covered command has an inverse test, and irreversible commands are documented |
 | *(after 0.0.1)* `report` (AI share by agent, model and path; durability; acceptance) | Covered by offline tests | Unit tests with backdated commits for durability and recorded edits for acceptance, a CLI test, and a run on the notes smoke repositories (notes-only and recorded clones) |
 | *(after 0.0.1)* `policy check` (`.trace-policy` rules, exit 2, SARIF) | Covered by offline tests | Rule parsing, glob matching, every rule against a Git repository with signed and unsigned notes and review trailers, and a CLI test that the base commit's policy and trusted keys are used |
+| *(unreleased, next 0.0.4)* `verify`, `trail gate --strict`, `require-check` and turn references | Covered by offline tests; not yet run on GitHub | A pull request with lines from two agents and a person, whose required test passed only on the previous commit: stale, failed, passed on a rerun, and stale again after a push; missing, skipped, cancelled and unreadable results; modified working trees; approvals that are old, dismissed or from someone without a role; the action's script against a `file://` remote with a stand-in `gh`. The turn ID is checked through amend, rebase, squash, cherry-pick, merge and rename, and in a fresh clone after a squash merge |
+| *(unreleased, next 0.0.4)* Tests of the changed code (`verify`, `trail eval --report`, `require-relevant-tests`, callers and tests in `revert`) | Covered by offline tests; run by hand with the real Trace Graph; not yet run on GitHub | Reports written by the real runners: `go test -json` and gotestsum, go-junit-report 2.1.0, pytest (both JUnit families), Jest, jest-junit, Vitest (JSON and JUnit), Node and Mocha, with failures, skipped tests, builds that fail and files that do not load. A real answer of Trace Graph for Go, Python and TypeScript. A change whose test passed on the commit before while an unrelated one passed on it, then failed, was skipped and passed; reports of a merge, of other commits, of two systems that disagree, damaged and missing ones; the action's script with saved reports. A fuzz test reads damaged reports |
+| *(unreleased, next 0.0.4)* `explain`, its MCP tool `explain_line`, `/explain` and the [editor tasks](editors.md) | Covered by offline tests; run by hand with the real Trace Graph. Fetching from GitHub itself and the tasks inside VS Code, Cursor and Zed have not been run | Two developers with a shared Git remote: a recorded line, the same line in a clone with and without notes, uncommitted, renamed, a person's and disputed lines, with private text planted in prompts, replies, commands and findings; every form of a GitHub address, including branches with slashes, diffs, pull requests and copies of the repository; whether `git revert` would work, compared with Git; an index, results or a Trace Graph that cannot be read; the dashboard address, named only for an uploaded turn; the commands of the editor page with the variables filled in. The dashboard's page for one turn is in trace-platform and not deployed yet: until then the address opens the project |
+| *(unreleased, next 0.0.4)* [`evidence`](evidence.md), `no-share`, `trail finding reopen` and the reason and commit of a closed finding | Covered by offline tests and a run by hand with the real binary and a bare Git repository as the server; not yet run against GitHub | Two and three clones with their own keys: findings and test states arrive, sharing twice adds nothing, pushes at the same moment, a failed push, an answer from a computer that was offline, amended and rebased commits, private text planted in prompts, replies, commands, test output and trail titles, `no-share` rules that a change adds or drops, keys taken off the list, damaged, forged, expired and newer statements, taking back, a history bundle, and 24 random histories of three computers whose statements arrive in any order and must lead to one state |
+| *(unreleased, next 0.0.4)* Cost of a range from linked turns | Covered by offline tests | A ledger with a linked, an unrelated, an unpriced, an older and a later turn; a turn in two commits; turns from another machine; lines without a turn |
+| *(unreleased, next 0.0.4)* `revert` | Covered by offline tests | Turns taken back below later edits by a person and another agent, with staged and untracked files, comparing file hashes, permissions, the index and HEAD before and after; overlaps, repeated lines, created, deleted, renamed, moved and binary files, incomplete captures, removed contents, stale previews, rewritten Git history and a failed write; 4,000 random edits with a known answer |
+| *(unreleased, next 0.0.4)* Capture when things go wrong, and handoff between agents | Covered by offline tests with imitated agents; not yet run with live ones | `TestHandoffMatrix`: Claude Code, Codex and Cursor in all nine combinations, 20 random histories each in every test run (`TRACE_MATRIX_RUNS` and `TRACE_MATRIX_SEED` choose others). The agents are imitated from their documented hooks and real session files; Trace's reader, engine, watcher logic, Git and `trace resume` are the real ones. 29 kinds of trouble: lost and repeated hooks, a cancelled turn, a killed agent, a session file cut off in the middle of a line, Trace stopped or restarted at any moment or behind with its work, subagents, two agents at once, a person saving, staging, stashing or committing during a turn, a held index lock, renames, deletions, files that are too large or unreadable for a while, and a watcher that misses changes. Each run checks the author and evidence of every line, the turns and tokens, the file hashes of each step, that a preview changes nothing, that staged and untracked work survives, and what the handoff says |
+| *(unreleased, next 0.0.4)* `resume --preview`, `--fork` and resume over later work | Covered by offline tests; not yet run with a live agent | A prompt after an interruption, repeated events, a session ended mid-turn, and a session continued with staged, unstaged and untracked files |
+| *(unreleased, next 0.0.4)* Terminal UI: safe commands, selection, control sequences in recorded text | Covered by offline tests; not yet used on macOS or Windows | A rewind during which other commands, `Esc` and quitting are tried; previews and results that arrive late; steps outside of the loaded list; escape sequences, emoji, tabs and very long lines in prompts, diffs and output, at many window sizes |
 | *(after 0.0.1)* `actions/pull-request` GitHub Action (report comment, policy check, SARIF) | Covered by offline tests; not yet verified on GitHub | The action's script ran against a shallow `file://` clone with a stand-in `gh`: comment creation and update, approval through reviews, `fail-on-policy`, and a base without a policy. The sibling `actions/notes-carry` script (`carry.sh`) was run for real on 21 December 2026 against UseTrace-SI/trace-demo (PR #1, squash-merged by GitHub); see the row below |
 | *(after 0.0.1)* Session brief (`trace config set session-brief`) | Verified live with Claude Code 2.1.346 on Linux; Codex covered by offline tests; Antigravity CLI (agy) receives the brief as an `injectSteps` system message on SessionStart, covered by offline tests and `make perf` | The brief from a store with turns, todos, findings, secrets and credential paths; the `SessionStart` replies for Claude Code, Codex and Antigravity CLI as their hook documentation describes them; a real-binary run where the daemon refreshes the brief after a turn, Trace Brain supplies a recorded decision and each agent's hook returns it; and the brief in `make perf`. Cursor is not supported |
 | *(after 0.0.1)* Turn intent (`intent` in `log`, `turns`, `why`, `blame`, `search`, MCP, Markdown export; `trace config set notes-intent`) | Covered by offline tests | The intent rule over prompts with paragraphs, file names, control characters and long text; each view from one recorded turn, including a search result whose prompt is cut short; intents written to notes only when enabled, redacted, read back from an untrusted note as one bounded line, and kept by `notes carry` |
 | *(after 0.0.1)* `import --from agent-trace` | Covered by offline tests; not yet verified against another tool's output | JSON Lines, single and array input; version, VCS and revision checks with reasons; range-level contributor overrides; mixed and unknown ranges; credential and unportable paths; replacement on re-import; `blame` and `why` with and without `--with-imported`. The fixtures follow the 0.1.0 specification; no other tool's real records were available |
 | `why` and `blame` after a hosting service rewrites a merge | Verified live on GitHub on 21 December 2026 (UseTrace-SI/trace-demo, PR #1): agent turn recorded, notes signed and pushed before merge, PR squash-merged by GitHub, `actions/notes-carry/carry.sh` run against the real push range, and a fresh clone's `trace blame` attributes both squash-merged lines to `ai` with signature `valid` and `carried_from` the PR head | With pushed notes, `trace notes carry` and the `actions/notes-carry` Action give squash and rebase merge commits `inferred` notes; tests reproduce the merges with Git. Without notes, such merges and commits made without Trace's Git hooks are explained only from recorded edits, identical patches and distinctive content |
 | `rewind`, `rewind --undo`, `fork` | Covered by offline tests | Unit and end-to-end tests |
-| `resume` into another agent | Preview | Launch commands are tested with stub programs; a handoff into a live agent is not part of the live checks above |
+| `resume` into another agent | Preview | Launch commands are tested with stub programs, and the handoff's content by the matrix above; a handoff into a live agent is not part of the live checks above |
 | `review` | Preview | Offline subprocess regression tests pass. *After 0.0.1:* the tests also cover the reviewer registry over adapters with headless launch paths, the strict structured-answer check, and the OpenAI-compatible endpoint against a local `httptest` server (success, malformed answer and timeout, with no endpoint by default), hierarchical `--rules` sources read from the base commit, the `--fail-on` severity gate and its exit status through `trail review`. Reviews run by live providers have not been verified |
 | *(after 0.0.1)* Trails (`trail create`, `list`, `show`, `update`, `close`, `extend`, `review`, `findings`, `finding resolve\|dismiss\|address\|resolve-github`, `findings github`, `eval`, `evals`, `gate`, `stats`, `stack`) | Covered by offline tests | Unit tests, with review subprocess stubs for `trail review` and a stubbed `gh` for GitHub thread mapping/resolution and the read-only stack view; evals run local commands and gate on the recorded head, stats groups stored finding attribution, and trail metadata, findings and eval evidence appear in text, Markdown, SARIF and JSON reports and in Markdown session exports, but are not synced yet. The stack view was not verified against a live GitHub pull request |
+| *(after 0.0.3)* `session list\|info\|current\|tokens\|stop\|attach`, `checkpoint`, `auth`, `recap`, `doctor bundle\|logs`, `trail ready\|reopen\|resume`, `labs` | Covered by offline tests | CLI tests against recorded sessions. Attaching a real session end to end has not been verified. `session current` recognizes the calling session from the variables Claude Code and Codex set, tested with a set variable |
 | `acp` | Preview | Offline protocol tests; see [ACP](acp.md) |
 | Brain and Graph companions, `context`, MCP tools | Covered by offline tests | `make test-companions` builds and runs the three real binaries when the sibling repositories are checked out; CI repeats the Go companion regressions 100 times |
 | Learned (embedding) memory retrieval | Not yet verified with an installed local model | Offline tests only |

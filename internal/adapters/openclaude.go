@@ -17,7 +17,18 @@ type openclaudeAdapter struct {
 func (openclaudeAdapter) Name() string { return "openclaude" }
 
 func (openclaudeAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "OpenClaude", Verification: Preview}
+	return Capabilities{
+		DisplayName: "OpenClaude",
+		Type:        Native,
+		Prompt:      Yes,
+		Tools:       Yes,
+		Reads:       No,
+		Response:    Yes,
+		Subagents:   Partial,
+		Usage:       No,
+		Snapshots:   Yes,
+		Limits:      "Edits made by subagents are credited to the parent's turn.",
+	}
 }
 
 func (openclaudeAdapter) ResolveHookRoot(c *HookCall) (string, error) {

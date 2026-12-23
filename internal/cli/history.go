@@ -2,7 +2,7 @@ package cli
 
 import (
 	"bytes"
-	"database/sql"
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -10,7 +10,9 @@ import (
 	"io"
 	"net"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -18,10 +20,8 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
 	"github.com/UseTrace-SI/trace-cli/internal/daemon"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
-	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	"github.com/UseTrace-SI/trace-cli/internal/oplog"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
-	"github.com/UseTrace-SI/trace-cli/internal/restore"
 	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 	"github.com/spf13/cobra"
 )
@@ -37,7 +37,7 @@ type logRow struct {
 }
 
 func logCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
-	return &cobra.Command{Use: "log", RunE: func(c *cobra.Command, _ []string) error {
+	return &cobra.Command{Use: "log", Short: "List saved steps, oldest first", RunE: func(c *cobra.Command, _ []string) error {
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
 			return err
@@ -77,6 +77,12 @@ func logCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return json.NewEncoder(c.OutOrStdout()).Encode(out)
 		}
 		for _, r := range out {
+			if r.Intent == "" && r.Agent != "" {
+				r.Intent = noPrompt
+			}
+			if r.Tag == engine.TagInterrupted {
+				r.Intent += " (interrupted)"
+			}
 			if accessible() {
 				if _, err := fmt.Fprintf(c.OutOrStdout(), "Step %d at %s by %s, %d files changed. Intent: %s\n", r.Step, time.UnixMilli(r.Time).Format(time.RFC3339), r.Agent, r.FilesChanged, r.Intent); err != nil {
 					return err
@@ -169,11 +175,7 @@ func unifiedDiff(path, before, after string) string {
 }
 
 func showCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
-	return &cobra.Command{Use: "show <step>", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
-		seq, err := strconv.ParseInt(args[0], 10, 64)
-		if err != nil {
-			return fmt.Errorf("invalid step: %w", err)
-		}
+	return &cobra.Command{Use: "show <step|turn>", Short: "Show a step's prompt, reasoning, tools and file changes", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
 			return err
@@ -183,6 +185,10 @@ func showCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return err
 		}
 		defer e.Close()
+		seq, err := stepArg(c.Context(), e, args[0])
+		if err != nil {
+			return err
+		}
 		var prompt, reasoning, tools, agent, model, pricingSource, sessionID, turnID string
 		var tokensIn, tokensOut, cacheRead, cacheWrite, reasoningTokens int64
 		var costUSD float64
@@ -194,7 +200,7 @@ func showCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			FROM keyframes k LEFT JOIN turns t ON t.id=k.turn_id LEFT JOIN sessions s ON s.id=t.session_id WHERE k.seq=?`, seq).
 			Scan(&prompt, &reasoning, &tools, &agent, &tokensIn, &tokensOut, &cacheRead, &cacheWrite, &reasoningTokens, &costUSD, &pricingSource, &tag, &model, &sessionID, &turnID)
 		if err != nil {
-			return fmt.Errorf("finding step: %w", err)
+			return engine.StepError(seq, err)
 		}
 		symbolRows, err := e.DB.Query(`SELECT DISTINCT detail FROM ops WHERE turn_id=(SELECT turn_id FROM keyframes WHERE seq=?)
 			AND detail IS NOT NULL AND detail!='' ORDER BY detail`, seq)
@@ -217,29 +223,23 @@ func showCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if err := symbolRows.Close(); err != nil {
 			return err
 		}
-		current, err := e.ManifestAt(seq)
+		changes, err := e.StepChanges(seq)
 		if err != nil {
 			return err
 		}
-		previous := manifest.Manifest{}
-		var prevSeq int64
-		if err := e.DB.QueryRow("SELECT seq FROM keyframes WHERE seq<? ORDER BY seq DESC LIMIT 1", seq).Scan(&prevSeq); err == nil {
-			previous, err = e.ManifestAt(prevSeq)
-			if err != nil {
-				return err
-			}
-		} else if err != sql.ErrNoRows {
+		files := changes.Paths()
+		notCredited, err := e.NotCredited(seq, files)
+		if err != nil {
 			return err
 		}
-		files := restore.Plan(previous, current)
 		var diff strings.Builder
 		truncated := false
 		for _, p := range files {
-			oldText, oldTruncated, err := blobTextLimited(e.Blobs, previous[p].Hash)
+			oldText, oldTruncated, err := blobTextLimited(e.Blobs, changes.Before[p].Hash)
 			if err != nil {
 				return err
 			}
-			newText, newTruncated, err := blobTextLimited(e.Blobs, current[p].Hash)
+			newText, newTruncated, err := blobTextLimited(e.Blobs, changes.After[p].Hash)
 			if err != nil {
 				return err
 			}
@@ -251,8 +251,14 @@ func showCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			diffText += "\n... file content truncated at 1 MiB; the diff may be incomplete\n"
 		}
 		result := map[string]any{"step": seq, "tag": tag, "agent": agent, "prompt": prompt, "reasoning": reasoning, "tool_calls": tools, "tokens_in": tokensIn, "tokens_out": tokensOut, "files": files, "symbols": symbols, "diff": diffText, "truncated": truncated}
+		if len(changes.Unstored) > 0 {
+			result["files_not_stored"] = changes.Unstored
+		}
+		if len(notCredited) > 0 {
+			result["files_not_credited"] = notCredited
+		}
 		if anchor := turnAnchor(sessionID, turnID, seq); anchor != "" {
-			result["anchor"] = anchor
+			result["anchor"], result["turn_id"] = anchor, turnID
 		}
 		if model != "" {
 			result["model"] = model
@@ -279,6 +285,9 @@ func showCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if model != "" {
 			who += ", " + model
 		}
+		if prompt == "" && agent != "" {
+			prompt = noPrompt
+		}
 		_, err = fmt.Fprintf(c.OutOrStdout(), "Step %d (%s, %s)\nPrompt: %s\nReasoning: %s\nTools: %s\n", seq, tag, who, prompt, reasoning, tools)
 		if anchor := turnAnchor(sessionID, turnID, seq); anchor != "" {
 			if _, err := fmt.Fprintf(c.OutOrStdout(), "Anchor: %s\n", anchor); err != nil {
@@ -295,6 +304,16 @@ func showCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}
 		if len(symbols) > 0 {
 			if _, err := fmt.Fprintf(c.OutOrStdout(), "Symbols: %s\n", strings.Join(symbols, ", ")); err != nil {
+				return err
+			}
+		}
+		for _, file := range changes.Unstored {
+			if _, err := fmt.Fprintf(c.OutOrStdout(), "Changed, but not recorded: %s\n", file); err != nil {
+				return err
+			}
+		}
+		if len(notCredited) > 0 {
+			if _, err := fmt.Fprintf(c.OutOrStdout(), "Changed since the step before, but not known to be by this turn: %s\n", strings.Join(notCredited, ", ")); err != nil {
 				return err
 			}
 		}
@@ -364,6 +383,21 @@ func rewindCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if err != nil {
 			return rewindFailure(c, *jsonOutput, result, safety, err)
 		}
+		var unstored []engine.Unstored
+		if !undo {
+			if unstored, err = e.UnstoredAt(seq); err != nil {
+				return err
+			}
+			if glob != "" {
+				unstored = slices.DeleteFunc(unstored, func(file engine.Unstored) bool {
+					match, _ := path.Match(glob, file.Path)
+					return !match
+				})
+			}
+			if len(unstored) > 0 {
+				result["files_not_stored"] = unstored
+			}
+		}
 		if !dryRun && safety > 0 {
 			command, summary := "rewind", fmt.Sprintf("rewound to step %d (safety step %d)", seq, safety)
 			if undo {
@@ -397,6 +431,9 @@ func rewindCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			if _, err := fmt.Fprintln(c.OutOrStdout(), p); err != nil {
 				return err
 			}
+		}
+		if err := warnNotRestored(c.ErrOrStderr(), seq, unstored); err != nil {
+			return err
 		}
 		if codeOnly {
 			if _, err := fmt.Fprintln(c.OutOrStdout(), "Conversation context preserved (--code-only)."); err != nil {
@@ -434,7 +471,7 @@ func rewindFailure(c *cobra.Command, jsonOutput bool, result map[string]any, saf
 }
 
 func statusCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
-	return &cobra.Command{Use: "status", RunE: func(c *cobra.Command, _ []string) error {
+	return &cobra.Command{Use: "status", Short: "Show whether Trace is recording here, and the latest step", RunE: func(c *cobra.Command, _ []string) error {
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
 			return err
@@ -475,14 +512,68 @@ func statusCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		pending := spoolPending(dir)
-		result := map[string]any{"repo": root, "repo_name": filepath.Base(root), "daemon_up": up, "active_sessions": active, "latest_step": latest, "size_bytes": size, "pending_events": pending}
+		// A turn stays open when its agent is killed without a word. Until it
+		// is closed, edits seen in this worktree can look like that agent's.
+		type openTurn struct {
+			SessionID string `json:"session_id"`
+			Agent     string `json:"agent"`
+			StartedAt int64  `json:"started_at"`
+		}
+		open := []openTurn{}
+		rows, err := e.DB.Query(`SELECT s.id,s.agent,t.started_at FROM turns t JOIN sessions s ON s.id=t.session_id
+			WHERE t.ended_at IS NULL AND s.ended_at IS NULL AND s.worktree=? ORDER BY t.started_at`, root)
+		if err != nil {
+			return fmt.Errorf("reading open turns: %w", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var t openTurn
+			if err := rows.Scan(&t.SessionID, &t.Agent, &t.StartedAt); err != nil {
+				return fmt.Errorf("reading open turns: %w", err)
+			}
+			open = append(open, t)
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("reading open turns: %w", err)
+		}
+		gaps, err := recentGaps(e)
+		if err != nil {
+			return err
+		}
+		pending, spool := spoolPending(dir), daemon.ReadSpoolHealth(dir)
+		result := map[string]any{"repo": root, "repo_name": filepath.Base(root), "daemon_up": up, "active_sessions": active, "latest_step": latest, "size_bytes": size, "pending_events": pending, "open_turns": open, "gaps_7_days": gaps, "events_dropped": spool.Dropped, "events_failed": spool.Failed}
 		if *jsonOutput {
 			return json.NewEncoder(c.OutOrStdout()).Encode(result)
 		}
 		_, err = fmt.Fprintf(c.OutOrStdout(), "Repository: %s\nPath: %s\nDaemon: %t\nActive sessions: %d\nLatest step: %d\nPending events: %d\nTrace size: %d bytes\n", filepath.Base(root), root, up, active, latest, pending, size)
+		for _, t := range open {
+			if err == nil {
+				_, err = fmt.Fprintf(c.OutOrStdout(), "Turn in progress: %s since %s. If it is no longer running: trace session stop %s\n", t.Agent, time.UnixMilli(t.StartedAt).Format("2006-01-02 15:04"), t.SessionID)
+			}
+		}
+		if text := gapText(gaps); text != "" && err == nil {
+			_, err = fmt.Fprintf(c.OutOrStdout(), "Not recorded in the last 7 days: %s\n", text)
+		}
+		if spool.Failed > 0 && time.Since(spool.LastFailure) < gapWindow && err == nil {
+			_, err = fmt.Fprintf(c.OutOrStdout(), "Lost: %s\n", lostEvents(spool))
+		}
 		return err
 	}}
+}
+
+// waitForSpool returns when no event waits in the spool, or after a while: a
+// busy one never stays empty.
+func waitForSpool(ctx context.Context, dir string) {
+	limit := time.After(10 * time.Second)
+	for spoolPending(dir) > 0 {
+		select {
+		case <-ctx.Done():
+			return
+		case <-limit:
+			return
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
 }
 
 // spoolPending counts complete and partial event lines waiting in the spool.

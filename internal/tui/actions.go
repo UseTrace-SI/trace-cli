@@ -13,9 +13,24 @@ import (
 )
 
 func (a *App) quit() (tea.Model, tea.Cmd) {
+	if a.activeClass() == commandWhole {
+		if !a.quitAsked {
+			a.quitAsked = true
+			a.Toast = "still running: " + strings.TrimSuffix(a.activeLabel, "...") + "; press again to quit, it will finish by itself"
+			a.ToastErr = true
+			return a, nil
+		}
+		// It has its own process group and goes on without this window.
+		a.cancelCmd = nil
+	}
 	a.cancelActive()
 	a.cancelLogin()
 	return a, tea.Quit
+}
+
+// cancellable reports that a command is running which Esc may end.
+func (a *App) cancellable() bool {
+	return a.cancelCmd != nil && a.activeClass() != commandWhole
 }
 
 func (a *App) cancelActive() {
@@ -51,7 +66,72 @@ func (a *App) beginCancellable(laneReq *uint64) (context.Context, context.Cancel
 	ctx, cancel := context.WithCancel(context.Background())
 	a.cancelCmd = cancel
 	a.activeCancelReq = reqID
+	a.active = commandQuick
 	return ctx, cancel, reqID
+}
+
+// activeClass is the class of the command that is running.
+func (a *App) activeClass() commandClass {
+	if a.activeCancelReq == 0 {
+		return commandQuick
+	}
+	return a.active
+}
+
+// commandRuns tells the user that a command is running which another one must
+// not end. It reports false when the next command may start.
+func (a *App) commandRuns() bool {
+	switch a.activeClass() {
+	case commandWhole:
+		a.Toast = "wait until this is done: " + strings.TrimSuffix(a.activeLabel, "...")
+	case commandSlow:
+		a.Toast = "still running: " + strings.TrimSuffix(a.activeLabel, "...") + "; Esc cancels it"
+	default:
+		return false
+	}
+	a.ToastErr = true
+	return true
+}
+
+// idle ends the busy display of a request, unless a command is running.
+func (a *App) idle() {
+	if a.activeCancelReq == 0 {
+		a.Busy = false
+		a.BusyLabel = ""
+	}
+}
+
+// typing reports that the user is in the middle of an answer, which the
+// result of an earlier request must not replace.
+func (a *App) typing() bool {
+	switch a.Overlay {
+	case OverlayForm, OverlayConfirm, OverlayQuickPicker, OverlayRewind, OverlayAccount:
+		return true
+	}
+	return a.FilterActive || a.Omnibar.Focused && a.Omnibar.Input.Value != ""
+}
+
+// selectStep selects a step by its number. One outside of the loaded list is
+// kept as the selection until another is chosen.
+func (a *App) selectStep(seq int64) {
+	a.pinnedStep = 0
+	for i, st := range a.FilteredSteps() {
+		if st.Seq == seq {
+			a.StepCursor = i
+			return
+		}
+	}
+	a.pinnedStep = seq
+}
+
+// showSelectedStep loads the selected step when another one is shown.
+func (a *App) showSelectedStep() tea.Cmd {
+	seq := a.selectedStepSeq()
+	if seq == 0 || seq == a.DetailSeq || a.Svc == nil {
+		return nil
+	}
+	a.detailReq = a.nextReq()
+	return loadStepDetailCmd(a.Svc, a.detailReq, seq)
 }
 
 func (a *App) openOverlay(kind OverlayKind) {
@@ -63,6 +143,7 @@ func (a *App) openOverlay(kind OverlayKind) {
 func (a *App) closeOverlay() {
 	a.Overlay = OverlayNone
 	a.OverlayScroll = 0
+	a.rewindReq = a.nextReq() // a preview still on its way is not wanted
 	a.Form = nil
 	a.Confirm = nil
 	a.Picker = nil
@@ -443,6 +524,7 @@ func (a *App) selectListIndex(idx int) (tea.Model, tea.Cmd) {
 			vis := a.FilteredSteps()
 			if idx < len(vis) {
 				a.StepCursor = idx
+				a.pinnedStep = 0
 				a.RightScroll = 0
 				if a.Svc != nil {
 					a.detailReq = a.nextReq()
@@ -545,7 +627,7 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 
 	// Esc cancels an in-flight cancellable SafeRunner command immediately!
-	if msg.Type == tea.KeyEsc && a.Busy && a.cancelCmd != nil {
+	if msg.Type == tea.KeyEsc && a.Busy && a.cancellable() {
 		a.cancelCmd()
 		a.cancelCmd = nil
 		a.Toast = "Cancelling command…"
@@ -585,6 +667,9 @@ func (a *App) handleOverlayKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			a.closeOverlay()
 			return a, nil
 		}
+		if msg.Type == tea.KeyEnter && a.commandRuns() {
+			return a, nil // what was typed stays
+		}
 		submitted, cancelled := a.Form.HandleKey(msg)
 		if cancelled {
 			a.closeOverlay()
@@ -604,6 +689,9 @@ func (a *App) handleOverlayKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		switch msg.String() {
 		case "y", "Y", "enter":
+			if a.commandRuns() {
+				return a, nil
+			}
 			cm := a.Confirm
 			a.closeOverlay()
 			return a.startBinaryCmd(cm.Title+"...", "", cm.ConfirmArgs, cm.Reload, false, -1)
@@ -702,6 +790,9 @@ func (a *App) handleFilterKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.Type {
 	case tea.KeyEsc:
 		a.FilterActive = false
+		if a.Workspace == WsTimeline {
+			return a, a.showSelectedStep()
+		}
 		return a, nil
 	case tea.KeyEnter:
 		a.FilterActive = false
@@ -727,7 +818,7 @@ func (a *App) handleFilterKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		default:
 			a.FilterQuery = val
-			a.StepCursor = 0
+			a.StepCursor, a.pinnedStep = 0, 0
 			if seq := a.selectedStepSeq(); seq > 0 && a.Svc != nil {
 				a.detailReq = a.nextReq()
 				return a, loadStepDetailCmd(a.Svc, a.detailReq, seq)
@@ -737,7 +828,7 @@ func (a *App) handleFilterKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	default:
 		if changed, _ := a.FilterInput.HandleKey(msg); changed && a.Workspace == WsTimeline {
 			a.FilterQuery = a.FilterInput.Value
-			a.StepCursor = 0
+			a.StepCursor, a.pinnedStep = 0, 0
 		}
 		return a, nil
 	}
@@ -916,7 +1007,7 @@ func (a *App) submitOmnibar(items []OmnibarItem) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 
-	mode, _, idx := a.Omnibar.ActiveToken()
+	mode, token, idx := a.Omnibar.ActiveToken()
 	var selectedItem *OmnibarItem
 	if len(items) > 0 && a.Omnibar.DropCursor >= 0 && a.Omnibar.DropCursor < len(items) {
 		it := items[a.Omnibar.DropCursor]
@@ -940,7 +1031,8 @@ func (a *App) submitOmnibar(items []OmnibarItem) (tea.Model, tea.Cmd) {
 			raw = strings.TrimSpace(a.Omnibar.Input.Value[:idx] + "@" + selectedItem.FilePath)
 		}
 	case OmniStep:
-		if selectedItem != nil && idx >= 0 {
+		_, notANumber := strconv.ParseInt(token, 10, 64)
+		if selectedItem != nil && idx >= 0 && (notANumber != nil || a.Omnibar.DropCursor > 0) {
 			raw = strings.TrimSpace(a.Omnibar.Input.Value[:idx] + fmt.Sprintf("#%d", selectedItem.StepSeq))
 		}
 	case OmniSymbol:
@@ -1040,12 +1132,7 @@ func (a *App) jumpToStep(seq int64) (tea.Model, tea.Cmd) {
 	a.Overlay = OverlayNone
 	a.Omnibar.Focused = false
 	a.FilterQuery = ""
-	for i, st := range a.Steps {
-		if st.Seq == seq {
-			a.StepCursor = i
-			break
-		}
-	}
+	a.selectStep(seq)
 	if a.Svc != nil {
 		a.detailReq = a.nextReq()
 		return a, loadStepDetailCmd(a.Svc, a.detailReq, seq)
@@ -1136,9 +1223,13 @@ func (a *App) handleWorkspaceKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return a, nil
 	case "esc":
 		if a.FilterQuery != "" {
+			selected := a.selectedStepSeq()
 			a.FilterQuery = ""
 			a.StepCursor = 0
-			return a, nil
+			if selected != 0 {
+				a.selectStep(selected)
+			}
+			return a, a.showSelectedStep()
 		}
 		if a.Toast != "" {
 			a.Toast = ""
@@ -1263,11 +1354,7 @@ func (a *App) handleTimelineKey(key string) (tea.Model, tea.Cmd) {
 				return a.openFullDiff(seq)
 			}
 		case "w":
-			defPos := ""
-			if len(a.ChangedFiles) > 0 {
-				defPos = a.ChangedFiles[0] + ":1"
-			}
-			return a.openFormModal(newWhyForm(defPos))
+			return a.openFormModal(newExplainForm(a.defaultPosition()))
 		case "r":
 			if seq := a.selectedStepSeq(); seq > 0 {
 				return a.startRewindPreview(seq, false, false)
@@ -1628,8 +1715,8 @@ func (a *App) dispatchCommandSpec(spec CommandSpec, rest string, intoHub bool) (
 			a.Toast = ""
 			a.Stream = nil
 			a.StreamScroll = 0
-			a.StepCursor = 0
-			return a, nil
+			a.StepCursor, a.pinnedStep = 0, 0
+			return a, a.showSelectedStep()
 		case "copy":
 			return a.CopyActiveContent()
 		case "theme":
@@ -1651,7 +1738,7 @@ func (a *App) dispatchCommandSpec(spec CommandSpec, rest string, intoHub bool) (
 				return a.SwitchWorkspace(WsGraph)
 			default:
 				a.FilterQuery = rest
-				a.StepCursor = 0
+				a.StepCursor, a.pinnedStep = 0, 0
 				if seq := a.selectedStepSeq(); seq > 0 && a.Svc != nil {
 					a.detailReq = a.nextReq()
 					return a, loadStepDetailCmd(a.Svc, a.detailReq, seq)
@@ -1697,13 +1784,14 @@ func (a *App) dispatchCommandSpec(spec CommandSpec, rest string, intoHub bool) (
 			return a.startLogin(true)
 		case "dashboard":
 			return a.launchInteractive("trace dashboard", "dashboard")
+		case "explain":
+			if strings.TrimSpace(rest) == "" {
+				return a.openFormModal(newExplainForm(a.defaultPosition()))
+			}
+			return a.startExplain(strings.Fields(rest), intoHub)
 		case "why":
 			if strings.TrimSpace(rest) == "" {
-				defPos := ""
-				if len(a.ChangedFiles) > 0 {
-					defPos = a.ChangedFiles[0] + ":1"
-				}
-				return a.openFormModal(newWhyForm(defPos))
+				return a.openFormModal(newWhyForm(a.defaultPosition()))
 			}
 			return a.startWhyLookup(strings.TrimSpace(rest), intoHub)
 		case "impact":
@@ -2060,6 +2148,13 @@ func (a *App) dispatchCommandSpec(spec CommandSpec, rest string, intoHub bool) (
 func (a *App) submitForm(form *FormModal) (tea.Model, tea.Cmd) {
 	intoHub := a.Workspace == WsHub
 	switch form.ID {
+	case "explain":
+		args := []string{form.Value("position")}
+		if form.Value("conversation") == "true" {
+			args = append(args, "--conversation")
+		}
+		return a.startExplain(args, intoHub)
+
 	case "why":
 		return a.startWhyLookup(form.Value("position"), intoHub)
 
@@ -2210,7 +2305,11 @@ func (a *App) startBinaryCmd(label, binary string, args []string, reload, intoHu
 	if a.Svc == nil || a.Svc.Runner() == nil {
 		return a, nil
 	}
+	if a.commandRuns() {
+		return a, nil
+	}
 	ctx, cancel, reqID := a.beginCancellable(&a.cmdReq)
+	a.active, a.activeLabel, a.quitAsked = commandClassOf(binary, args), label, false
 	a.Busy = true
 	a.BusyLabel = label
 	runner := a.Svc.Runner()
@@ -2248,6 +2347,9 @@ func (a *App) startBinaryCmd(label, binary string, args []string, reload, intoHu
 
 func (a *App) startShellCmd(cmdLine string, intoHub bool) (tea.Model, tea.Cmd) {
 	if a.Svc == nil || a.Svc.Runner() == nil {
+		return a, nil
+	}
+	if a.commandRuns() {
 		return a, nil
 	}
 	ctx, cancel, reqID := a.beginCancellable(&a.cmdReq)
@@ -2325,6 +2427,18 @@ func (a *App) openFullDiff(seq int64) (tea.Model, tea.Cmd) {
 	return a, loadFullDiffCmd(a.Svc, a.diffReq, seq)
 }
 
+// defaultPosition suggests a line for the forms that ask for one.
+func (a *App) defaultPosition() string {
+	if len(a.ChangedFiles) == 0 {
+		return ""
+	}
+	return a.ChangedFiles[0] + ":1"
+}
+
+func (a *App) startExplain(args []string, intoHub bool) (tea.Model, tea.Cmd) {
+	return a.startBinaryCmd("Explaining "+args[0]+"...", "", append([]string{"explain"}, args...), false, intoHub, -1)
+}
+
 func (a *App) startWhyLookup(pos string, intoHub bool) (tea.Model, tea.Cmd) {
 	if a.Svc == nil {
 		return a, nil
@@ -2356,6 +2470,9 @@ func (a *App) applyRewind(codeOnly bool) (tea.Model, tea.Cmd) {
 		a.ToastErr = true
 		return a, nil
 	}
+	if a.commandRuns() {
+		return a, nil
+	}
 	args := []string{"rewind", strconv.FormatInt(a.RewindSeq, 10), "--expect-plan=" + a.RewindPlan}
 	label := fmt.Sprintf("Rewinding to #%d...", a.RewindSeq)
 	if a.RewindUndo {
@@ -2371,6 +2488,9 @@ func (a *App) applyRewind(codeOnly bool) (tea.Model, tea.Cmd) {
 
 func (a *App) previewGC() (tea.Model, tea.Cmd) {
 	if a.Svc == nil || a.Svc.Runner() == nil {
+		return a, nil
+	}
+	if a.commandRuns() {
 		return a, nil
 	}
 	ctx, cancel, reqID := a.beginCancellable(&a.confirmReq)
@@ -2400,6 +2520,9 @@ func (a *App) previewGC() (tea.Model, tea.Cmd) {
 
 func (a *App) previewUndo() (tea.Model, tea.Cmd) {
 	if a.Svc == nil || a.Svc.Runner() == nil {
+		return a, nil
+	}
+	if a.commandRuns() {
 		return a, nil
 	}
 	ctx, cancel, reqID := a.beginCancellable(&a.confirmReq)
@@ -2491,6 +2614,9 @@ func (a *App) runGraphImpact(sym, direction string, depth int) (tea.Model, tea.C
 
 func (a *App) runGraphInspect(subTab int, symbol string, subArgs []string) (tea.Model, tea.Cmd) {
 	if a.Svc == nil || a.Svc.Runner() == nil {
+		return a, nil
+	}
+	if a.commandRuns() {
 		return a, nil
 	}
 	ctx, cancel, reqID := a.beginCancellable(&a.inspectReq)

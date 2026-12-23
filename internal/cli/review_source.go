@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -13,7 +14,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/attribution"
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
-	"github.com/UseTrace-SI/trace-cli/internal/review"
+	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 	"github.com/spf13/cobra"
 )
 
@@ -29,7 +30,7 @@ type reviewSourceTarget struct {
 func validReviewSourcePath(file string) bool {
 	return len(file) <= maxReviewSourcePath && utf8.ValidString(file) && filepath.IsLocal(file) &&
 		(len(file) < 2 || file[1] != ':') && !strings.ContainsFunc(file, unicode.IsControl) &&
-		manifest.Portable(file) && validImpactPath(file) && review.Printable(file) == file
+		manifest.Portable(file) && validImpactPath(file) && textutil.Printable(file) == file
 }
 
 type committedReviewSource struct {
@@ -85,7 +86,7 @@ func readCommittedReviewSource(ctx context.Context, root, base, head, policy, si
 		if !gitx.ValidSHA(id) || gitx.ZeroSHA(id) {
 			return committedReviewSource{}, fmt.Errorf("review source requires full commit IDs")
 		}
-		if resolved, err := resolveReviewCommit(ctx, root, id); err != nil || resolved != id {
+		if resolved, err := gitx.ResolveCommit(ctx, root, id); err != nil || resolved != id {
 			return committedReviewSource{}, fmt.Errorf("a review commit is unavailable locally")
 		}
 		ignore, err := gitx.CommittedPathPolicy(ctx, root, id)
@@ -105,12 +106,12 @@ func readCommittedReviewSource(ctx context.Context, root, base, head, policy, si
 	if side == "base" {
 		commit = base
 	}
-	blob, err := committedRegularBlob(ctx, root, commit, file)
-	if err != nil {
+	b, truncated, err := gitx.RegularFile(ctx, root, commit, file, attribution.MaxTextBytes)
+	if errors.Is(err, gitx.ErrNoFile) {
 		return committedReviewSource{}, err
 	}
-	content, err := gitBlobLimitedContext(ctx, root, blob, attribution.MaxTextBytes)
-	if err != nil || !utf8.ValidString(content) || strings.ContainsRune(content, 0) ||
+	content := string(b)
+	if err != nil || truncated || !utf8.ValidString(content) || strings.ContainsRune(content, 0) ||
 		strings.ContainsRune(strings.ReplaceAll(content, "\r\n", "\n"), '\r') {
 		return committedReviewSource{}, fmt.Errorf("review source requires UTF-8 text of up to 1 MiB with LF or CRLF line endings")
 	}

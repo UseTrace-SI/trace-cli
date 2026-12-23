@@ -71,7 +71,7 @@ func reviewCriteria(ctx context.Context, root, path string, target reviewTarget,
 		if err != nil {
 			return "", nil, fmt.Errorf("reading review rules exclusions: %w", err)
 		}
-		base, err = resolveReviewCommit(ctx, root, "HEAD")
+		base, err = gitx.ResolveCommit(ctx, root, "HEAD")
 		if err != nil {
 			return "", nil, fmt.Errorf("resolving the review rules revision: %w", err)
 		}

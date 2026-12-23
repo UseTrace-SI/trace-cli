@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="11" errors="1" failures="2" skipped="1">
+	<testsuite name="example.com/shop/broken" tests="1" failures="0" errors="1" id="0" hostname="runner" time="0.000" timestamp="2026-12-23T05:06:26+05:30">
+		<testcase name="[build failed]" classname="example.com/shop/broken" time="0.000">
+			<error message="Build error"><![CDATA[broken/b.go:3:23: cannot use "x" (untyped string constant) as int value in return statement]]></error>
+		</testcase>
+	</testsuite>
+	<testsuite name="example.com/shop/none" tests="0" failures="0" errors="0" id="1" hostname="runner" time="0.000" timestamp="2026-12-23T05:06:26+05:30"></testsuite>
+	<testsuite name="example.com/shop/pay" tests="10" failures="2" errors="0" id="2" hostname="runner" skipped="1" time="0.019" timestamp="2026-12-23T05:06:26+05:30">
+		<testcase name="TestRetry" classname="example.com/shop/pay" time="0.000"></testcase>
+		<testcase name="TestRetry/times_1/x" classname="example.com/shop/pay" time="0.000"></testcase>
+		<testcase name="TestRetry/times_2/x" classname="example.com/shop/pay" time="0.000"></testcase>
+		<testcase name="TestLater" classname="example.com/shop/pay" time="0.000">
+			<skipped message="Skipped"><![CDATA[    pay_test.go:13: later]]></skipped>
+		</testcase>
+		<testcase name="TestBroken" classname="example.com/shop/pay" time="0.000">
+			<failure message="Failed"></failure>
+		</testcase>
+		<testcase name="TestBroken/a" classname="example.com/shop/pay" time="0.000">
+			<failure message="Failed"><![CDATA[    pay_test.go:14: no]]></failure>
+		</testcase>
+		<testcase name="TestBroken/b" classname="example.com/shop/pay" time="0.000"></testcase>
+		<testcase name="FuzzRetry" classname="example.com/shop/pay" time="0.000"></testcase>
+		<testcase name="FuzzRetry/seed#0" classname="example.com/shop/pay" time="0.000"></testcase>
+		<testcase name="ExampleRetry" classname="example.com/shop/pay" time="0.000"></testcase>
+	</testsuite>
+</testsuites>

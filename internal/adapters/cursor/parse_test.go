@@ -30,6 +30,21 @@ func TestParse(t *testing.T) {
 	}
 }
 
+// The payloads have the fields of docs.grok.com/build/agents-window/hooks, read
+// on 2026-12-23.
+func TestCallsSayWhenTheyRan(t *testing.T) {
+	for name, payload := range map[string]string{
+		"afterShellExecution": `{"conversation_id":"s","generation_id":"g","hook_event_name":"afterShellExecution","command":"make","output":"","duration":1234,"sandbox":false}`,
+		"afterMCPExecution":   `{"conversation_id":"s","generation_id":"g","hook_event_name":"afterMCPExecution","tool_name":"write","tool_input":"{}","result_json":"{}","duration":1234.5}`,
+		"subagentStop":        `{"conversation_id":"s","generation_id":"g","hook_event_name":"subagentStop","status":"completed","duration_ms":1234,"modified_files":["a.go"]}`,
+	} {
+		got, err := Parse(name, []byte(payload), "/repo")
+		if err != nil || len(got) != 1 || got[0].Kind != event.ToolEdit || got[0].DurationMS != 1234 || got[0].AgentTurnID != "g" || len(got[0].Paths) != 0 {
+			t.Errorf("%s: %+v, %v", name, got, err)
+		}
+	}
+}
+
 func TestSubagentSummaryIsRedacted(t *testing.T) {
 	got, err := Parse("subagentStop", []byte(`{"conversation_id":"s","summary":"found ghp_abcdefghijklmnopqrstuvwxyz"}`), "/repo")
 	if err != nil || len(got) != 2 || got[0].Kind != event.ToolEdit || got[1].Kind != event.TurnContext || got[1].ContextType != "output" || strings.Contains(got[1].Text, "ghp_abcdefghijklmnopqrstuvwxyz") {

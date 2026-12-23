@@ -1,12 +1,14 @@
 package manifest
 
 import (
-	"github.com/UseTrace-SI/trace-cli/internal/blob"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/UseTrace-SI/trace-cli/internal/blob"
 )
 
 func TestCapturePolicyExcludesTrackedFilesAndBoundsReads(t *testing.T) {
@@ -37,8 +39,27 @@ func TestCapturePolicyExcludesTrackedFilesAndBoundsReads(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "keep.txt"), []byte(strings.Repeat("a", 33)), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Update(m, root, []string{"keep.txt"}, nil, bs); err == nil || !strings.Contains(err.Error(), "TRACE_MAX_FILE_BYTES") {
-		t.Fatalf("oversized file accepted: %v", err)
+	for _, snapshot := range []func() (Manifest, []Skipped, error){
+		func() (Manifest, []Skipped, error) { return UpdateSkipping(m, root, []string{"keep.txt"}, nil, bs) },
+		func() (Manifest, []Skipped, error) { return ScanSkipping(root, nil, bs) },
+	} {
+		got, skipped, err := snapshot()
+		if _, stored := got["keep.txt"]; stored || err != nil || !reflect.DeepEqual(skipped, []Skipped{{"keep.txt", TooLarge}}) {
+			t.Fatalf("oversized file: stored %t, skipped %v, %v", stored, skipped, err)
+		}
+	}
+	// A file can grow after its size was checked.
+	policy, err := loadPolicy(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(filepath.Join(root, ".traceignore"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	grown := fileStore{root: root, policy: policy, blobs: bs}
+	if err := grown.put(Manifest{}, "keep.txt", info); err != nil || !reflect.DeepEqual(grown.skipped, []Skipped{{"keep.txt", TooLarge}}) {
+		t.Fatalf("a file that grew: skipped %v, %v", grown.skipped, err)
 	}
 	t.Setenv("TRACE_MAX_FILE_BYTES", "100")
 	t.Setenv("TRACE_MAX_CAPTURE_BYTES", "2")

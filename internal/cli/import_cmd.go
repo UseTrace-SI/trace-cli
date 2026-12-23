@@ -61,6 +61,7 @@ func importCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				return json.NewEncoder(c.OutOrStdout()).Encode(bundleReport)
 			}
 			fmt.Fprintf(c.OutOrStdout(), "imported bundle %s (brain: %s, graph: %s)\n", bundle, report.Brain.Status, report.Graph.Status)
+			printRefused(c.OutOrStdout(), bundleReport.RefusedEvidence)
 			return nil
 		}
 		if source == "" {
@@ -89,6 +90,7 @@ func importCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return json.NewEncoder(c.OutOrStdout()).Encode(reportData)
 		}
 		fmt.Fprintf(c.OutOrStdout(), "imported %d rows, skipped %d duplicates from %s (brain: %s, graph: %s)\n", reportData.Imported, reportData.Skipped, source, report.Brain.Status, report.Graph.Status)
+		printRefused(c.OutOrStdout(), reportData.RefusedEvidence)
 		return nil
 	}}
 	cmd.Flags().StringVar(&source, "from", "", "source to import: a Trace database, git-ai, agent-trace, aider or continue")

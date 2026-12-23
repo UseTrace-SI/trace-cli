@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/UseTrace-SI/trace-cli/internal/fakebin"
 )
 
 func learnedFixture() MemoryContext {
@@ -24,9 +26,7 @@ func learnedHelper(t *testing.T, reply MemoryContext) string {
 		t.Fatal("fixture is not shell-literal safe")
 	}
 	body := "#!/bin/sh\nif [ -n \"$TRACE_TEST_LEARNED_ARGS\" ]; then printf '%s\\n' \"$@\" > \"$TRACE_TEST_LEARNED_ARGS\"; fi\nprintf '%s' '" + string(data) + "'\n"
-	if err := os.WriteFile(filepath.Join(bin, "trace-brain"), []byte(body), 0700); err != nil {
-		t.Fatal(err)
-	}
+	fakebin.Script(t, bin, "trace-brain", body)
 	return bin
 }
 func TestCompanionLearnedContextForwardsOnlyExplicitPinnedConfiguration(t *testing.T) {

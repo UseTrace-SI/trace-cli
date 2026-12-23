@@ -6,6 +6,7 @@ package testpath
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -53,4 +54,17 @@ func SetHome(t testing.TB, dir string) {
 	if runtime.GOOS == "windows" {
 		t.Setenv("USERPROFILE", dir)
 	}
+}
+
+// Perm returns the permission bits a file created with mode reports: mode on
+// Unix, and on Windows, which keeps only whether a file can be written, 0666
+// or 0444.
+func Perm(mode os.FileMode) os.FileMode {
+	if runtime.GOOS != "windows" {
+		return mode
+	}
+	if mode&0200 != 0 {
+		return 0666
+	}
+	return 0444
 }

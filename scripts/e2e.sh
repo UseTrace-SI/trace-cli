@@ -939,6 +939,31 @@ finally:
         proc.kill(); proc.wait()
 assert proc.returncode == 0 and b'terminal streams preserved' in data, (proc.returncode, data)
 PY
+# A command must not ask the terminal for its colors: one that does not answer
+# delayed each command by five seconds.
+python3 - "$binary" "$work_vibe" <<'PY'
+import os, pty, signal, sys
+binary, repo = sys.argv[1:]
+try:
+    pid, master = pty.fork()  # only a controlling terminal is asked
+except OSError:
+    sys.exit(0)
+if pid == 0:
+    os.environ['TERM'] = 'xterm-256color'
+    signal.alarm(30)
+    os.execv(binary, [binary, '--repo', repo, 'log'])
+data = b''
+while True:
+    try:
+        chunk = os.read(master, 4096)
+    except OSError:
+        break
+    if not chunk:
+        break
+    data += chunk
+status = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+assert status == 0 and data and b'\x1b]11' not in data and b'\x1b[6n' not in data, (status, data)
+PY
 git -C "$work_goose" init -q
 printf 'before\n' > "$work_goose/main.txt"
 "$binary" --repo "$work_goose" init --agent goose >/dev/null

@@ -16,6 +16,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 	"github.com/UseTrace-SI/trace-cli/internal/review"
+	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 )
 
 // Caps on the provenance given to reviewers.
@@ -74,7 +75,7 @@ func reviewProvenance(root string, target reviewTarget, files []review.FileDiff)
 		}
 		byLine, reason := explainReviewFile(e, target, f, added)
 		if reason != "" {
-			write(provenanceEntry{text: fmt.Sprintf("%s: provenance unavailable (%s)\n", oneLine(review.Printable(f.Path)), reason)})
+			write(provenanceEntry{text: fmt.Sprintf("%s: provenance unavailable (%s)\n", oneLine(textutil.Printable(f.Path)), reason)})
 			continue
 		}
 		for _, h := range f.Hunks {
@@ -150,7 +151,7 @@ func hunkProvenance(path string, h review.Hunk, byLine map[int]attribution.Origi
 		return ordered[i].step < ordered[j].step
 	})
 	first, last := h.Added[0], h.Added[len(h.Added)-1]
-	path = oneLine(review.Printable(path))
+	path = oneLine(textutil.Printable(path))
 	label := fmt.Sprintf("%s lines %d-%d", path, first, last)
 	if first == last {
 		label = fmt.Sprintf("%s line %d", path, first)

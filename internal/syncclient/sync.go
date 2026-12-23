@@ -110,9 +110,128 @@ func (cfg Config) legacyCredentialKey() string {
 	return "personal|" + strings.TrimRight(cfg.Endpoint, "/") + "|" + cfg.Remote
 }
 
+// target names the place that history goes to. Protocol 2 stores history under
+// immutable GitHub repository identities.
+func (cfg Config) target() string {
+	target := cfg.Endpoint + "|" + cfg.Remote + "|" + cfg.Mode + "|v2"
+	if cfg.Mode == "personal" {
+		target += "|" + cfg.ConnectionID
+	}
+	return target
+}
+
+// State says how far the upload got: the last row of each table that the
+// server confirmed.
 type State struct {
 	Target  string            `json:"target"`
 	Cursors map[string]string `json:"cursors"`
+}
+
+// ReadState returns how far the upload to cfg's server got, which is nowhere
+// when the last upload went to another place. Rows that an import added since
+// count as not uploaded; db may be nil when there is no history.
+func ReadState(ctx context.Context, db *sql.DB, traceDir string, cfg Config) (State, error) {
+	state, _, err := readState(ctx, db, traceDir, cfg)
+	return state, err
+}
+
+// readState also returns the imported rows it went back to.
+func readState(ctx context.Context, db *sql.DB, traceDir string, cfg Config) (State, store.LateRows, error) {
+	state, err := loadState(filepath.Join(traceDir, "sync-state.json"))
+	if err != nil {
+		return State{}, nil, err
+	}
+	if state.Target != cfg.target() {
+		state = State{Target: cfg.target(), Cursors: map[string]string{}}
+	}
+	for table, cursor := range state.Cursors {
+		// Imported rows once shared the position of the others and pushed it
+		// past every row recorded later. The server ignores what it has.
+		if !strings.HasSuffix(table, store.ImportedStream) && table != "commits" && store.ImportedID(cursor) {
+			delete(state.Cursors, table)
+		}
+	}
+	if db == nil {
+		return state, nil, nil
+	}
+	late, err := store.ReadLateRows(ctx, db)
+	if err != nil {
+		return State{}, nil, err
+	}
+	for stream, position := range late {
+		if cursor, ok := state.Cursors[stream]; ok && cursor >= position {
+			state.Cursors[stream] = before(stream, position)
+		}
+	}
+	return state, late, nil
+}
+
+// before is a cursor that position comes after, with as few rows as is simple
+// between them.
+func before(stream, position string) string {
+	if stream != "commits" {
+		return position[:max(0, len(position)-1)]
+	}
+	at, _, _ := strings.Cut(position, ":")
+	millis, err := strconv.ParseInt(at, 10, 64)
+	if err != nil {
+		return ""
+	}
+	return store.CommitPosition(millis-1, "~")
+}
+
+// lockUploads makes uploads from one checkout take turns: each keeps the state
+// in memory and would undo what another saved.
+func lockUploads(ctx context.Context, traceDir string) (func(), error) {
+	f, err := os.OpenFile(filepath.Join(traceDir, "sync.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, fmt.Errorf("opening sync lock: %w", err)
+	}
+	for {
+		err := platform.TryLockExclusive(f)
+		if err == nil {
+			return func() { _ = f.Close() }, nil
+		}
+		if !platform.LockHeld(err) {
+			f.Close()
+			return nil, fmt.Errorf("locking sync: %w", err)
+		}
+		select {
+		case <-ctx.Done():
+			f.Close()
+			return nil, ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+// streams lists the parts of table that are uploaded, each with a cursor.
+func streams(table string) []string {
+	switch table {
+	case "sessions", "turns", "messages":
+		return []string{table, table + store.ImportedStream}
+	}
+	return []string{table}
+}
+
+func (s State) uploaded(table, id string) bool {
+	if store.ImportedID(id) {
+		table += store.ImportedStream
+	}
+	return id <= s.Cursors[table]
+}
+
+// TurnURL is the dashboard's page for one turn. It is empty when the turn was
+// not uploaded, and for pro history, which only this computer can decrypt.
+func (s State) TurnURL(cfg Config, session, turn string) string {
+	if cfg.Mode == "pro" || session == "" || turn == "" || !s.uploaded("sessions", session) || !s.uploaded("turns", turn) {
+		return ""
+	}
+	query := url.Values{"repo": {cfg.Remote}, "turn": {turn}}
+	if cfg.Mode != "personal" {
+		query.Set("mode", cfg.Mode)
+	}
+	return strings.TrimRight(cfg.Endpoint, "/") + "/workspace?" + query.Encode()
 }
 
 type Row struct {
@@ -253,19 +372,22 @@ func (c *Client) Sync(ctx context.Context) (blobTotal int, rowTotal int, resultE
 	if err := c.validate(); err != nil {
 		return 0, 0, err
 	}
-	statePath := filepath.Join(c.TraceDir, "sync-state.json")
-	state, err := loadState(statePath)
+	unlock, err := lockUploads(ctx, c.TraceDir)
 	if err != nil {
 		return 0, 0, err
 	}
-	// Protocol 2 stores history under immutable GitHub repository identities.
-	// Re-upload rows once so an old name-keyed cursor cannot hide them.
-	target := c.Config.Endpoint + "|" + c.Config.Remote + "|" + c.Config.Mode + "|v2"
-	if c.Config.Mode == "personal" {
-		target += "|" + c.Config.ConnectionID
+	defer unlock()
+	state, late, err := readState(ctx, c.DB, c.TraceDir, c.Config)
+	if err != nil {
+		return 0, 0, err
 	}
-	if state.Target != target {
-		state = State{Target: target, Cursors: map[string]string{}}
+	if len(late) > 0 {
+		if err := saveState(filepath.Join(c.TraceDir, "sync-state.json"), state); err != nil {
+			return 0, 0, err
+		}
+		if err := late.Clear(ctx, c.DB); err != nil {
+			return 0, 0, err
+		}
 	}
 	limits := &serverLimits{rowRequestBytes: maxRowRequestBytes, blobBytes: 8 << 20}
 	blobs, err := c.syncBlobsWithLimits(ctx, limits)
@@ -273,7 +395,11 @@ func (c *Client) Sync(ctx context.Context) (blobTotal int, rowTotal int, resultE
 		return 0, 0, err
 	}
 	rowCount := 0
+	var parts []string
 	for _, table := range c.syncTables() {
+		parts = append(parts, streams(table)...)
+	}
+	for _, table := range parts {
 		limit := rowBatchSize
 		if table == "sync_updates" {
 			// Each operation correction also updates its Team dashboard index.
@@ -345,7 +471,7 @@ func (c *Client) Sync(ctx context.Context) (blobTotal int, rowTotal int, resultE
 					rows[start] = shrunk
 				}
 				state.Cursors[table] = cursors[end-1]
-				if err := saveState(statePath, state); err != nil {
+				if err := saveState(filepath.Join(c.TraceDir, "sync-state.json"), state); err != nil {
 					return blobs, rowCount, err
 				}
 				rowCount += end - start
@@ -574,10 +700,11 @@ func rowBatchEndWithLimit(rows []Row, start, headerBytes, maxBytes int) (int, er
 	return end, nil
 }
 
-// readRows reads rows to upload. Keyframes point at manifests without
+// readRows reads rows to upload from a table or one of its streams. Keyframes point at manifests without
 // since-excluded paths (see referencedHashes; bs may be nil only when no
 // keyframes are read), and operations on such paths reference no content.
-func readRows(db *sql.DB, bs *blob.Store, table, after string, limit int) ([]Row, []string, error) {
+func readRows(db *sql.DB, bs *blob.Store, stream, after string, limit int) ([]Row, []string, error) {
+	table, part := store.StreamRange(stream)
 	valid := table == "context_snapshots"
 	for _, t := range tables {
 		if table == t {
@@ -588,11 +715,17 @@ func readRows(db *sql.DB, bs *blob.Store, table, after string, limit int) ([]Row
 	if !valid {
 		return nil, nil, errors.New("invalid sync table")
 	}
-	query := "SELECT * FROM " + table + " WHERE id > ? ORDER BY id LIMIT ?"
+	query := "SELECT * FROM " + table + " WHERE id > ? AND " + part + " ORDER BY id LIMIT ?"
 	args := []any{after, limit}
 	if table == "commits" {
-		query = "SELECT * FROM commits ORDER BY at, sha LIMIT ?"
-		args = []any{limit}
+		// The authorship of a commit made during a turn is corrected when the
+		// turn ends, and an uploaded commit is never sent again. So wait for
+		// the turn, but at most a day: some turns never report their end.
+		const settled = `at<COALESCE((SELECT MIN(t.started_at) FROM sessions s JOIN turns t ON t.session_id=s.id
+			WHERE s.ended_at IS NULL AND t.ended_at IS NULL AND t.started_at>?),at+1)`
+		dayAgo := time.Now().Add(-24 * time.Hour).UnixMilli()
+		query = "SELECT * FROM commits WHERE " + settled + " ORDER BY at, sha LIMIT ?"
+		args = []any{dayAgo, limit}
 		if after != "" {
 			at, sha, ok := strings.Cut(after, ":")
 			if !ok || len(at) != 20 || sha == "" {
@@ -602,8 +735,8 @@ func readRows(db *sql.DB, bs *blob.Store, table, after string, limit int) ([]Row
 			if err != nil {
 				return nil, nil, fmt.Errorf("invalid commit sync cursor: %w", err)
 			}
-			query = "SELECT * FROM commits WHERE (at, sha) > (?, ?) ORDER BY at, sha LIMIT ?"
-			args = []any{millis, sha, limit}
+			query = "SELECT * FROM commits WHERE " + settled + " AND (at, sha) > (?, ?) ORDER BY at, sha LIMIT ?"
+			args = []any{dayAgo, millis, sha, limit}
 		}
 	}
 	result, err := db.Query(query, args...)
@@ -682,7 +815,8 @@ func readRows(db *sql.DB, bs *blob.Store, table, after string, limit int) ([]Row
 		cursor := id
 		if table == "commits" {
 			id, _ = data["sha"].(string)
-			cursor = fmt.Sprintf("%020d:%s", data["at"], id)
+			at, _ := data["at"].(int64)
+			cursor = store.CommitPosition(at, id)
 		}
 		b, err := json.Marshal(data)
 		if err != nil {

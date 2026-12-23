@@ -8,7 +8,8 @@ test-companions:
 	python3 scripts/companions_e2e.py
 test:
 	# Avoid other packages' builds/tests competing with the hook latency checks.
-	go test -race -p 1 ./...
+	# internal/cli needs more than the default ten minutes on a CI machine.
+	go test -race -p 1 -timeout 40m ./...
 test-structure:
 	CGO_ENABLED=1 go test -race -tags treesitter ./internal/structure ./internal/engine
 test-sync:
@@ -18,7 +19,7 @@ test-sync-integration:
 	go test -count=1 -race -tags syncintegration ./internal/syncclient
 	npm --prefix ../trace-platform run check
 lint:
-	python3 -c "import ast; from pathlib import Path; ast.parse(Path('scripts/companions_e2e.py').read_text()); ast.parse(Path('scripts/attribution_bench.py').read_text()); ast.parse(Path('scripts/search_eval.py').read_text()); ast.parse(Path('scripts/live_features.py').read_text())"
+	python3 -c "import ast; from pathlib import Path; ast.parse(Path('scripts/companions_e2e.py').read_text()); ast.parse(Path('scripts/attribution_bench.py').read_text()); ast.parse(Path('scripts/search_eval.py').read_text()); [ast.parse(Path('scripts', name + '.py').read_text()) for name in ('live_features', 'live_acceptance', 'record_acceptance', 'released_capabilities')]"
 	@files="$$(gofmt -l .)"; if [ -n "$$files" ]; then echo "gofmt required for:"; echo "$$files"; exit 1; fi
 	go mod tidy -diff
 	go vet ./...

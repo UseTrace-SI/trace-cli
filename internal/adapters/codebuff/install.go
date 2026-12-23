@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 
 	"github.com/UseTrace-SI/trace-cli/internal/adapters/hookcmd"
 )
@@ -16,15 +14,14 @@ var bridge string
 
 const relative = ".trace/integrations/trace_codebuff.mjs"
 
-func generated(root string) string {
-	data := strings.ReplaceAll(bridge, "__TRACE_BIN__", strconv.Quote(hookcmd.Path()))
-	return strings.ReplaceAll(data, "__TRACE_ROOT__", strconv.Quote(root))
+func managed(data []byte) bool {
+	return hookcmd.IsBridge(string(data), bridge, "const TRACE = ", "const ROOT = ")
 }
 
 func Install(root string) error {
 	p := filepath.Join(root, relative)
-	data := generated(root)
-	if b, err := os.ReadFile(p); err == nil && string(b) != data {
+	data := hookcmd.Bridge(bridge, hookcmd.Path(), root)
+	if b, err := os.ReadFile(p); err == nil && !managed(b) {
 		return fmt.Errorf("refusing to replace modified Codebuff bridge at %s", p)
 	} else if err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("reading Codebuff bridge: %w", err)
@@ -47,7 +44,7 @@ func Uninstall(root string) error {
 	if err != nil {
 		return fmt.Errorf("reading Codebuff bridge: %w", err)
 	}
-	if string(b) != generated(root) {
+	if !managed(b) {
 		return fmt.Errorf("refusing to remove modified Codebuff bridge at %s", p)
 	}
 	if err := os.Remove(p); err != nil {

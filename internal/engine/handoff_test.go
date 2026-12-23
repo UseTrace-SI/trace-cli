@@ -120,9 +120,13 @@ Add a CLI entry point
 - update the docs
 - handle --help
 
+## Last response
+
+Done. Next steps: - add tests for the greeting - [ ] update the docs TODO: handle --help Thanks!
+
 ## More history
 
-Run ` + "`trace show @STEP@`" + ` for this step's turn and diff, ` + "`trace log`" + ` for all steps, and ` + "`trace diff STEP STEP`" + ` to compare steps. With the Trace MCP server, use get_turn, get_messages and search_history.
+This summary holds only what was recorded. It leaves out tool output and anything the agent did not write down. Run ` + "`trace show @STEP@`" + ` for this step's turn and diff, ` + "`trace log`" + ` for all steps, and ` + "`trace diff STEP STEP`" + ` to compare steps. With the Trace MCP server, use get_turn, get_messages and search_history.
 `)
 	if h.Text != want {
 		t.Fatalf("handoff text:\n%s\nwant:\n%s", h.Text, want)
@@ -202,13 +206,13 @@ func TestResolveResumeTarget(t *testing.T) {
 	for _, arg := range []string{sid, sid[:8], "claude-sid-1"} {
 		for _, kind := range []ResumeTargetKind{ResumeAuto, ResumeSession} {
 			got, err := e.ResolveResumeTarget(arg, kind)
-			if err != nil || got != step {
-				t.Fatalf("%q: step=%d err=%v", arg, got, err)
+			if err != nil || got != (ResumePoint{step, sid}) {
+				t.Fatalf("%q: %+v, %v", arg, got, err)
 			}
 		}
 	}
-	if got, err := e.ResolveResumeTarget("1", ResumeAuto); err != nil || got != 1 {
-		t.Fatalf("step: %d %v", got, err)
+	if got, err := e.ResolveResumeTarget("1", ResumeAuto); err != nil || got != (ResumePoint{Step: 1}) {
+		t.Fatalf("step: %+v %v", got, err)
 	}
 	for _, tc := range []struct {
 		arg  string
@@ -272,8 +276,8 @@ func TestResolveResumeTargetSessionNames(t *testing.T) {
 			}
 			continue
 		}
-		if err != nil || got != tc.want {
-			t.Errorf("%q (%d): got %d, %v; want %d", tc.arg, tc.kind, got, err, tc.want)
+		if err != nil || got.Step != tc.want {
+			t.Errorf("%q (%d): got %+v, %v; want step %d", tc.arg, tc.kind, got, err, tc.want)
 		}
 	}
 	// An ID that is also another session's agent session ID is reported.
@@ -416,8 +420,8 @@ func TestResolveResumeTargetByBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := e.ResolveResumeTarget("feature/auth", ResumeAuto)
-	if err != nil || got != step {
-		t.Fatalf("ResolveResumeTarget(feature/auth) = %d, %v; want %d", got, err, step)
+	if err != nil || got.Step != step || got.Session == "" {
+		t.Fatalf("ResolveResumeTarget(feature/auth) = %+v, %v; want step %d and its session", got, err, step)
 	}
 	if _, err := e.ResolveResumeTarget("feature/auth", ResumeSession); err == nil {
 		t.Fatalf("expected ResumeSession to reject branch name")

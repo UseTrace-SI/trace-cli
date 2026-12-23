@@ -17,7 +17,7 @@ func searchCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var limit int
 	var scope, editedPath, rank, sourceSpec, typesSpec string
 	var fuzzy, allRepos, compact bool
-	cmd := &cobra.Command{Use: "search [terms...]", RunE: func(c *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "search [terms...]", Short: "Search prompts, replies, memories and code", RunE: func(c *cobra.Command, args []string) error {
 		// --types is an alias for --source.
 		if typesSpec != "" && sourceSpec != "" && sourceSpec != "all" {
 			return fmt.Errorf("use --types or --source, not both")

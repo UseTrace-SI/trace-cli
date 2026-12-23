@@ -15,7 +15,18 @@ type gooseAdapter struct{ Hooks }
 func (gooseAdapter) Name() string { return "goose" }
 
 func (gooseAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "Goose", Verification: Preview}
+	return Capabilities{
+		DisplayName: "Goose",
+		Type:        Native,
+		Prompt:      Yes,
+		Tools:       Yes,
+		Reads:       Yes,
+		Response:    Yes,
+		Subagents:   No,
+		Usage:       No,
+		Snapshots:   Yes,
+		Limits:      "One repository at a time; there is no user-level setup.",
+	}
 }
 
 // ResolveHookRoot: Goose exposes the directory of the plugin that launched

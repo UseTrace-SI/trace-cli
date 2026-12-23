@@ -85,7 +85,7 @@ func TestSetupContextDoesNotReplaceUserPrompt(t *testing.T) {
 		{"request mentioning tags", "Explain <environment_context>fixture</environment_context>", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p := Parser{Root: "/repo", SessionID: "s", Active: true}
+			p := Parser{Root: "/repo", State: State{SessionID: "s", Active: true}}
 			line, err := json.Marshal(map[string]any{"type": "response_item", "payload": map[string]any{"type": "message", "role": "user", "content": []map[string]string{{"type": "input_text", "text": tc.text}}}})
 			if err != nil {
 				t.Fatal(err)
@@ -131,7 +131,7 @@ func TestSessionMetaStringSource(t *testing.T) {
 }
 
 func TestInterruptedRolloutClosesTurn(t *testing.T) {
-	p := Parser{Root: "/repo", SessionID: "s", Active: true}
+	p := Parser{Root: "/repo", State: State{SessionID: "s", Active: true}}
 	events, err := p.Feed([]byte(`{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"interrupted-turn","reason":"interrupted"}}`))
 	if err != nil || len(events) != 1 || events[0].Kind != event.TurnEnd || events[0].AgentSessionID != "s" {
 		t.Fatalf("abort = %v, %v", events, err)

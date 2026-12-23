@@ -3,6 +3,8 @@
 package textutil
 
 import (
+	"fmt"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -52,9 +54,16 @@ const IntentRunes = 100
 // removed, cut to IntentRunes runes (ending in "…" when cut). A sentence
 // ends at ".", "?" or "!" followed by a space once at least 20 characters
 // precede it, so a short opener such as "Hi." and names such as main.go
-// are kept. The prompt is expected to be redacted already.
+// are kept. The prompt is expected to be redacted already. For one written by
+// `trace resume`, the summary is what the work was started for.
 func Intent(prompt string) string {
 	text := strings.TrimSpace(strings.ReplaceAll(prompt, "\r\n", "\n"))
+	if h, ok := ParseHandoff(text); ok {
+		text = fmt.Sprintf("Continue from step %d", h.Step)
+		if h.Goal != "" {
+			text += ": " + h.Goal
+		}
+	}
 	if i := strings.Index(text, "\n\n"); i >= 0 {
 		text = text[:i]
 	}
@@ -73,4 +82,26 @@ func Intent(prompt string) string {
 		text = strings.TrimRight(Truncate(text, IntentRunes-1), " ") + "…"
 	}
 	return text
+}
+
+// terminalControl matches ANSI escape sequences (CSI and OSC) and the
+// characters that can rewrite or reorder a terminal line: C0 controls other
+// than tab and newline, DEL, C1 controls and bidirectional overrides.
+var terminalControl = regexp.MustCompile("\x1b\\[[0-?]*[ -/]*[@-~]|\x1b\\][^\x07\x1b]*(?:\x07|\x1b\\\\)?|[\x00-\x08\x0b-\x1f\x7f\u0080-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+
+// Printable removes terminal control sequences from text that somebody
+// else wrote, before it is printed.
+func Printable(s string) string {
+	return terminalControl.ReplaceAllString(s, "")
+}
+
+// Styled is Printable for text that Trace has colored: color and style
+// sequences stay, every other control sequence goes.
+func Styled(s string) string {
+	return terminalControl.ReplaceAllStringFunc(s, func(seq string) string {
+		if strings.HasPrefix(seq, "\x1b[") && strings.HasSuffix(seq, "m") {
+			return seq
+		}
+		return ""
+	})
 }

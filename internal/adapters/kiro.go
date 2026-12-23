@@ -18,7 +18,18 @@ type kiroAdapter struct {
 func (kiroAdapter) Name() string { return "kiro" }
 
 func (kiroAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "Kiro", Verification: Preview}
+	return Capabilities{
+		DisplayName: "Kiro",
+		Type:        Native,
+		Prompt:      Yes,
+		Tools:       Yes,
+		Reads:       Yes,
+		Response:    Yes,
+		Subagents:   No,
+		Usage:       No,
+		Snapshots:   Yes,
+		Limits:      "Covers Kiro CLI V3 only.",
+	}
 }
 
 func (kiroAdapter) HookAliases() []string { return []string{"kiro-global"} }

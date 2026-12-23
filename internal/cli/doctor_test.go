@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -96,6 +97,9 @@ func TestDoctorChecksRedactionKey(t *testing.T) {
 	if c := doctorChecks(t, root)["redaction key"]; !c.OK {
 		t.Fatalf("usable key flagged: %+v", c)
 	}
+	if runtime.GOOS == "windows" {
+		return // access control is not checked there
+	}
 	if err := os.Chmod(filepath.Join(home, "redaction.key"), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +137,11 @@ func TestDoctorHookExecutableMissingAndFix(t *testing.T) {
 		t.Fatal(err)
 	}
 	current := hookcmd.TracePath()
-	stale := strings.ReplaceAll(string(b), current+" hook", gone+" hook")
+	goneCommand := gone
+	if runtime.GOOS == "windows" {
+		goneCommand = `"` + gone + `"`
+	}
+	stale := strings.ReplaceAll(string(b), inJSON(current)+" hook", inJSON(goneCommand)+" hook")
 	if stale == string(b) {
 		t.Fatalf("hook command does not use %q: %s", current, b)
 	}
@@ -148,7 +156,7 @@ func TestDoctorHookExecutableMissingAndFix(t *testing.T) {
 		t.Fatalf("--fix did not repair: %+v", c)
 	}
 	b, err = os.ReadFile(settings)
-	if err != nil || strings.Contains(string(b), gone) || !strings.Contains(string(b), current+" hook claude-code Stop") {
+	if err != nil || strings.Contains(string(b), inJSON(gone)) || !strings.Contains(string(b), inJSON(current)+" hook claude-code Stop") {
 		t.Fatalf("settings after --fix: %s %v", b, err)
 	}
 }
@@ -275,4 +283,9 @@ func TestDoctorRecognizesUserLevelHooksConsistently(t *testing.T) {
 	if c := checks["hook executable"]; !c.OK {
 		t.Fatalf("hook executable failed for user-level Claude hooks: %+v", c)
 	}
+}
+
+// inJSON returns s as it appears inside a JSON string.
+func inJSON(s string) string {
+	return strings.TrimSuffix(strings.TrimPrefix(testpath.Quote(s), `"`), `"`)
 }

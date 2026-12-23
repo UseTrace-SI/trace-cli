@@ -45,6 +45,8 @@ type sessionSources struct {
 	// path changed) reports each call twice.
 	toolCalls map[toolCallKey]time.Time
 	process   func(event.Event) error
+	// settle returns when the hook events sent so far are processed.
+	settle func()
 }
 
 func newSessionSources(process func(event.Event) error) *sessionSources {
@@ -134,11 +136,16 @@ func (s *sessionSources) hook(ev event.Event) error {
 }
 
 // transcript receives the events of a session reader whose agent's hooks
-// supersede it.
+// supersede it. The end of a turn is always passed on: it does nothing if a
+// hook has reported it, and that hook can have been lost. Codex runs its hooks
+// before it writes the end, and they would come too late after it.
 func (s *sessionSources) transcript(ev event.Event) error {
+	if ev.Kind == event.TurnEnd && s.settle != nil {
+		s.settle()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.supersede[ev.Agent] && ev.AgentSessionID != "" && ev.Kind != event.TurnContext {
+	if s.supersede[ev.Agent] && ev.AgentSessionID != "" && ev.Kind != event.TurnContext && ev.Kind != event.TurnEnd {
 		key := sessionKey{ev.Agent, ev.AgentSessionID}
 		if at, ok := s.hookedAt[key]; ok && time.Since(at) <= hookedTTL && s.hooked[key][sessionSourceKey(ev)] {
 			return nil

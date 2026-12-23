@@ -17,7 +17,18 @@ type cursorAdapter struct {
 func (cursorAdapter) Name() string { return "cursor" }
 
 func (cursorAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "Cursor Agent", Verification: Preview}
+	return Capabilities{
+		DisplayName: "Cursor Agent",
+		Type:        Native,
+		Prompt:      Yes,
+		Tools:       Yes,
+		Reads:       Yes,
+		Response:    Yes,
+		Subagents:   Partial,
+		Usage:       Partial,
+		Snapshots:   Yes,
+		Limits:      "Records local workspaces with one folder. Cursor's cloud agents do not run user hooks.",
+	}
 }
 
 func (cursorAdapter) HookAliases() []string { return []string{"cursor-global"} }

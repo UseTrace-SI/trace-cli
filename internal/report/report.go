@@ -58,6 +58,9 @@ type Options struct {
 	Visit func(Line)
 	// NoDurability skips the durability check, which blames files at the tip.
 	NoDurability bool
+	// Merges also visits the lines that merge commits themselves add, such as
+	// the resolution of a conflict.
+	Merges bool
 }
 
 // Line is one line a commit added, as Build attributed it.
@@ -69,6 +72,10 @@ type Line struct {
 	// Verified is set for a line from recorded history or from a Trace note
 	// signed by a trusted key.
 	Verified bool
+	// Turn is the turn that wrote the line, or "". Inferred is set when the
+	// line was matched by content after Git rewrote its commit.
+	Turn     string
+	Inferred bool
 }
 
 // Range describes the commits a report read.
@@ -92,7 +99,8 @@ type Share struct {
 	AIPercent float64 `json:"ai_percent"`
 }
 
-func (s *Share) add(class string, n int) {
+// Add counts n lines of a contributor class.
+func (s *Share) Add(class string, n int) {
 	s.Total += n
 	switch class {
 	case AI:
@@ -158,20 +166,6 @@ type CommitShare struct {
 	Share
 }
 
-// CostSummary aggregates token usage and USD cost of recorded turns during
-// the report's commit window, plus derived unit costs per commit and per AI line.
-type CostSummary struct {
-	Turns            int     `json:"turns"`
-	TokensIn         int64   `json:"tokens_in"`
-	TokensOut        int64   `json:"tokens_out"`
-	CacheReadTokens  int64   `json:"cache_read_tokens,omitempty"`
-	CacheWriteTokens int64   `json:"cache_write_tokens,omitempty"`
-	ReasoningTokens  int64   `json:"reasoning_tokens,omitempty"`
-	TotalUSD         float64 `json:"total_usd"`
-	USDPerCommit     float64 `json:"usd_per_commit,omitempty"`
-	USDPerAILine     float64 `json:"usd_per_ai_line,omitempty"`
-}
-
 // Report is the result.
 type Report struct {
 	Range      Range        `json:"range"`
@@ -188,6 +182,9 @@ type Report struct {
 	Commits []CommitShare   `json:"commits"`
 	Notes   []string        `json:"notes,omitempty"`
 	aiLines map[aiKey][]int `json:"-"`
+	// turns are the ones that wrote AI lines in the range.
+	turns         map[string]*turnUse
+	unlinkedLines int
 }
 
 type aiKey struct{ commit, path string }
@@ -216,8 +213,8 @@ func ParseSince(v string, now time.Time) (time.Time, error) {
 	return t, nil
 }
 
-// classify maps an origin to a contributor class, agent and model.
-func classify(o attribution.Origin) (class, agent, model string) {
+// Classify maps an origin to a contributor class, agent and model.
+func Classify(o attribution.Origin) (class, agent, model string) {
 	if h := o.Imported; h != nil {
 		switch h.Contributor {
 		case "ai":
@@ -240,6 +237,13 @@ func classify(o attribution.Origin) (class, agent, model string) {
 	return AI, o.Agent, export.ModelID(o.Model)
 }
 
+// Inferred reports whether a line's origin is a conclusion instead of a
+// record: it was matched by content after Git rewrote its commit, or its change
+// is tied to the turn only by when it was made.
+func Inferred(o attribution.Origin) bool {
+	return o.Confidence == attribution.Inferred || (o.Imported != nil && (o.Imported.CarriedFrom != "" || o.Imported.Evidence != ""))
+}
+
 func evidence(e *Evidence, o attribution.Origin) {
 	switch h := o.Imported; {
 	case h == nil:
@@ -249,7 +253,7 @@ func evidence(e *Evidence, o attribution.Origin) {
 	default:
 		e.UnverifiedNotes++
 	}
-	if o.Confidence == attribution.Inferred || (o.Imported != nil && o.Imported.CarriedFrom != "") {
+	if Inferred(o) {
 		e.Inferred++
 	}
 }
@@ -321,7 +325,7 @@ func Build(root string, explain Explainer, opts Options) (*Report, error) {
 	}
 	r := &Report{Range: Range{Rev: opts.Rev, Tip: tip, Commits: len(shas), Truncated: truncated},
 		ByAgent: []Named{}, ByModel: []Named{}, ByPath: []PathShare{}, Durability: []Durability{},
-		Commits: []CommitShare{}, aiLines: map[aiKey][]int{}}
+		Commits: []CommitShare{}, aiLines: map[aiKey][]int{}, turns: map[string]*turnUse{}}
 	if !opts.Since.IsZero() {
 		r.Range.Since = opts.Since.UTC().Format(time.RFC3339)
 	}
@@ -363,14 +367,13 @@ func Build(root string, explain Explainer, opts Options) (*Report, error) {
 				paths[g] = ps
 			}
 			for i, o := range origins {
-				class, agent, model := classify(o)
+				class, agent, model := Classify(o)
 				if opts.Visit != nil && i < len(added) {
-					opts.Visit(Line{Commit: sha, Path: ch.Path, Line: added[i], Class: class, Agent: agent, Model: model,
-						Verified: o.Imported == nil || (o.Imported.Source == interop.SourceTraceNotes && o.Imported.Signature == "valid")})
+					opts.Visit(newLine(sha, ch.Path, added[i], o))
 				}
-				r.Lines.add(class, 1)
-				cs.add(class, 1)
-				ps.add(class, 1)
+				r.Lines.Add(class, 1)
+				cs.Add(class, 1)
+				ps.Add(class, 1)
 				if class != AI {
 					continue
 				}
@@ -380,6 +383,7 @@ func Build(root string, explain Explainer, opts Options) (*Report, error) {
 				}
 				models[model]++
 				evidence(&r.Evidence, o)
+				r.useTurn(o.Turn(), sha, ch.Path)
 				if i < len(added) {
 					k := aiKey{sha, ch.Path}
 					r.aiLines[k] = append(r.aiLines[k], added[i])
@@ -387,6 +391,11 @@ func Build(root string, explain Explainer, opts Options) (*Report, error) {
 			}
 		}
 		r.Commits = append(r.Commits, cs)
+	}
+	if opts.Merges && opts.Visit != nil {
+		if err := visitMerges(root, explain, opts); err != nil {
+			return nil, err
+		}
 	}
 	if len(shas) > 0 {
 		r.Range.Last = times[shas[0]].UTC().Format(time.RFC3339)
@@ -408,6 +417,45 @@ func Build(root string, explain Explainer, opts Options) (*Report, error) {
 		}
 	}
 	return r, nil
+}
+
+// visitMerges visits what the merge commits of the range add themselves. The
+// report's own figures leave them out, as they do for notes.
+func visitMerges(root string, explain Explainer, opts Options) error {
+	out, err := gitx.Output(root, "rev-list", "--merges", "--max-count="+strconv.Itoa(MaxCommits+1), "--end-of-options", opts.Rev, "--")
+	if err != nil {
+		return fmt.Errorf("listing merge commits: %w", err)
+	}
+	merges := strings.Fields(out)
+	if len(merges) > MaxCommits {
+		return fmt.Errorf("the range has more than %d merge commits", MaxCommits)
+	}
+	for _, sha := range merges {
+		files, err := export.MergeLines(root, sha)
+		if err != nil {
+			return fmt.Errorf("reading merge %s: %w", sha[:min(12, len(sha))], err)
+		}
+		for _, f := range files {
+			if !underPath(f.Path, opts.Path) {
+				continue
+			}
+			origins, err := explain(sha, f.Path, f.Lines)
+			if err != nil {
+				return fmt.Errorf("%s %s: %w", sha[:min(12, len(sha))], f.Path, err)
+			}
+			for i, o := range origins[:min(len(origins), len(f.Lines))] {
+				opts.Visit(newLine(sha, f.Path, f.Lines[i], o))
+			}
+		}
+	}
+	return nil
+}
+
+func newLine(sha, path string, line int, o attribution.Origin) Line {
+	class, agent, model := Classify(o)
+	return Line{Commit: sha, Path: path, Line: line, Class: class, Agent: agent, Model: model,
+		Verified: o.Imported == nil || (o.Imported.Source == interop.SourceTraceNotes && o.Imported.Signature == "valid"),
+		Turn:     o.Turn(), Inferred: Inferred(o)}
 }
 
 func named(counts map[string]int, total int) []Named {
@@ -557,54 +605,6 @@ func (r *Report) AddAcceptance(root string, db Querier, blobs *blob.Store, path 
 	a.Percent = percent(a.Committed, a.Generated)
 	r.Acceptance = a
 	r.Notes = append(r.Notes, "acceptance counts lines recorded turns added or changed from a week before the first commit to the last; a line rewritten in several turns counts each time")
-	return nil
-}
-
-// AddCost summarizes recorded turn tokens and USD cost across the commit
-// window (from a week before the first commit through the last), attaching
-// cost per commit and cost per committed AI line when data is present.
-func (r *Report) AddCost(db Querier) error {
-	if r.Range.First == "" {
-		return nil
-	}
-	first, err1 := time.Parse(time.RFC3339, r.Range.First)
-	last, err2 := time.Parse(time.RFC3339, r.Range.Last)
-	if err := errors.Join(err1, err2); err != nil {
-		return err
-	}
-	from := first.Add(-7 * 24 * time.Hour)
-	rows, err := db.Query(`SELECT COUNT(*),
-		COALESCE(SUM(tokens_in),0), COALESCE(SUM(tokens_out),0),
-		COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_write_tokens),0),
-		COALESCE(SUM(reasoning_tokens),0), COALESCE(SUM(cost_usd),0)
-		FROM turns WHERE started_at>=? AND started_at<=?
-		AND (COALESCE(tokens_in,0)>0 OR COALESCE(tokens_out,0)>0 OR COALESCE(cache_read_tokens,0)>0 OR COALESCE(cache_write_tokens,0)>0 OR COALESCE(cost_usd,0)>0)`,
-		from.UnixMilli(), last.Add(time.Second).UnixMilli())
-	if err != nil {
-		return fmt.Errorf("reading turn costs: %w", err)
-	}
-	defer rows.Close()
-	if !rows.Next() {
-		return rows.Err()
-	}
-	var c CostSummary
-	if err := rows.Scan(&c.Turns, &c.TokensIn, &c.TokensOut, &c.CacheReadTokens, &c.CacheWriteTokens, &c.ReasoningTokens, &c.TotalUSD); err != nil {
-		return err
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	if c.Turns == 0 {
-		return nil
-	}
-	c.TotalUSD = math.Round(c.TotalUSD*1_000_000) / 1_000_000
-	if c.TotalUSD > 0 && r.Range.Commits > 0 {
-		c.USDPerCommit = math.Round((c.TotalUSD/float64(r.Range.Commits))*1_000_000) / 1_000_000
-	}
-	if c.TotalUSD > 0 && r.Lines.AI > 0 {
-		c.USDPerAILine = math.Round((c.TotalUSD/float64(r.Lines.AI))*1_000_000) / 1_000_000
-	}
-	r.Cost = &c
 	return nil
 }
 

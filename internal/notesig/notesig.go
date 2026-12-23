@@ -80,7 +80,48 @@ func decode(note []byte) (map[string]any, error) {
 	if rec == nil {
 		return nil, errors.New("note is not a JSON object")
 	}
+	if err := uniqueNames(json.NewDecoder(bytes.NewReader(note))); err != nil {
+		return nil, err
+	}
 	return rec, nil
+}
+
+// uniqueNames rejects an object that has a name twice. The signature covers
+// the last of the two, while another reader can merge them or take the first,
+// and would then trust what was never signed.
+func uniqueNames(dec *json.Decoder) error {
+	token, err := dec.Token()
+	if err != nil {
+		return fmt.Errorf("parsing note: %w", err)
+	}
+	switch token {
+	case json.Delim('{'):
+		seen := map[string]bool{}
+		for dec.More() {
+			name, err := dec.Token()
+			if err != nil {
+				return fmt.Errorf("parsing note: %w", err)
+			}
+			key := fmt.Sprint(name)
+			if seen[key] {
+				return fmt.Errorf("note has the name %q twice", name)
+			}
+			seen[key] = true
+			if err := uniqueNames(dec); err != nil {
+				return err
+			}
+		}
+	case json.Delim('['):
+		for dec.More() {
+			if err := uniqueNames(dec); err != nil {
+				return err
+			}
+		}
+	default:
+		return nil
+	}
+	_, err = dec.Token() // the end of the object or list
+	return err
 }
 
 // canonical encodes v with object keys sorted, no insignificant whitespace,
@@ -105,13 +146,13 @@ func traceMetadata(rec map[string]any) (map[string]any, error) {
 }
 
 // signedBytes is the message a signature covers: the canonical record
-// without its signature.
-func signedBytes(rec map[string]any, meta map[string]any) ([]byte, any, error) {
-	sig, had := meta["signature"]
-	delete(meta, "signature")
+// without its signature, which is in holder, a part of the record.
+func signedBytes(rec, holder map[string]any) ([]byte, any, error) {
+	sig, had := holder["signature"]
+	delete(holder, "signature")
 	msg, err := canonical(rec)
 	if had {
-		meta["signature"] = sig
+		holder["signature"] = sig
 	}
 	return msg, sig, err
 }
@@ -127,15 +168,30 @@ func Sign(note []byte, key ed25519.PrivateKey) ([]byte, Signature, error) {
 	if err != nil {
 		return nil, Signature{}, err
 	}
-	delete(meta, "signature")
-	msg, _, err := signedBytes(rec, meta)
+	return sign(rec, meta, key)
+}
+
+// SignRecord is Sign for a JSON object that is no note. The signature is the
+// object's "signature" field.
+func SignRecord(record []byte, key ed25519.PrivateKey) ([]byte, error) {
+	rec, err := decode(record)
+	if err != nil {
+		return nil, err
+	}
+	out, _, err := sign(rec, rec, key)
+	return out, err
+}
+
+func sign(rec, holder map[string]any, key ed25519.PrivateKey) ([]byte, Signature, error) {
+	delete(holder, "signature")
+	msg, _, err := signedBytes(rec, holder)
 	if err != nil {
 		return nil, Signature{}, err
 	}
 	pub := key.Public().(ed25519.PublicKey)
 	sig := Signature{Algorithm: Algorithm, KeyID: KeyID(pub), PublicKey: base64.StdEncoding.EncodeToString(pub),
 		Value: base64.StdEncoding.EncodeToString(ed25519.Sign(key, msg))}
-	meta["signature"] = map[string]any{"alg": sig.Algorithm, "key_id": sig.KeyID, "public_key": sig.PublicKey, "value": sig.Value}
+	holder["signature"] = map[string]any{"alg": sig.Algorithm, "key_id": sig.KeyID, "public_key": sig.PublicKey, "value": sig.Value}
 	out, err := canonical(rec)
 	if err != nil {
 		return nil, Signature{}, err
@@ -149,6 +205,8 @@ type Result struct {
 	Status Status `json:"status"`
 	KeyID  string `json:"key_id,omitempty"`
 	Reason string `json:"reason,omitempty"`
+	// Key made a signature that matches. It is nil otherwise.
+	Key ed25519.PublicKey `json:"-"`
 }
 
 // Verify checks note's signature against the trusted keys.
@@ -161,7 +219,20 @@ func Verify(note []byte, trusted Trust) Result {
 	if err != nil {
 		return Result{Status: Invalid, Reason: err.Error()}
 	}
-	msg, raw, err := signedBytes(rec, meta)
+	return verify(rec, meta, trusted)
+}
+
+// VerifyRecord checks an object that SignRecord signed.
+func VerifyRecord(record []byte, trusted Trust) Result {
+	rec, err := decode(record)
+	if err != nil {
+		return Result{Status: Invalid, Reason: err.Error()}
+	}
+	return verify(rec, rec, trusted)
+}
+
+func verify(rec, holder map[string]any, trusted Trust) Result {
+	msg, raw, err := signedBytes(rec, holder)
 	if err != nil {
 		return Result{Status: Invalid, Reason: err.Error()}
 	}
@@ -186,13 +257,17 @@ func Verify(note []byte, trusted Trust) Result {
 		return Result{Status: Invalid, KeyID: id, Reason: "signature does not match the note"}
 	}
 	if !trusted.Has(pub) {
-		return Result{Status: UnknownKey, KeyID: id}
+		return Result{Status: UnknownKey, KeyID: id, Key: pub}
 	}
-	return Result{Status: Valid, KeyID: id}
+	return Result{Status: Valid, KeyID: id, Key: pub}
 }
 
 // Trust is a set of trusted public keys.
-type Trust struct{ keys map[string]bool }
+type Trust struct {
+	keys map[string]bool
+	// names holds what the list says about a key besides its ID.
+	names map[string]string
+}
 
 // Has reports whether pub is trusted.
 func (t Trust) Has(pub ed25519.PublicKey) bool { return t.keys[string(pub)] }
@@ -203,6 +278,15 @@ func (t *Trust) Add(pub ed25519.PublicKey) {
 		t.keys = map[string]bool{}
 	}
 	t.keys[string(pub)] = true
+}
+
+// Name is the comment that the list gives pub, such as its owner's name, or
+// else its key ID.
+func (t Trust) Name(pub ed25519.PublicKey) string {
+	if name := t.names[string(pub)]; name != "" {
+		return name
+	}
+	return KeyID(pub)
 }
 
 // Fingerprint changes whenever the set of trusted keys changes.
@@ -238,6 +322,12 @@ func ParseTrust(data []byte) (Trust, []error) {
 			continue
 		}
 		t.Add(pub)
+		if name := strings.Join(fields[2:], " "); name != "" && name != KeyID(pub) {
+			if t.names == nil {
+				t.names = map[string]string{}
+			}
+			t.names[string(pub)] = strings.TrimSpace(strings.TrimPrefix(name, KeyID(pub)))
+		}
 	}
 	if err := sc.Err(); err != nil {
 		problems = append(problems, err)
@@ -265,6 +355,20 @@ func RepositoryTrust(root string) (Trust, []error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		problems = append(problems, err)
 	}
+	t.addOwnKey()
+	return t, problems
+}
+
+// TeamTrust returns the keys whose word about a change counts: those that the
+// trusted branch lists, as far as it was fetched, plus this install's own. A
+// change that is checked out cannot add one, and a key that was taken off the
+// list does not count on older branches either.
+func TeamTrust(root string) (Trust, []error) {
+	tip, err := gitx.TrustedTip(root)
+	if err != nil { // there is no commit yet
+		return RepositoryTrust(root)
+	}
+	t, problems := CommittedTrust(root, tip)
 	t.addOwnKey()
 	return t, problems
 }

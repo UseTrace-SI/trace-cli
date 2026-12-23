@@ -13,7 +13,18 @@ type kimiAdapter struct {
 func (kimiAdapter) Name() string { return "kimi" }
 
 func (kimiAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "Kimi Code CLI", Verification: Preview}
+	return Capabilities{
+		DisplayName: "Kimi Code CLI",
+		Type:        Native,
+		Prompt:      Yes,
+		Tools:       Yes,
+		Reads:       Yes,
+		Response:    Yes,
+		Subagents:   Partial,
+		Usage:       No,
+		Snapshots:   Yes,
+		Limits:      "Edits made by subagents are credited to the parent's turn.",
+	}
 }
 
 func (kimiAdapter) ResolveHookRoot(c *HookCall) (string, error) {

@@ -20,26 +20,58 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/event"
 )
 
-// Verification records how far an integration has been checked against the
-// real agent; see the README's integration table.
-type Verification string
+// Type says how an integration learns what an agent does.
+type Type string
 
 const (
-	// Verified integrations passed live capture with the real agent.
-	Verified Verification = "verified"
-	// Preview integrations are covered by offline tests only.
-	Preview Verification = "preview"
+	// Native integrations hear from the agent itself, through its hooks,
+	// plugins, extensions or session files.
+	Native Type = "native"
+	// Bridge integrations are registered in the user's own code.
+	Bridge Type = "bridge"
+	// Launched integrations record the runs `trace run` starts.
+	Launched Type = "launcher"
+	// GitHooks is Trace's own Git hooks. It is not an agent.
+	GitHooks Type = "git"
 )
 
-// Capabilities is documentation metadata about an agent. No command prints
-// it, so it can never change CLI output; TestVerifiedAgentsMatchReadme
-// keeps the README's integration table consistent with it, and
-// docs/adding-an-agent.md asks new adapters to fill it in.
+// Support says how much of something an integration records.
+type Support string
+
+const (
+	Yes     Support = "yes"
+	Partial Support = "partial"
+	No      Support = "no"
+)
+
+// Capabilities states what an integration records. It holds no claim about
+// live checks: internal/capability takes those from acceptance records, so
+// an adapter cannot call itself verified.
 type Capabilities struct {
 	// DisplayName is the agent's product name.
 	DisplayName string
-	// Verification is the live-coverage status of the integration.
-	Verification Verification
+	Type        Type
+	// Prompt is the text the user sent for a turn.
+	Prompt Support
+	// Tools is the tools a turn used. Partial has no file paths, so the
+	// turn's files come from a scan of the working tree.
+	Tools Support
+	// Reads is the files the agent read.
+	Reads Support
+	// Response is the agent's answer.
+	Response Support
+	// Subagents is work done by agents the main agent started. Partial
+	// credits it to the parent's turn.
+	Subagents Support
+	// Usage is the tokens a turn used. Partial depends on the agent
+	// sending them.
+	Usage Support
+	// Snapshots is one snapshot for each turn. Partial integrations send
+	// events through a queue or asynchronously, so a turn can be missed or
+	// include changes of the next one.
+	Snapshots Support
+	// Limits is the most important limit, one sentence.
+	Limits string
 }
 
 // Adapter is one agent integration. Every adapter receives hook callbacks;
@@ -206,8 +238,10 @@ type SessionReader interface {
 
 // TranscriptTurn is what an agent's transcript adds to a finished turn.
 type TranscriptTurn struct {
-	// Prompt recovers the user prompt when the hook did not record one.
+	// Prompt recovers the user prompt when the hook did not record one, and
+	// PromptAt is when it was sent, in Unix milliseconds, if known.
 	Prompt    string
+	PromptAt  int64
 	Reasoning string
 	ToolCalls string
 	FilesRead string
@@ -216,7 +250,12 @@ type TranscriptTurn struct {
 	WrittenPaths []string
 	// HasCommand records an unknown-path tool edit when the turn has none,
 	// since a command may have changed any file.
-	HasCommand       bool
+	HasCommand bool
+	// Calls are the turn's file-changing tool calls and when each ran. They
+	// account for changes whose hook never arrived. AllCalls is set when none
+	// can be missing.
+	Calls            []ToolCall
+	AllCalls         bool
 	TokensIn         int64
 	TokensOut        int64
 	CacheReadTokens  int64
@@ -225,20 +264,42 @@ type TranscriptTurn struct {
 	CostUSD          float64
 	// Model is the model the transcript names for the turn, or "".
 	Model string
+	// Finished is set when the transcript shows that the agent completed the
+	// turn, Running when a tool call had not returned. LastAt is when it wrote
+	// its last record of the turn. They tell of an end that no hook reported.
+	Finished, Running bool
+	LastAt            int64
+}
+
+// ToolCall is one tool call recorded in a transcript, in Unix milliseconds.
+// Path is relative to the worktree, and empty for a command.
+type ToolCall struct {
+	Path     string
+	From, To int64
+}
+
+// ChangeReporter is an agent that reports every tool call that can change
+// files. A file that changes during its turn outside those calls was changed
+// by something else.
+type ChangeReporter interface {
+	Adapter
+	ReportsEveryChange() bool
 }
 
 // TranscriptReader is an agent whose hook events carry a transcript path
 // that the engine reads when a turn ends.
 type TranscriptReader interface {
 	Adapter
-	// TranscriptStart is called when a turn starts: the prompt the
-	// transcript records (empty keeps the hook's prompt) and the offset
-	// at which the turn's part of the transcript begins.
-	TranscriptStart(path string) (prompt string, offset int64)
+	// TranscriptStart is called for a turn that started at a time, in Unix
+	// milliseconds: the prompt the transcript records (empty keeps the
+	// hook's prompt) and the offset at which the turn's part of the
+	// transcript begins. It is not before from, where the last one ended.
+	TranscriptStart(path string, from, at int64) (prompt string, offset int64)
 	// ReadTranscript reads the turn from offset and returns the next
-	// offset. The transcript is best effort: on failure it returns what it
+	// offset. A request made after until, when the turn was over, begins the
+	// next one. The transcript is best effort: on failure it returns what it
 	// recovered and offset unchanged.
-	ReadTranscript(path string, offset int64, root string) (TranscriptTurn, int64)
+	ReadTranscript(path string, offset, until int64, root string) (TranscriptTurn, int64)
 	// ResponseInReasoning reports whether the final assistant text of the
 	// turn-end event is appended to the reasoning when the transcript lacks
 	// it.
@@ -250,7 +311,7 @@ type TranscriptReader interface {
 // truncation or compaction does not double-count earlier turns.
 type CursorTranscriptReader interface {
 	TranscriptReader
-	ReadTranscriptCursor(path string, offset int64, lastEntryID, root string) (TranscriptTurn, int64, string)
+	ReadTranscriptCursor(path string, offset, until int64, lastEntryID, root string) (TranscriptTurn, int64, string)
 }
 
 // InstallEvidence is a file whose content shows that an agent's project
@@ -301,6 +362,27 @@ func (c *HookCall) Body() ([]byte, error) {
 	}
 	c.body, c.read = b, true
 	return b, nil
+}
+
+// DecodeHook converts a callback into Trace events. An agent that finishes a
+// turn says so before its session ends, so a turn that is still open when the
+// session ends was cut short. A subagent's session is its only turn.
+func DecodeHook(a Adapter, c *HookCall, body []byte, root string) ([]event.Event, error) {
+	events, err := a.DecodeHook(c, body, root)
+	if err != nil {
+		return nil, err
+	}
+	for i := range events {
+		if events[i].Kind != event.TurnEnd || events[i].SubagentID != "" {
+			continue
+		}
+		for _, later := range events[i+1:] {
+			if later.Kind == event.SessionEnd && later.AgentSessionID == events[i].AgentSessionID {
+				events[i].Interrupted = true
+			}
+		}
+	}
+	return events, nil
 }
 
 // Hooks provides the defaults of the hook methods: no aliases, the working
@@ -409,5 +491,5 @@ type genericAdapter struct {
 
 func (a genericAdapter) Name() string { return a.name }
 func (genericAdapter) Capabilities() Capabilities {
-	return Capabilities{Verification: Preview}
+	return Capabilities{}
 }

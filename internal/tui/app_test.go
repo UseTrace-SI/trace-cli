@@ -448,7 +448,7 @@ func TestGuidedFormsOpenAndSubmitWithoutDeadEndUsageToasts(t *testing.T) {
 	svc := newFakeService()
 	app := New(svc, Options{StartWorkspace: WsHub, Width: 120, Height: 32})
 
-	for _, cmdName := range []string{"/why", "/impact", "/remember", "/review", "/resume", "/trail create", "/pull", "/rewind", "/fork"} {
+	for _, cmdName := range []string{"/explain", "/why", "/impact", "/remember", "/review", "/resume", "/trail create", "/pull", "/rewind", "/fork"} {
 		app.Overlay = OverlayNone
 		app.Form = nil
 		app.ExecuteSlashCommand(cmdName)
@@ -457,12 +457,44 @@ func TestGuidedFormsOpenAndSubmitWithoutDeadEndUsageToasts(t *testing.T) {
 		}
 	}
 
+	// Explain a line, first without and then with its conversation.
+	for _, tc := range []struct{ conversation, want string }{{"", "explain internal/auth.go:42"}, {" ", "explain internal/auth.go:42 --conversation"}} {
+		app.ChangedFiles = nil
+		app.ExecuteSlashCommand("/explain")
+		for _, r := range "internal/auth.go:42" {
+			app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		}
+		app.Update(tea.KeyMsg{Type: tea.KeyTab})
+		if tc.conversation != "" {
+			app.Update(tea.KeyMsg{Type: tea.KeySpace})
+		}
+		_, cmd := app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		if cmd == nil {
+			t.Fatal("expected explain command on form submit")
+		}
+		cmd()
+		if call, ok := svc.runner.lastCall(); !ok || call.Binary != "" || strings.Join(call.Args, " ") != tc.want {
+			t.Fatalf("explain runs %+v; want %q", call, tc.want)
+		}
+	}
+	// The same with the line in the command, and the line of the changed file as a suggestion.
+	_, cmd := app.ExecuteSlashCommand("/explain main.go:3 --rev HEAD~1")
+	cmd()
+	if call, _ := svc.runner.lastCall(); strings.Join(call.Args, " ") != "explain main.go:3 --rev HEAD~1" {
+		t.Fatalf("explain runs %+v", call)
+	}
+	app.ChangedFiles = []string{"cmd/main.go"}
+	app.ExecuteSlashCommand("/explain")
+	if got := app.Form.Value("position"); got != "cmd/main.go:1" {
+		t.Fatalf("suggested line = %q", got)
+	}
+
 	// Submit /remember guided form with scope -> invokes trace-brain remember --scope ...
 	app.ExecuteSlashCommand("/remember")
 	for _, r := range "Use bounded queries" {
 		app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
 	}
-	_, cmd := app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, cmd = app.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	if cmd == nil {
 		t.Fatal("expected remember command on form submit")
 	}
@@ -702,7 +734,7 @@ func TestRegressionGraphSubcommandsAndReportFormat(t *testing.T) {
 		if cmd == nil {
 			t.Fatalf("%s returned nil cmd", tc.slash)
 		}
-		cmd()
+		app.Update(cmd())
 		call, ok := svc.runner.lastCall()
 		if !ok || call.Binary != "trace-graph" || !strings.HasSuffix(strings.Join(call.Args, " "), tc.wantTail) {
 			t.Fatalf("%s invoked %+v, want tail %q", tc.slash, call, tc.wantTail)
@@ -745,31 +777,31 @@ func TestRegressionBrainThreeWordCommandsAndConsolidateForm(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("/brain consolidate scan returned nil cmd")
 	}
-	cmd()
+	app.Update(cmd())
 	if call, _ := svc.runner.lastCall(); call.Binary != "trace-brain" || !strings.HasSuffix(strings.Join(call.Args, " "), "consolidate scan") {
 		t.Fatalf("/brain consolidate scan invoked %+v", call)
 	}
 
 	// 2. 3-word `/brain documents list` supplies --root <repo>, and honors explicit --root override without duplicating.
 	_, cmd = app.ExecuteSlashCommand("/brain documents list")
-	cmd()
+	app.Update(cmd())
 	if call, _ := svc.runner.lastCall(); call.Binary != "trace-brain" || !strings.HasSuffix(strings.Join(call.Args, " "), "documents list --root "+svc.root) {
 		t.Fatalf("/brain documents list invoked %+v", call)
 	}
 	_, cmd = app.ExecuteSlashCommand("/brain documents list --root /custom/docs")
-	cmd()
+	app.Update(cmd())
 	if call, _ := svc.runner.lastCall(); strings.Count(strings.Join(call.Args, " "), "--root") != 1 || !strings.Contains(strings.Join(call.Args, " "), "--root /custom/docs") {
 		t.Fatalf("/brain documents list override invoked %+v", call)
 	}
 
 	// 3. `/brain consolidate` defaults to review, while `/brain consolidate apply p1` forwards args.
 	_, cmd = app.ExecuteSlashCommand("/brain consolidate")
-	cmd()
+	app.Update(cmd())
 	if call, _ := svc.runner.lastCall(); !strings.HasSuffix(strings.Join(call.Args, " "), "consolidate review") {
 		t.Fatalf("/brain consolidate invoked %+v", call)
 	}
 	_, cmd = app.ExecuteSlashCommand("/brain consolidate apply p1")
-	cmd()
+	app.Update(cmd())
 	if call, _ := svc.runner.lastCall(); !strings.HasSuffix(strings.Join(call.Args, " "), "consolidate apply p1") {
 		t.Fatalf("/brain consolidate apply p1 invoked %+v", call)
 	}
@@ -808,7 +840,7 @@ func TestRegressionBrainThreeWordCommandsAndConsolidateForm(t *testing.T) {
 		if cmd == nil {
 			t.Fatalf("submitting consolidate %s form returned nil cmd", tc.action)
 		}
-		cmd()
+		app.Update(cmd())
 		if call, _ := svc.runner.lastCall(); call.Binary != "trace-brain" || !strings.HasSuffix(strings.Join(call.Args, " "), "consolidate "+tc.action+" -- prop-7") {
 			t.Fatalf("consolidate %s submit invoked %+v", tc.action, call)
 		}

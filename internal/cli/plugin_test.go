@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/UseTrace-SI/trace-cli/internal/fakebin"
 	"github.com/spf13/cobra"
 )
 
@@ -40,6 +41,10 @@ func writePlugin(t *testing.T, dir, name, marker string, mode os.FileMode) {
 	script := "#!/bin/sh\necho plugin \"$@\"\n"
 	if marker != "" {
 		script += "echo ran > '" + marker + "'\n"
+	}
+	if mode&0100 != 0 {
+		fakebin.Script(t, dir, name, script)
+		return
 	}
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(script), mode); err != nil {
 		t.Fatal(err)

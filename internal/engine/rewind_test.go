@@ -390,7 +390,7 @@ func TestNewlyExcludedPathIsNotRecordedAsDeleted(t *testing.T) {
 	if err := reopened.RecordChanges([]string{"app.txt"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := reopened.recordChanges(nil, true, nil); err != nil {
+	if err := reopened.CatchUp(); err != nil {
 		t.Fatal(err)
 	}
 	var npmrcOps, appOps int
@@ -402,5 +402,43 @@ func TestNewlyExcludedPathIsNotRecordedAsDeleted(t *testing.T) {
 	}
 	if npmrcOps != 0 || appOps == 0 {
 		t.Fatalf("ops: .npmrc %d (want 0), app.txt %d (want >0)", npmrcOps, appOps)
+	}
+}
+
+// History recorded on a Mac keeps modes such as 0755, which Windows cannot
+// store: the restored file reads back as 0666 and must still count as the
+// rewind's own result, while a real edit must not.
+func TestUndoRewindIgnoresPermissionsWindowsCannotKeep(t *testing.T) {
+	defer func(keeps bool) { keepsPermissions = keeps }(keepsPermissions)
+	before := manifest.Manifest{"run.sh": {Hash: "old", Mode: 0755}}
+	after := manifest.Manifest{"run.sh": {Hash: "new", Mode: 0644}}
+	for _, tc := range []struct {
+		name    string
+		keeps   bool
+		current manifest.Entry
+		changed int
+		fails   bool
+	}{
+		{"restored on Windows", false, manifest.Entry{Hash: "new", Mode: 0666}, 1, false},
+		{"already undone on Windows", false, manifest.Entry{Hash: "old", Mode: 0666}, 0, false},
+		{"edited on Windows", false, manifest.Entry{Hash: "mine", Mode: 0666}, 0, true},
+		{"made read-only on Windows", false, manifest.Entry{Hash: "new", Mode: 0444}, 0, true},
+		{"deleted on Windows", false, manifest.Entry{}, 0, true},
+		{"permissions changed on Unix", true, manifest.Entry{Hash: "new", Mode: 0666}, 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			keepsPermissions = tc.keeps
+			current := manifest.Manifest{}
+			if tc.current != (manifest.Entry{}) {
+				current["run.sh"] = tc.current
+			}
+			next, changed, err := undoRewindPaths(current, before, after)
+			if (err != nil) != tc.fails || len(changed) != tc.changed {
+				t.Fatalf("changed = %v, err = %v", changed, err)
+			}
+			if tc.changed == 1 && next["run.sh"] != before["run.sh"] {
+				t.Fatalf("next = %+v", next)
+			}
+		})
 	}
 }

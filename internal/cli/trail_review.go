@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -14,7 +15,7 @@ import (
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
-	"github.com/UseTrace-SI/trace-cli/internal/oplog"
+	"github.com/UseTrace-SI/trace-cli/internal/gitx"
 	"github.com/UseTrace-SI/trace-cli/internal/review"
 	"github.com/spf13/cobra"
 )
@@ -54,12 +55,16 @@ type trailFinding struct {
 	// grouping keys of `trail stats`.
 	Rule  string `json:"rule,omitempty"`
 	Agent string `json:"agent,omitempty"`
+	// ClosedHead is the commit that was checked out when a person closed it,
+	// and Reason is why.
+	ClosedHead string `json:"closed_head,omitempty"`
+	Reason     string `json:"reason,omitempty"`
 }
 
 // trailFindingID is the stable identity of a line-anchored finding: its path,
 // start line and normalized title. Severity, reviewer wording and the end of
-// the range are left out, so re-reviewing a finding updates its record (and
-// keeps a resolved or dismissed status) instead of creating a new one.
+// the range are left out, so re-reviewing a finding updates its record instead
+// of creating a new one.
 func trailFindingID(f review.Finding) string {
 	h := sha256.New()
 	io.WriteString(h, "trail-finding-v1\x00")
@@ -140,11 +145,25 @@ func trailFindingAgent(f review.Finding, agents []string) string {
 	}
 }
 
-// attachTrailFindings records structured review findings under a trail. An
-// existing finding keeps its status, except that an addressed finding returns
-// to open when the new review reports it again; its text, severity, rule,
-// agent and review evidence are refreshed.
-func attachTrailFindings(e *engine.Engine, trailID string, findings []review.Finding, metadata trailReviewMetadata) ([]trailFinding, error) {
+// reportedAgain says whether a review of the commit reviewed shows that a
+// closed finding was not fixed. A person who dismissed it said that it needs
+// no fix. One who resolved it had seen the commit closed_head and all before
+// it, so only a review of something else tells news.
+func reportedAgain(root string, f trailFinding, reviewed string) bool {
+	switch f.Status {
+	case "addressed":
+		return true
+	case "resolved":
+		return reviewed != "" && f.ClosedHead != "" && reviewed != f.ClosedHead && !gitx.IsAncestor(root, reviewed, f.ClosedHead)
+	}
+	return false
+}
+
+// attachTrailFindings records structured review findings under a trail. Their
+// text, severity, rule, agent and review evidence are refreshed. An existing
+// finding keeps its status, unless this review shows that it was not fixed:
+// see reportedAgain. reopened names those.
+func attachTrailFindings(e *engine.Engine, trailID string, findings []review.Finding, metadata trailReviewMetadata) (attached []trailFinding, reopened []string, err error) {
 	now := time.Now().UnixMilli()
 	reviewHead, repository, pullNumber := "", "", int64(0)
 	if metadata.revision != nil {
@@ -155,10 +174,10 @@ func attachTrailFindings(e *engine.Engine, trailID string, findings []review.Fin
 	}
 	tx, err := e.DB.Begin()
 	if err != nil {
-		return nil, fmt.Errorf("recording trail findings: %w", err)
+		return nil, nil, fmt.Errorf("recording trail findings: %w", err)
 	}
 	defer tx.Rollback()
-	attached := make([]trailFinding, 0, len(findings))
+	attached = make([]trailFinding, 0, len(findings))
 	seen := map[string]bool{}
 	for _, f := range findings {
 		findingID := trailFindingID(f)
@@ -169,32 +188,40 @@ func attachTrailFindings(e *engine.Engine, trailID string, findings []review.Fin
 		summary := e.Redactor.Text(f.Title)
 		rule := trailFindingRule(metadata.rules, f.File)
 		agent := trailFindingAgent(f, metadata.agents)
+		old, err := loadTrailFinding(tx, trailID, findingID)
+		if err != nil && !errors.As(err, new(noFinding)) {
+			return nil, nil, err
+		}
+		again := err == nil && reportedAgain(e.Root, old, reviewHead)
+		if again {
+			reopened = append(reopened, findingID)
+		}
 		if _, err := tx.Exec(`INSERT INTO trail_findings(trail_id,finding_id,severity,summary,file,line,status,review_head,review_repository,review_pull_number,rule,agent)
 VALUES(?,?,?,?,?,?,'open',?,?,?,?,?)
 ON CONFLICT(trail_id,finding_id) DO UPDATE SET
   severity=excluded.severity, summary=excluded.summary, file=excluded.file, line=excluded.line,
   review_head=excluded.review_head, review_repository=excluded.review_repository, review_pull_number=excluded.review_pull_number,
   rule=excluded.rule, agent=excluded.agent,
-  status=CASE WHEN trail_findings.status='addressed' THEN 'open' ELSE trail_findings.status END,
-  addressed_head=CASE WHEN trail_findings.status='addressed' THEN '' ELSE trail_findings.addressed_head END,
-  addressed_at=CASE WHEN trail_findings.status='addressed' THEN 0 ELSE trail_findings.addressed_at END`,
-			trailID, findingID, f.Severity, summary, f.File, f.StartLine, reviewHead, repository, pullNumber, rule, agent); err != nil {
-			return nil, fmt.Errorf("recording finding %s: %w", findingID, err)
+  status=CASE WHEN ?12 THEN 'open' ELSE status END,
+  addressed_head=CASE WHEN ?12 THEN '' ELSE addressed_head END, addressed_at=CASE WHEN ?12 THEN 0 ELSE addressed_at END,
+  closed_head=CASE WHEN ?12 THEN '' ELSE closed_head END, reason=CASE WHEN ?12 THEN '' ELSE reason END`,
+			trailID, findingID, f.Severity, summary, f.File, f.StartLine, reviewHead, repository, pullNumber, rule, agent, again); err != nil {
+			return nil, nil, fmt.Errorf("recording finding %s: %w", findingID, err)
 		}
 		stored, err := loadTrailFinding(tx, trailID, findingID)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		attached = append(attached, stored)
 	}
 	// Reading a trail puts it in review unless it was already finished.
 	if _, err := tx.Exec("UPDATE trails SET updated_at=?, status=CASE WHEN status='open' THEN 'review' ELSE status END WHERE id=?", now, trailID); err != nil {
-		return nil, fmt.Errorf("updating trail: %w", err)
+		return nil, nil, fmt.Errorf("updating trail: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("recording trail findings: %w", err)
+		return nil, nil, fmt.Errorf("recording trail findings: %w", err)
 	}
-	return attached, nil
+	return attached, reopened, nil
 }
 
 // rowQuerier is satisfied by *sql.DB and *sql.Tx. Findings are read back
@@ -205,7 +232,7 @@ type rowQuerier interface {
 }
 
 const trailFindingColumns = `finding_id,severity,summary,COALESCE(file,''),COALESCE(line,0),status,
-review_head,review_repository,review_pull_number,addressed_head,addressed_at,rule,agent`
+review_head,review_repository,review_pull_number,addressed_head,addressed_at,rule,agent,closed_head,reason`
 
 // loadTrailFinding reads one stored finding, telling a mistyped ID apart from
 // an empty result.
@@ -213,9 +240,9 @@ func loadTrailFinding(q rowQuerier, trailID, findingID string) (trailFinding, er
 	f := trailFinding{FindingID: findingID}
 	err := q.QueryRow(`SELECT `+trailFindingColumns+` FROM trail_findings WHERE trail_id=? AND finding_id=?`,
 		trailID, findingID).Scan(&f.FindingID, &f.Severity, &f.Summary, &f.File, &f.Line, &f.Status,
-		&f.ReviewHead, &f.ReviewRepository, &f.ReviewPullNumber, &f.AddressedHead, &f.AddressedAt, &f.Rule, &f.Agent)
+		&f.ReviewHead, &f.ReviewRepository, &f.ReviewPullNumber, &f.AddressedHead, &f.AddressedAt, &f.Rule, &f.Agent, &f.ClosedHead, &f.Reason)
 	if err == sql.ErrNoRows {
-		return f, fmt.Errorf("finding %s not found in trail %s", findingID, trailID)
+		return f, noFinding{trailID, findingID}
 	}
 	if err != nil {
 		return f, fmt.Errorf("reading trail finding: %w", err)
@@ -243,7 +270,7 @@ COALESCE(file,''),COALESCE(line,0),finding_id`
 	for rows.Next() {
 		var f trailFinding
 		if err := rows.Scan(&f.FindingID, &f.Severity, &f.Summary, &f.File, &f.Line, &f.Status,
-			&f.ReviewHead, &f.ReviewRepository, &f.ReviewPullNumber, &f.AddressedHead, &f.AddressedAt, &f.Rule, &f.Agent); err != nil {
+			&f.ReviewHead, &f.ReviewRepository, &f.ReviewPullNumber, &f.AddressedHead, &f.AddressedAt, &f.Rule, &f.Agent, &f.ClosedHead, &f.Reason); err != nil {
 			return nil, err
 		}
 		findings = append(findings, f)
@@ -302,6 +329,9 @@ type trailReviewReport struct {
 	HeadStep       int64          `json:"head_step"`
 	FindingsSource string         `json:"findings_source,omitempty"`
 	Findings       []trailFinding `json:"findings"`
+	// Reopened names findings that were closed and that this review found
+	// again.
+	Reopened []string `json:"reopened,omitempty"`
 }
 
 // trailReviewCommand reuses `trace review` (its flags, target selection and
@@ -317,7 +347,8 @@ func trailReviewCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		Short: "Review changes and attach structured findings to a trail",
 		Long: "Run the same review as `trace review` (whose flags this command accepts) and attach " +
 			"the consolidated structured findings to a trail. Re-reviewing updates a finding's text " +
-			"and keeps its status. The trail's step range is not changed.",
+			"and keeps its status, but one that was resolved is open again when a review of a later " +
+			"commit still reports it. The trail's step range is not changed.",
 		RunE: func(c *cobra.Command, args []string) error {
 			trailID := args[0]
 			root, err := initializedRoot(*repoPath)
@@ -383,7 +414,7 @@ func trailReviewCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			if report.Criteria != nil {
 				rules = report.Criteria.Rules
 			}
-			attached, err := attachTrailFindings(e, trailID, findings, trailReviewMetadata{
+			attached, reopened, err := attachTrailFindings(e, trailID, findings, trailReviewMetadata{
 				revision: report.Revision, rules: rules, agents: agents,
 			})
 			if err != nil {
@@ -398,7 +429,7 @@ func trailReviewCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				if err := json.NewEncoder(c.OutOrStdout()).Encode(trailReviewReport{
 					TrailID: trailID, Title: trail.Title, Goal: trail.Goal, Status: trail.Status,
 					BaseStep: trail.BaseStep, HeadStep: trail.HeadStep,
-					FindingsSource: report.FindingsSource, Findings: attached,
+					FindingsSource: report.FindingsSource, Findings: attached, Reopened: reopened,
 				}); err != nil {
 					return err
 				}
@@ -425,6 +456,11 @@ func trailReviewCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				}
 				if err := printTrailFindings(c.OutOrStdout(), attached); err != nil {
 					return err
+				}
+				for _, id := range reopened {
+					if _, err := fmt.Fprintf(c.OutOrStdout(), "%s was closed; this review still finds it, so it is open again.\n", id); err != nil {
+						return err
+					}
 				}
 			}
 			if reviewErr != nil {
@@ -508,16 +544,21 @@ func trailFindingsCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 
 // trailFindingCommand changes the lifecycle of one finding.
 func trailFindingCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
-	cmd := &cobra.Command{Use: "finding", Short: "Change the lifecycle of a trail finding"}
+	cmd := &cobra.Command{Use: "finding", Short: "List, show or close a trail's findings"}
+	list := trailFindingsCommand(repoPath, jsonOutput)
+	cmd.AddCommand(under(list, "list <trail>", ""), trailFindingShowCommand(repoPath, jsonOutput))
 	for _, action := range []struct{ use, status, short string }{
 		{"resolve", "resolved", "Mark a finding resolved"},
 		{"dismiss", "dismissed", "Dismiss a finding"},
+		{"reopen", "open", "Open a closed finding again"},
 	} {
-		action := action
+		var reason string
 		sub := &cobra.Command{
 			Use:   action.use + " <trail> <finding-id>",
 			Args:  cobra.ExactArgs(2),
 			Short: action.short,
+			Long: action.short + ". Trace notes the commit that is checked out. The finding can be one that a teammate shared; " +
+				"`trace evidence push` tells the others.",
 			RunE: func(c *cobra.Command, args []string) error {
 				root, err := initializedRoot(*repoPath)
 				if err != nil {
@@ -528,52 +569,10 @@ func trailFindingCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 					return err
 				}
 				defer e.Close()
-				f, err := loadTrailFinding(e.DB.DB, args[0], args[1])
+				change, err := setFindingStatus(c.Context(), e, action.use, action.status, args[0], args[1], reason)
 				if err != nil {
 					return err
 				}
-				if f.Status != action.status {
-					tx, err := e.DB.Begin()
-					if err != nil {
-						return err
-					}
-					defer tx.Rollback()
-					findingKey := map[string]any{"trail_id": args[0], "finding_id": args[1]}
-					beforeFinding, err := oplog.SnapshotRow(c.Context(), tx, "trail_findings", findingKey)
-					if err != nil {
-						return err
-					}
-					beforeTrail, err := oplog.SnapshotRow(c.Context(), tx, "trails", map[string]any{"id": args[0]})
-					if err != nil {
-						return err
-					}
-					if _, err := tx.Exec("UPDATE trail_findings SET status=? WHERE trail_id=? AND finding_id=?", action.status, args[0], args[1]); err != nil {
-						return fmt.Errorf("updating finding: %w", err)
-					}
-					if _, err := tx.Exec("UPDATE trails SET updated_at=? WHERE id=?", time.Now().UnixMilli(), args[0]); err != nil {
-						return fmt.Errorf("updating trail: %w", err)
-					}
-					afterFinding, err := oplog.SnapshotRow(c.Context(), tx, "trail_findings", findingKey)
-					if err != nil {
-						return err
-					}
-					afterTrail, err := oplog.SnapshotRow(c.Context(), tx, "trails", map[string]any{"id": args[0]})
-					if err != nil {
-						return err
-					}
-					if err := recordChanges(c.Context(), tx, "trail finding "+action.use, "finding "+args[1]+" in "+args[0]+": "+f.Status+" -> "+action.status,
-						[]oplog.RowChange{
-							oplog.Change("trail_findings", []string{"trail_id", "finding_id"}, beforeFinding, afterFinding),
-							oplog.Change("trails", []string{"id"}, beforeTrail, afterTrail),
-						}); err != nil {
-						return err
-					}
-					if err := tx.Commit(); err != nil {
-						return err
-					}
-				}
-				change := trailFindingLifecycle{TrailID: args[0], FindingID: args[1], PreviousStatus: f.Status,
-					Status: action.status, Changed: f.Status != action.status, Unchanged: f.Status == action.status}
 				if *jsonOutput {
 					return json.NewEncoder(c.OutOrStdout()).Encode(change)
 				}
@@ -581,10 +580,11 @@ func trailFindingCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 					_, err = fmt.Fprintf(c.OutOrStdout(), "Finding %s in trail %s is already %s. Nothing changed.\n", args[1], args[0], action.status)
 					return err
 				}
-				_, err = fmt.Fprintf(c.OutOrStdout(), "Finding %s in trail %s: %s -> %s\n", args[1], args[0], f.Status, action.status)
+				_, err = fmt.Fprintf(c.OutOrStdout(), "Finding %s in trail %s: %s -> %s\n", args[1], args[0], change.PreviousStatus, action.status)
 				return err
 			},
 		}
+		sub.Flags().StringVar(&reason, "reason", "", "why, in your words; it is part of the finding's history")
 		cmd.AddCommand(sub)
 	}
 	cmd.AddCommand(trailFindingAddressCommand(repoPath, jsonOutput), trailFindingResolveGitHubCommand(repoPath, jsonOutput))

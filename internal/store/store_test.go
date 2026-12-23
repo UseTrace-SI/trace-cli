@@ -114,7 +114,7 @@ func TestOpenTwice(t *testing.T) {
 		if err := db.QueryRow("SELECT count(*) FROM schema_version").Scan(&n); err != nil {
 			t.Fatal(err)
 		}
-		if n != 30 {
+		if n != 34 {
 			t.Fatalf("schema versions: %d", n)
 		}
 		if err := db.QueryRow("SELECT count(*) FROM pragma_table_info('spans')").Scan(&n); err != nil || n != 12 {
@@ -132,10 +132,10 @@ func TestOpenTwice(t *testing.T) {
 		if err := db.QueryRow("SELECT count(*) FROM pragma_table_info('rewind_plans')").Scan(&n); err != nil || n != 4 {
 			t.Fatalf("rewind plans table: %d, %v", n, err)
 		}
-		if err := db.QueryRow("SELECT count(*) FROM pragma_table_info('trail_findings')").Scan(&n); err != nil || n != 14 {
+		if err := db.QueryRow("SELECT count(*) FROM pragma_table_info('trail_findings')").Scan(&n); err != nil || n != 16 {
 			t.Fatalf("trail findings table: %d, %v", n, err)
 		}
-		if err := db.QueryRow("SELECT count(*) FROM pragma_table_info('trail_evals')").Scan(&n); err != nil || n != 11 {
+		if err := db.QueryRow("SELECT count(*) FROM pragma_table_info('trail_evals')").Scan(&n); err != nil || n != 13 {
 			t.Fatalf("trail evals table: %d, %v", n, err)
 		}
 		if err := db.QueryRow("SELECT count(*) FROM pragma_table_info('commits') WHERE name IN ('patch_id','rewrite_kind','rewritten_from','attribution')").Scan(&n); err != nil || n != 4 {

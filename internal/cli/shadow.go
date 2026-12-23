@@ -11,7 +11,7 @@ import (
 
 func shadowCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	cmd := &cobra.Command{Use: "shadow", Short: "Manage shadow branches for in-session rewind"}
-	cmd.AddCommand(&cobra.Command{Use: "start <name>", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
+	cmd.AddCommand(&cobra.Command{Use: "start <name>", Short: "Create a shadow branch at the current commit", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
 		root, err := rootFromFlag(*repoPath)
 		if err != nil {
 			return err
@@ -22,7 +22,7 @@ func shadowCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		_, err = fmt.Fprintf(c.OutOrStdout(), "created shadow branch trace/shadow/%s\n", args[0])
 		return err
 	}})
-	cmd.AddCommand(&cobra.Command{Use: "list", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
+	cmd.AddCommand(&cobra.Command{Use: "list", Short: "List shadow branches", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
 		root, err := rootFromFlag(*repoPath)
 		if err != nil {
 			return err
@@ -36,7 +36,7 @@ func shadowCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}
 		return nil
 	}})
-	cmd.AddCommand(&cobra.Command{Use: "delete <name>", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
+	cmd.AddCommand(&cobra.Command{Use: "delete <name>", Short: "Delete a shadow branch", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
 		root, err := rootFromFlag(*repoPath)
 		if err != nil {
 			return err
@@ -47,7 +47,7 @@ func shadowCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		_, err = fmt.Fprintf(c.OutOrStdout(), "deleted shadow branch trace/shadow/%s\n", args[0])
 		return err
 	}})
-	cmd.AddCommand(&cobra.Command{Use: "restore <name> <dest>", Args: cobra.ExactArgs(2), RunE: func(c *cobra.Command, args []string) error {
+	cmd.AddCommand(&cobra.Command{Use: "restore <name> <dest>", Short: "Restore a shadow branch into a folder", Args: cobra.ExactArgs(2), RunE: func(c *cobra.Command, args []string) error {
 		root, err := rootFromFlag(*repoPath)
 		if err != nil {
 			return err

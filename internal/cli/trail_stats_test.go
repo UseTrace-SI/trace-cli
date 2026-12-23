@@ -152,7 +152,7 @@ func TestAttachTrailFindingsStoresAttribution(t *testing.T) {
 		if err := e.DB.QueryRow("SELECT id FROM trails").Scan(&trailID); err != nil {
 			t.Fatal(err)
 		}
-		attached, err := attachTrailFindings(e, trailID, []review.Finding{{
+		attached, _, err := attachTrailFindings(e, trailID, []review.Finding{{
 			File: "internal/api.go", StartLine: 3, Severity: "high", Title: "Unchecked error", Reviewers: []string{"codex"},
 		}}, trailReviewMetadata{
 			rules:  []reviewRuleSource{{Scope: "**"}, {Scope: "internal/**"}},

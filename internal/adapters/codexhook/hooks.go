@@ -1,8 +1,11 @@
 package codexhook
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/adapters/codex"
@@ -32,13 +35,19 @@ func Uninstall(home string) error {
 
 type payload struct {
 	SessionID            string `json:"session_id"`
+	TurnID               string `json:"turn_id"`
+	Model                string `json:"model"`
+	CWD                  string `json:"cwd"`
 	Prompt               string `json:"prompt"`
 	LastAssistantMessage string `json:"last_assistant_message"`
 	TranscriptPath       string `json:"transcript_path"`
 	ToolName             string `json:"tool_name"`
+	ToolUseID            string `json:"tool_use_id"`
 	ToolInput            struct {
 		FilePath string `json:"file_path"`
 		Path     string `json:"path"`
+		// Command is the patch of apply_patch and the command line of Bash.
+		Command any `json:"command"`
 	} `json:"tool_input"`
 }
 
@@ -47,7 +56,8 @@ func Parse(name string, body []byte, root string) ([]event.Event, error) {
 	if err := json.Unmarshal(body, &p); err != nil {
 		return nil, fmt.Errorf("parsing Codex hook: %w", err)
 	}
-	ev := event.Event{Agent: "codex", AgentSessionID: p.SessionID, Worktree: root, At: time.Now().UnixMilli(), TranscriptPath: p.TranscriptPath}
+	ev := event.Event{Agent: "codex", AgentSessionID: p.SessionID, Worktree: root, At: time.Now().UnixMilli(), TranscriptPath: p.TranscriptPath,
+		AgentTurnID: p.TurnID, Model: p.Model}
 	switch name {
 	case "SessionStart":
 		ev.Kind = event.SessionStart
@@ -55,20 +65,30 @@ func Parse(name string, body []byte, root string) ([]event.Event, error) {
 		ev.Kind, ev.Prompt = event.TurnStart, p.Prompt
 	case "PostToolUse":
 		switch p.ToolName {
-		case "Write", "Edit", "apply_patch", "Bash", "exec_command":
+		case "Write", "Edit", "apply_patch", "Bash", "exec_command", "write_stdin":
 			ev.Kind = event.ToolEdit
 		case "Read":
 			ev.Kind = event.FileRead
 		default:
-			return nil, nil
+			if !strings.HasPrefix(p.ToolName, "mcp__") {
+				return nil, nil
+			}
+			ev.Kind = event.ToolEdit
 		}
-		ev.ToolName = p.ToolName
+		ev.ToolName, ev.ToolUseID = p.ToolName, p.ToolUseID
 		path := p.ToolInput.FilePath
 		if path == "" {
 			path = p.ToolInput.Path
 		}
 		if path != "" {
 			ev.Paths = []string{path}
+		} else if patch, ok := p.ToolInput.Command.(string); ok && p.ToolName == "apply_patch" {
+			ev.Paths = codex.PatchPaths(patch)
+		}
+		for i, path := range ev.Paths {
+			if !filepath.IsAbs(path) {
+				ev.Paths[i] = filepath.Join(cmp.Or(p.CWD, root), path)
+			}
 		}
 	case "Stop":
 		// A failed or unobserved tool can have written files before the hook.
@@ -88,7 +108,7 @@ func Parse(name string, body []byte, root string) ([]event.Event, error) {
 		// Request a fallback scan before closing the interrupted turn.
 		ev.Kind = event.ToolEdit
 		end := ev
-		end.Kind = event.TurnEnd
+		end.Kind, end.Interrupted = event.TurnEnd, true
 		return []event.Event{ev.Sanitized(), end.Sanitized()}, nil
 	case "SessionEnd":
 		ev.Kind = event.SessionEnd

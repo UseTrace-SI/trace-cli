@@ -2,13 +2,14 @@ package cli
 
 import (
 	"bytes"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
+	"github.com/UseTrace-SI/trace-cli/internal/platform"
+	"github.com/UseTrace-SI/trace-cli/internal/testpath"
 )
 
 func runImport(t *testing.T, root string, args ...string) (string, error) {
@@ -108,12 +109,12 @@ func TestImportContinueGlobalStoreKeepsThisWorkspace(t *testing.T) {
 		root = real
 	}
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testpath.SetHome(t, home)
 	dir := filepath.Join(home, ".continue", "sessions")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	here := (&url.URL{Scheme: "file", Path: filepath.ToSlash(root)}).String()
+	here := platform.FileURI(root, "")
 	write := func(name, body string) {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {

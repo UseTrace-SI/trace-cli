@@ -55,10 +55,11 @@ A repository recorded only through user-level hooks (`trace setup` or
 | `list_checkpoints` | The local checkpoints (steps) |
 | `get_turn` | One turn and the files it changed |
 | `get_messages` | The conversation messages of a session |
-| `get_timeline` | The fine-grained edit timeline with turn and agent attribution |
+| `get_timeline` | The fine-grained edit timeline with turn and agent attribution. For the next page, pass back the `cursor` and `cursor_id` of the answer; without them it was the last page |
 | `search_history` | Matches in turn text, messages and edited paths. It accepts the same `query`, `scope` and `edited_path` inputs as `trace search`, and is the history-only alias for `search(source="history")` |
 | `search` | Unified search over recorded history, saved memories and the code map. `source` selects `all` (default), `history`, `memory`, `code` or a comma-separated set, and `limit` caps each source. Every source reports `ok`, `unavailable` (with a reason) or `error`, and results keep the source's native kind and IDs |
-| `why_line` | The edit responsible for a line, as `trace why` |
+| `why_line` | The edit responsible for a line, as `trace why`. `rev` asks about the file in a commit |
+| `explain_line` | Why a line is there, as [`trace explain`](cli.md#why-a-line-is-there): author and evidence, request, edit, commit, callers, tests, checks, findings and ways to take it back, and what is not known. It never holds messages. `rev` asks about the file in a commit |
 | `get_ai_attribution` | A per-agent summary of attribution: operations, files touched, turns, tokens (including cache/reasoning) and cost |
 | `get_session_tree` | Parent-child subagent session hierarchy, execution spans, rolled-up tokens/cost and stuck-loop warnings |
 | `list_comments` | Anchored review comments |

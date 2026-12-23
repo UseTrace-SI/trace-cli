@@ -16,17 +16,22 @@ import (
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
+	"github.com/UseTrace-SI/trace-cli/internal/evidence"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
+	"github.com/UseTrace-SI/trace-cli/internal/notesig"
 	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 	"github.com/UseTrace-SI/trace-cli/internal/repo"
 	"github.com/UseTrace-SI/trace-cli/internal/store"
+	"github.com/UseTrace-SI/trace-cli/internal/testreport"
 )
 
 type importReport struct {
 	Schema   int   `json:"history_schema"`
 	Imported int64 `json:"imported"`
 	Skipped  int64 `json:"skipped"`
+	// RefusedEvidence counts shared statements that were left out, by reason.
+	RefusedEvidence map[string]int `json:"refused_evidence,omitempty"`
 }
 
 func maintenanceLock(root string) (func(), error) {
@@ -98,6 +103,8 @@ func importKeyColumns(table string) []string {
 	switch table {
 	case "commits":
 		return []string{"sha"}
+	case "evidence":
+		return []string{"signer", "id"}
 	case "trail_findings":
 		return []string{"trail_id", "finding_id"}
 	default:
@@ -174,6 +181,31 @@ func (r stepRemap) destinationStep(ctx context.Context, table, key string, id an
 	return next, err
 }
 
+// noteLate remembers an added row for the next upload, which may already be
+// past its place.
+func noteLate(late store.LateRows, table string, cols []string, values []any) error {
+	value := func(name string) any {
+		if i := slices.Index(cols, name); i >= 0 {
+			return values[i]
+		}
+		return nil
+	}
+	switch {
+	case table == "commits":
+		sha, ok := value("sha").(string)
+		at, ok2 := value("at").(int64)
+		if !ok || !ok2 {
+			return fmt.Errorf("importing commits: a commit without its hash or time")
+		}
+		late.AddCommit(at, sha)
+	case slices.Contains(store.HistoryTables, table) || table == "context_snapshots":
+		if id, ok := value("id").(string); ok {
+			late.Add(table, id)
+		}
+	}
+	return nil
+}
+
 // mergeHistory validates the source before writes, reserves the destination
 // writer and commits all rows together. Source blobs are immutable and verified
 // before publication; a failed merge may leave only harmless unreferenced blobs.
@@ -232,8 +264,11 @@ func mergeHistory(ctx context.Context, root, source string) (importReport, error
 	if _, err = write.ExecContext(ctx, "PRAGMA defer_foreign_keys=ON"); err != nil {
 		return report, err
 	}
+	trust, _ := notesig.TeamTrust(root)
+	shared := evidence.NewReader(write, trust)
 	remap := stepRemap{tx: write, steps: map[string]map[int64]int64{}, shifted: map[string]bool{}}
 	kept := map[string]bool{}
+	late := store.LateRows{}
 	objects := &historyObjects{source: filepath.Join(filepath.Dir(source), "objects"), destination: filepath.Join(root, ".trace", "objects")}
 	for _, table := range store.ImportTables() {
 		if len(available[table]) == 0 {
@@ -262,6 +297,18 @@ func mergeHistory(ctx context.Context, root, source string) (importReport, error
 		if oversized != 0 {
 			return report, fmt.Errorf("source %s contains a row exceeding 16 MiB", table)
 		}
+		if table == "evidence" {
+			// Two copies of a statement can differ in how they came here, and
+			// changing one would break its signature.
+			got, err := evidence.Merge(ctx, write, shared, read)
+			if err != nil {
+				return report, err
+			}
+			report.Imported += int64(got.Added)
+			report.Skipped += int64(got.Known)
+			report.RefusedEvidence = got.Refused
+			continue
+		}
 		order := ""
 		if stepColumns[table]["seq"] == table && slices.Contains(cols, "seq") {
 			order = " ORDER BY seq"
@@ -284,11 +331,15 @@ func mergeHistory(ctx context.Context, root, source string) (importReport, error
 				return report, err
 			}
 			for i, col := range cols {
+				text, ok := values[i].(string)
+				if !ok {
+					continue
+				}
 				switch col {
-				case "prompt", "reasoning", "tool_calls", "files_read", "detail", "content", "body", "title", "actor":
-					if text, ok := values[i].(string); ok {
-						values[i] = (redact.Redactor{}).Text(text)
-					}
+				case "prompt", "reasoning", "tool_calls", "files_read", "detail", "content", "body", "title", "actor", "goal", "summary", "name", "command":
+					values[i] = (redact.Redactor{}).Text(text)
+				case "results":
+					values[i] = redactedResults(text)
 				}
 			}
 			for i, col := range cols {
@@ -334,6 +385,12 @@ func mergeHistory(ctx context.Context, root, source string) (importReport, error
 				return report, err
 			}
 			report.Imported += n
+			if n > 0 {
+				if err := noteLate(late, table, cols, values); err != nil {
+					rows.Close()
+					return report, err
+				}
+			}
 			if n == 0 {
 				existing := make([]any, len(cols))
 				pointers := make([]any, len(cols))
@@ -381,13 +438,43 @@ func mergeHistory(ctx context.Context, root, source string) (importReport, error
 			return report, err
 		}
 	}
+	// Now that the findings are here too, they follow what others said.
+	if _, err := evidence.Receive(ctx, write, shared, "", nil, evidence.Rules{Again: true}); err != nil {
+		return report, err
+	}
 	if err := copyHistoryObjects(ctx, read, filepath.Join(filepath.Dir(source), "objects"), filepath.Join(root, ".trace", "objects"), kept); err != nil {
+		return report, err
+	}
+	if err := late.Record(ctx, write); err != nil {
 		return report, err
 	}
 	if err := write.Commit(); err != nil {
 		return report, fmt.Errorf("committing imported history: %w", err)
 	}
 	return report, nil
+}
+
+// redactedResults masks secrets in the names of stored tests. Results that
+// cannot be read are dropped, which leaves an eval without a test report. Text
+// without a secret stays as it is, so that a second import finds the same row.
+func redactedResults(text string) string {
+	reports, err := testreport.Unpack(text)
+	if err != nil {
+		return ""
+	}
+	masked := false
+	testreport.Map(reports, func(name string) string {
+		clean := (redact.Redactor{}).Text(name)
+		masked = masked || clean != name
+		return clean
+	})
+	if !masked {
+		return text
+	}
+	if text, err = testreport.Pack(reports); err != nil {
+		return ""
+	}
+	return text
 }
 
 // historyObjects opens the source and destination object stores on first

@@ -150,6 +150,45 @@ func TestObserverTurns(t *testing.T) {
 	}
 }
 
+// A turn is interrupted unless the agent answered the prompt.
+func TestHowATurnEnded(t *testing.T) {
+	const prompt = `{"jsonrpc":"2.0","id":2,"method":"session/prompt","params":{"sessionId":"s","prompt":[]}}`
+	type msg = struct {
+		dir  Direction
+		line string
+	}
+	for name, tc := range map[string]struct {
+		last        []msg
+		interrupted bool
+	}{
+		"answered":                  {[]msg{{FromAgent, `{"jsonrpc":"2.0","id":2,"result":{"stopReason":"end_turn"}}`}}, false},
+		"answered without a reason": {[]msg{{FromAgent, `{"jsonrpc":"2.0","id":2,"result":{}}`}}, false},
+		"cancelled":                 {[]msg{{FromAgent, `{"jsonrpc":"2.0","id":2,"result":{"stopReason":"cancelled"}}`}}, true},
+		"failed":                    {[]msg{{FromAgent, `{"jsonrpc":"2.0","id":2,"error":{"code":-32603,"message":"boom"}}`}}, true},
+		"the agent went away":       {nil, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			events := observe(t, 0, append([]msg{
+				{FromClient, `{"jsonrpc":"2.0","id":1,"method":"session/new","params":{"cwd":"/w"}}`},
+				{FromAgent, `{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}`},
+				{FromClient, prompt},
+			}, tc.last...))
+			ends := 0
+			for _, ev := range events {
+				if ev.Kind == event.TurnEnd {
+					ends++
+					if ev.Interrupted != tc.interrupted {
+						t.Errorf("interrupted: %t, want %t", ev.Interrupted, tc.interrupted)
+					}
+				}
+			}
+			if ends != 1 {
+				t.Errorf("%d turn ends in %s", ends, kinds(events))
+			}
+		})
+	}
+}
+
 func TestObserverResynchronizesAfterGap(t *testing.T) {
 	var got []event.Event
 	o := newObserver("acp:test", time.Now, func(string, ...any) {})

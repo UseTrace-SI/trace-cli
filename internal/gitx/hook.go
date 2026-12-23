@@ -146,6 +146,12 @@ func installHook(root string, h hookSpec) error {
 	if err != nil {
 		return err
 	}
+	if !inWorktree {
+		// A hook that is a link into the project is a file of the project too.
+		if inWorktree, err = linkedIntoWorktree(root, p); err != nil {
+			return err
+		}
+	}
 	if inWorktree {
 		return &ManualHookError{Hooks: []ManualHook{{Path: p, Block: h.block()}}}
 	}
@@ -220,6 +226,9 @@ func uninstallHook(root string, h hookSpec) error {
 		return err
 	}
 	if inWorktree, err := hookInWorktree(root, p); err != nil || inWorktree {
+		return err
+	}
+	if linked, err := linkedIntoWorktree(root, p); err != nil || linked {
 		return err
 	}
 	current, err := os.ReadFile(p)
@@ -316,6 +325,31 @@ func hookInWorktree(root, hookPath string) (bool, error) {
 		return false, err
 	}
 	return !within(gitDir, dir) && within(worktree, dir), nil
+}
+
+// linkedIntoWorktree reports whether the hook itself is a symlink to a file of
+// the worktree, which changing the hook would change.
+func linkedIntoWorktree(root, hookPath string) (bool, error) {
+	info, err := os.Lstat(hookPath)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		return false, err
+	}
+	target, err := os.Readlink(hookPath)
+	if err != nil {
+		return false, err
+	}
+	if !filepath.IsAbs(target) {
+		// Relative to the directory the link is really in.
+		dir, err := existingPath(filepath.Dir(hookPath))
+		if err != nil {
+			return false, err
+		}
+		target = filepath.Join(dir, target)
+	}
+	return hookInWorktree(root, target)
 }
 
 // existingPath resolves symlinks in the longest existing prefix of p.

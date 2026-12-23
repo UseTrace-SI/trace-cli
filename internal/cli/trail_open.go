@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/UseTrace-SI/trace-cli/internal/checks"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
 	"github.com/spf13/cobra"
@@ -145,7 +146,7 @@ func resolveTrailBranchAndStart(ctx context.Context, e *engine.Engine, root stri
 	return candidate, startRef, nil
 }
 
-func buildTrailBriefMarkdown(e *engine.Engine, detail trailDetail, evals []trailEval, branch string) string {
+func buildTrailBriefMarkdown(e *engine.Engine, detail trailDetail, evals []checks.Eval, branch string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Trail %s: %s\n\n", detail.ID, e.Redactor.Text(detail.Title))
 	fmt.Fprintf(&b, "- **Kind:** %s\n", detail.Kind)
@@ -289,7 +290,7 @@ func trailOpenCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			if err := addExclude(worktreeDir); err != nil {
 				return err
 			}
-			evals, err := queryTrailEvals(e.DB.DB, detail.ID)
+			evals, err := checks.List(c.Context(), e.DB, detail.ID)
 			if err != nil {
 				return err
 			}

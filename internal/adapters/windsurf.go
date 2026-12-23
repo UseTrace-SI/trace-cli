@@ -16,7 +16,18 @@ type windsurfAdapter struct {
 func (windsurfAdapter) Name() string { return "windsurf" }
 
 func (windsurfAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "Windsurf Cascade", Verification: Preview}
+	return Capabilities{
+		DisplayName: "Windsurf Cascade",
+		Type:        Native,
+		Prompt:      Yes,
+		Tools:       Yes,
+		Reads:       Yes,
+		Response:    Yes,
+		Subagents:   No,
+		Usage:       No,
+		Snapshots:   Partial,
+		Limits:      "Cascade sends its response asynchronously, so a turn can close late.",
+	}
 }
 
 func (windsurfAdapter) HookAliases() []string { return []string{"windsurf-global"} }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/adapters/hookcmd"
+	"github.com/UseTrace-SI/trace-cli/internal/adapters/hookconfig"
 	"github.com/UseTrace-SI/trace-cli/internal/event"
 )
 
@@ -119,16 +120,18 @@ func Setup(home string, remove bool) error {
 			if text[start:end] == block.String() {
 				return nil
 			}
-			return os.WriteFile(p, []byte(text[:start]+block.String()+text[end:]), 0600)
+			return hookconfig.WriteFile(p, []byte(text[:start]+block.String()+text[end:]))
 		}
-		if start > 0 && text[start-1] == '\n' {
+		// Setup put a newline in front. When that ended the user's last line and
+		// something follows the block by now, two lines would become one.
+		if start > 0 && text[start-1] == '\n' && (end == len(text) || strings.HasSuffix(text[:start], "\n\n")) {
 			start--
 		}
 		text = text[:start] + text[end:]
 		if text == "" {
 			return os.Remove(p)
 		}
-		return os.WriteFile(p, []byte(text), 0600)
+		return hookconfig.WriteFile(p, []byte(text))
 	}
 	merged, handled, err := mergeExistingHooks(text, remove)
 	if err != nil {
@@ -138,7 +141,7 @@ func Setup(home string, remove bool) error {
 		if merged == text {
 			return nil
 		}
-		return os.WriteFile(p, []byte(merged), 0600)
+		return hookconfig.WriteFile(p, []byte(merged))
 	}
 	if remove {
 		return nil
@@ -153,7 +156,7 @@ func Setup(home string, remove bool) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
 		return fmt.Errorf("creating Poolside config directory: %w", err)
 	}
-	if err := os.WriteFile(p, []byte(text), 0600); err != nil {
+	if err := hookconfig.WriteFile(p, []byte(text)); err != nil {
 		return fmt.Errorf("writing Poolside settings: %w", err)
 	}
 	return nil

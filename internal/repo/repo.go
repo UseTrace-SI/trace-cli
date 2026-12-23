@@ -1,6 +1,7 @@
 package repo
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -12,12 +13,26 @@ import (
 func FindRoot(cwd string) (string, error) {
 	out, err := exec.Command("git", "-C", cwd, "rev-parse", "--show-toplevel").Output()
 	if err != nil {
-		return "", fmt.Errorf("not inside a git repository: %w", err)
+		return "", rootError(err)
 	}
 	// Git prints the path with forward slashes on every system; the root is
 	// kept in the form of the system so that it compares equal to the paths
 	// FindWorktreeRoot and path/filepath produce.
 	return filepath.FromSlash(strings.TrimSpace(string(out))), nil
+}
+
+// rootError explains why Git named no repository. Other reasons than being
+// outside of one, such as a directory of another owner, need Git's own words.
+func rootError(err error) error {
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		return fmt.Errorf("running git: %w", err)
+	}
+	reason, _, _ := strings.Cut(strings.TrimSpace(string(exit.Stderr)), "\n")
+	if reason == "" || strings.Contains(reason, "not a git repository") {
+		return errors.New("not inside a git repository; run this in one, or pass --repo PATH")
+	}
+	return fmt.Errorf("git cannot open the repository: %s", strings.TrimPrefix(reason, "fatal: "))
 }
 
 // FindWorktreeRoot locates a normal Git worktree without launching Git. It is

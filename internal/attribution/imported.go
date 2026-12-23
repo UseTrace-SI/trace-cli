@@ -58,6 +58,9 @@ type ImportedOrigin struct {
 	// from. A carried line is inferred: it was matched by content after a
 	// squash or rebase merge, not recorded at this commit.
 	CarriedFrom string `json:"carried_from,omitempty"`
+	// Evidence is set when the note says the line was tied to the turn only by
+	// when it changed: while a command or, more loosely, the turn was running.
+	Evidence string `json:"evidence,omitempty"`
 	// Intent is the turn's one-line intent, when the note carries it.
 	Intent string `json:"intent,omitempty"`
 }
@@ -80,7 +83,7 @@ func canUseImported(v verdict) bool {
 
 func importedOrigin(h *interop.Hint, line int) *ImportedOrigin {
 	return &ImportedOrigin{Source: h.Source, Commit: h.Commit, Path: h.Path, Line: line,
-		Contributor: h.Contributor, Tool: h.Tool, Model: h.Model, Session: h.Session, Signature: h.Signature, Signer: h.Signer, CarriedFrom: h.CarriedFrom, Intent: h.Intent}
+		Contributor: h.Contributor, Tool: h.Tool, Model: h.Model, Session: h.Session, Signature: h.Signature, Signer: h.Signer, CarriedFrom: h.CarriedFrom, Evidence: h.Evidence, Intent: h.Intent}
 }
 
 func (r *resolver) importedAt(file commitFile, lines []int) ([]interop.LineHint, error) {

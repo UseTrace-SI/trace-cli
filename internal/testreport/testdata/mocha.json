@@ -1,0 +1,120 @@
+{
+ "stats": {
+  "suites": 2,
+  "tests": 5,
+  "passes": 2,
+  "pending": 2,
+  "failures": 1,
+  "start": "2026-12-22T23:34:38.655Z",
+  "end": "2026-12-22T23:34:38.664Z",
+  "duration": 9
+ },
+ "tests": [
+  {
+   "title": "stands alone",
+   "fullTitle": "stands alone",
+   "file": "/home/runner/work/shop/shop/moc/pay.test.js",
+   "duration": 0,
+   "currentRetry": 0,
+   "speed": "fast",
+   "err": {}
+  },
+  {
+   "title": "doubles > once",
+   "fullTitle": "pay retry doubles > once",
+   "file": "/home/runner/work/shop/shop/moc/pay.test.js",
+   "duration": 0,
+   "currentRetry": 0,
+   "speed": "fast",
+   "err": {}
+  },
+  {
+   "title": "later",
+   "fullTitle": "pay retry later",
+   "file": "/home/runner/work/shop/shop/moc/pay.test.js",
+   "currentRetry": 0,
+   "err": {}
+  },
+  {
+   "title": "one day",
+   "fullTitle": "pay retry one day",
+   "file": "/home/runner/work/shop/shop/moc/pay.test.js",
+   "currentRetry": 0,
+   "err": {}
+  },
+  {
+   "title": "is broken",
+   "fullTitle": "pay retry is broken",
+   "file": "/home/runner/work/shop/shop/moc/pay.test.js",
+   "duration": 5,
+   "currentRetry": 0,
+   "err": {
+    "stack": "AssertionError [ERR_ASSERTION]: 2 == 3\n    at Context.<anonymous> (moc/pay.test.js:8:29)\n    at process.processImmediate (node:internal/timers:484:21)",
+    "message": "2 == 3",
+    "generatedMessage": true,
+    "name": "AssertionError",
+    "code": "ERR_ASSERTION",
+    "actual": "2",
+    "expected": "3",
+    "operator": "==",
+    "diff": "simple"
+   }
+  }
+ ],
+ "pending": [
+  {
+   "title": "later",
+   "fullTitle": "pay retry later",
+   "file": "/home/runner/work/shop/shop/moc/pay.test.js",
+   "currentRetry": 0,
+   "err": {}
+  },
+  {
+   "title": "one day",
+   "fullTitle": "pay retry one day",
+   "file": "/home/runner/work/shop/shop/moc/pay.test.js",
+   "currentRetry": 0,
+   "err": {}
+  }
+ ],
+ "failures": [
+  {
+   "title": "is broken",
+   "fullTitle": "pay retry is broken",
+   "file": "/home/runner/work/shop/shop/moc/pay.test.js",
+   "duration": 5,
+   "currentRetry": 0,
+   "err": {
+    "stack": "AssertionError [ERR_ASSERTION]: 2 == 3\n    at Context.<anonymous> (moc/pay.test.js:8:29)\n    at process.processImmediate (node:internal/timers:484:21)",
+    "message": "2 == 3",
+    "generatedMessage": true,
+    "name": "AssertionError",
+    "code": "ERR_ASSERTION",
+    "actual": "2",
+    "expected": "3",
+    "operator": "==",
+    "diff": "simple"
+   }
+  }
+ ],
+ "passes": [
+  {
+   "title": "stands alone",
+   "fullTitle": "stands alone",
+   "file": "/home/runner/work/shop/shop/moc/pay.test.js",
+   "duration": 0,
+   "currentRetry": 0,
+   "speed": "fast",
+   "err": {}
+  },
+  {
+   "title": "doubles > once",
+   "fullTitle": "pay retry doubles > once",
+   "file": "/home/runner/work/shop/shop/moc/pay.test.js",
+   "duration": 0,
+   "currentRetry": 0,
+   "speed": "fast",
+   "err": {}
+  }
+ ]
+}

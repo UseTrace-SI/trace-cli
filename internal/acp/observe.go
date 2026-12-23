@@ -363,8 +363,11 @@ func (o *observer) response(id string, p pending, result json.RawMessage, failed
 			StopReason string `json:"stopReason"`
 		}
 		_ = json.Unmarshal(result, &r)
-		if failed {
+		switch {
+		case failed:
 			r.StopReason = "error"
+		case r.StopReason == "":
+			r.StopReason = "end_turn"
 		}
 		o.endTurn(p.sessionID, s, r.StopReason)
 	}
@@ -556,6 +559,8 @@ func (o *observer) endTurn(sessionID string, s *session, stopReason string) {
 	}
 	ev := base
 	ev.Kind = event.TurnEnd
+	// Without a stop reason the turn is closed because something else began.
+	ev.Interrupted = stopReason == "" || stopReason == "cancelled" || stopReason == "error"
 	o.send(ev)
 }
 

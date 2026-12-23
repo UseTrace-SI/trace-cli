@@ -77,7 +77,7 @@ func LatestPrompt(path string) (string, int64, error) {
 	var offset, latest int64
 	var prompt string
 	for {
-		line, err := transcriptio.ReadBoundedLine(reader, transcriptio.MaxLineBytes)
+		line, size, err := transcriptio.NextLine(reader)
 		if err == io.EOF {
 			break
 		}
@@ -89,7 +89,7 @@ func LatestPrompt(path string) (string, int64, error) {
 			latest = offset
 			prompt = userRequest(step.Content)
 		}
-		offset += int64(len(line))
+		offset += size
 	}
 	if prompt == "" {
 		return "", offset, nil
@@ -132,14 +132,14 @@ func ReadTranscript(path string, offset int64, root string) (TranscriptContext, 
 	var calls []ToolCall
 	readFiles, writtenFiles := map[string]bool{}, map[string]bool{}
 	for {
-		line, err := transcriptio.ReadBoundedLine(reader, transcriptio.MaxLineBytes)
+		line, size, err := transcriptio.NextLine(reader)
 		if err == io.EOF { // Retry a partial final record later.
 			break
 		}
 		if err != nil {
 			return result, offset, fmt.Errorf("reading Antigravity transcript: %w", err)
 		}
-		offset += int64(len(line))
+		offset += size
 		var step transcriptStep
 		if json.Unmarshal(line, &step) != nil || step.Status != "DONE" {
 			continue

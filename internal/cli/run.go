@@ -342,11 +342,11 @@ func runCommandWithJSON(repoPath *string, jsonOutput *bool, registerJSON bool) *
 				}
 			}
 			process := exec.Command(path, agentArgs...)
-			process.Stdin, process.Stdout, process.Stderr = c.InOrStdin(), c.OutOrStdout(), c.ErrOrStderr()
+			process.Stdin, process.Stdout, process.Stderr = c.InOrStdin(), childOutput(c.OutOrStdout()), c.ErrOrStderr()
 			var output boundedOutput
-			if started && runner.RunCapturesOutput() && !characterDevice(c.OutOrStdout()) && !characterDevice(c.ErrOrStderr()) {
+			if started && runner.RunCapturesOutput() && !characterDevice(childOutput(c.OutOrStdout())) && !characterDevice(c.ErrOrStderr()) {
 				var outputMu sync.Mutex
-				process.Stdout = synchronizedWriter{mu: &outputMu, w: io.MultiWriter(c.OutOrStdout(), &output)}
+				process.Stdout = synchronizedWriter{mu: &outputMu, w: io.MultiWriter(childOutput(c.OutOrStdout()), &output)}
 				process.Stderr = synchronizedWriter{mu: &outputMu, w: c.ErrOrStderr()}
 			}
 			if *repoPath != "" && rootErr == nil {
@@ -363,7 +363,7 @@ func runCommandWithJSON(repoPath *string, jsonOutput *bool, registerJSON bool) *
 					}
 					base.Kind = event.ToolEdit
 					_ = e.Process(base) // Unknown side effects require a fallback scan.
-					base.Kind = event.TurnEnd
+					base.Kind, base.Interrupted = event.TurnEnd, runErr != nil
 					_ = e.Process(base)
 					base.Kind = event.SessionEnd
 					_ = e.Process(base)

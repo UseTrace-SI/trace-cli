@@ -779,7 +779,7 @@
     "stdout": "",
     "exit": 0,
     "files": {
-      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"kiro\",\"agent_session_id\":\"kiro-1\",\"worktree\":\"{{BASE}}/project-kiro\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"kiro\",\"agent_session_id\":\"kiro-1\",\"worktree\":\"{{BASE}}/project-kiro\",\"at\":\"{{NOW}}\"}\n"
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"tool_edit\",\"agent\":\"kiro\",\"agent_session_id\":\"kiro-1\",\"worktree\":\"{{BASE}}/project-kiro\",\"at\":\"{{NOW}}\"}\n{\"kind\":\"turn_end\",\"agent\":\"kiro\",\"agent_session_id\":\"kiro-1\",\"worktree\":\"{{BASE}}/project-kiro\",\"at\":\"{{NOW}}\",\"interrupted\":true}\n"
     }
   },
   "kiro-global/PostToolUse#0": {

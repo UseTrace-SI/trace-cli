@@ -10,7 +10,7 @@ import (
 
 func cleanCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var force bool
-	cmd := &cobra.Command{Use: "clean", RunE: func(c *cobra.Command, _ []string) error {
+	cmd := &cobra.Command{Use: "clean", Short: "Preview or remove history that no commit uses", RunE: func(c *cobra.Command, _ []string) error {
 		root, err := initializedRoot(*repoPath)
 		if err != nil {
 			return err

@@ -8,7 +8,18 @@ type langgraphAdapter struct{ GenericHooks }
 func (langgraphAdapter) Name() string { return "langgraph" }
 
 func (langgraphAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "LangGraph", Verification: Preview}
+	return Capabilities{
+		DisplayName: "LangGraph",
+		Type:        Bridge,
+		Prompt:      Yes,
+		Tools:       Partial,
+		Reads:       No,
+		Response:    No,
+		Subagents:   No,
+		Usage:       No,
+		Snapshots:   Partial,
+		Limits:      "Records root graph runs. Events wait in a thread that is lost when the process exits early.",
+	}
 }
 
 func (langgraphAdapter) InstallProject(root string) error { return langgraph.Install(root) }

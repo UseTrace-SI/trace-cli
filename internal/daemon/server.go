@@ -322,6 +322,7 @@ func quarantineFrame(dir string, raw []byte) error {
 	if err := WriteStateFile(filepath.Join(qdir, name+".frame"), []byte(data)); err != nil {
 		return fmt.Errorf("writing quarantined frame: %w", err)
 	}
+	countLoss(dir, eventsFailedName)
 	// Socket quarantine needs the same bounds as spool quarantine: a stream of
 	// malformed frames must not fill the disk (which would also break spooling).
 	if err := pruneQuarantine(dir); err != nil {

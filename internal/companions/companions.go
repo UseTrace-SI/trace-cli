@@ -161,9 +161,32 @@ func Program(program string) (string, error) {
 // run never starts a shell, exposes subprocess output in errors, or leaves a
 // child's process group holding output pipes after cancellation.
 func run(ctx context.Context, root, program string, timeout time.Duration, reply any, args ...string) State {
+	stdout, _, state := output(ctx, root, program, timeout, maxOutput, args...)
+	if state.Status != "" {
+		return state
+	}
+	var header struct {
+		Protocol int    `json:"protocol"`
+		Status   string `json:"status"`
+	}
+	if json.Unmarshal(stdout, &header) != nil || header.Protocol != protocol {
+		return State{Status: "unsupported_protocol"}
+	}
+	if header.Status != "ready" && header.Status != "missing_index" && header.Status != "needs_refresh" && header.Status != "needs_embeddings" {
+		return State{Status: "invalid_response"}
+	}
+	if reply != nil && json.Unmarshal(stdout, reply) != nil {
+		return State{Status: "invalid_response"}
+	}
+	return State{Status: header.Status}
+}
+
+// output runs a companion and returns what it printed. The state is empty
+// when the program succeeded; stderr is for telling failures apart.
+func output(ctx context.Context, root, program string, timeout time.Duration, limit int, args ...string) (out, errText []byte, state State) {
 	exe, err := Program(program)
 	if err != nil {
-		return State{Status: "not_installed"}
+		return nil, nil, State{Status: "not_installed"}
 	}
 	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -179,35 +202,22 @@ func run(ctx context.Context, root, program string, timeout time.Duration, reply
 		return err
 	}
 	cmd.WaitDelay = time.Second
-	stdout := &cappedBuffer{limit: maxOutput, cancel: cancel}
+	stdout := &cappedBuffer{limit: limit, cancel: cancel}
 	stderr := &cappedBuffer{limit: 4096, cancel: cancel}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	if err := group.Run(); err != nil {
 		if stdout.exceeded || stderr.exceeded {
-			return State{Status: "output_limit"}
+			return nil, nil, State{Status: "output_limit"}
 		}
 		if parent.Err() != nil {
-			return State{Status: "cancelled"}
+			return nil, nil, State{Status: "cancelled"}
 		}
 		if ctx.Err() == context.DeadlineExceeded {
-			return State{Status: "timeout"}
+			return nil, nil, State{Status: "timeout"}
 		}
-		return State{Status: "failed"}
+		return nil, stderr.buf.Bytes(), State{Status: "failed"}
 	}
-	var header struct {
-		Protocol int    `json:"protocol"`
-		Status   string `json:"status"`
-	}
-	if json.Unmarshal(stdout.buf.Bytes(), &header) != nil || header.Protocol != protocol {
-		return State{Status: "unsupported_protocol"}
-	}
-	if header.Status != "ready" && header.Status != "missing_index" && header.Status != "needs_refresh" && header.Status != "needs_embeddings" {
-		return State{Status: "invalid_response"}
-	}
-	if reply != nil && json.Unmarshal(stdout.buf.Bytes(), reply) != nil {
-		return State{Status: "invalid_response"}
-	}
-	return State{Status: header.Status}
+	return stdout.buf.Bytes(), nil, State{}
 }
 
 func Refresh(ctx context.Context, root string) Report {
@@ -352,12 +362,8 @@ type Worker struct {
 	once   sync.Once
 }
 
-func Start(ctx context.Context, refresh func(context.Context)) *Worker {
-	return start(ctx, refresh, 250*time.Millisecond, 0)
-}
-
-// StartDelayed is like Start but waits initialDelay before the first refresh,
-// letting callers finish setup work without contending on companion databases.
+// StartDelayed runs refresh after each Notify. It waits initialDelay before the
+// first refresh, letting callers finish setup work without contending on companion databases.
 func StartDelayed(ctx context.Context, refresh func(context.Context), initialDelay time.Duration) *Worker {
 	return start(ctx, refresh, 250*time.Millisecond, initialDelay)
 }

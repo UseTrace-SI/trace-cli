@@ -20,6 +20,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 	"github.com/UseTrace-SI/trace-cli/internal/review"
 	"github.com/UseTrace-SI/trace-cli/internal/reviewer"
+	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 	"github.com/spf13/cobra"
 )
 
@@ -670,7 +671,7 @@ func printReviewText(out io.Writer, report reviewReport, noLaunch bool, reviewer
 
 func printReviewResult(out io.Writer, r reviewResult, noLaunch bool, reviewers int) {
 	if !noLaunch && r.Error != "" {
-		fmt.Fprintln(out, "review error: "+review.Printable(r.Error))
+		fmt.Fprintln(out, "review error: "+textutil.Printable(r.Error))
 	}
 	switch {
 	case noLaunch:
@@ -680,7 +681,7 @@ func printReviewResult(out io.Writer, r reviewResult, noLaunch bool, reviewers i
 	case r.Unstructured && strings.TrimSpace(r.Output) == "":
 		fmt.Fprintln(out, "(no answer)")
 	default:
-		fmt.Fprintln(out, review.Printable(r.Output))
+		fmt.Fprintln(out, textutil.Printable(r.Output))
 	}
 	if r.Truncated {
 		fmt.Fprintln(out, "Review output truncated at 64 KiB.")
@@ -701,8 +702,8 @@ func printFindings(out io.Writer, findings []review.Finding, reviewers int) {
 		if reviewers > 1 {
 			line += fmt.Sprintf(" (%d/%d: %s)", f.Agreement, reviewers, strings.Join(f.Reviewers, ", "))
 		}
-		fmt.Fprintln(out, review.Printable(line))
-		for _, detail := range strings.Split(review.Printable(f.Detail), "\n") {
+		fmt.Fprintln(out, textutil.Printable(line))
+		for _, detail := range strings.Split(textutil.Printable(f.Detail), "\n") {
 			if strings.TrimSpace(detail) != "" {
 				fmt.Fprintln(out, "    "+detail)
 			}

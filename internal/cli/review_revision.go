@@ -50,20 +50,6 @@ func newCommittedReviewTarget(ctx context.Context, root string, revision *review
 	return reviewTarget{revision: revision, excluded: excluded}, nil
 }
 
-func committedRegularBlob(ctx context.Context, root, commit, file string) (string, error) {
-	entry, err := reviewGit(ctx, root, "--literal-pathspecs", "ls-tree", "--full-tree", "-z", commit, "--", file)
-	if err != nil {
-		return "", err
-	}
-	meta, name, ok := strings.Cut(strings.TrimSuffix(entry, "\x00"), "\t")
-	fields := strings.Fields(meta)
-	if !ok || name != file || len(fields) != 3 || (fields[0] != "100644" && fields[0] != "100755") ||
-		fields[1] != "blob" || !gitx.ValidSHA(fields[2]) {
-		return "", fmt.Errorf("the commit does not contain a regular file at that path")
-	}
-	return fields[2], nil
-}
-
 func resolveReviewRevision(ctx context.Context, root, value string) (*reviewRevision, error) {
 	left, right, mergeBase := strings.Cut(value, "...")
 	if !mergeBase {
@@ -76,11 +62,11 @@ func resolveReviewRevision(ctx context.Context, root, value string) (*reviewRevi
 	if left == "" || right == "" || strings.Contains(left, "..") || strings.Contains(right, "..") {
 		return nil, fmt.Errorf("--rev requires two commit references in A..B or A...B")
 	}
-	base, err := resolveReviewCommit(ctx, root, left)
+	base, err := gitx.ResolveCommit(ctx, root, left)
 	if err != nil {
 		return nil, err
 	}
-	head, err := resolveReviewCommit(ctx, root, right)
+	head, err := gitx.ResolveCommit(ctx, root, right)
 	if err != nil {
 		return nil, err
 	}
@@ -96,18 +82,6 @@ func resolveReviewRevision(ctx context.Context, root, value string) (*reviewRevi
 		base = bases[0]
 	}
 	return &reviewRevision{Base: base, Head: head}, nil
-}
-
-func resolveReviewCommit(ctx context.Context, root, ref string) (string, error) {
-	out, err := reviewGit(ctx, root, "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
-	if err != nil {
-		return "", fmt.Errorf("resolving commit %q: %w", ref, err)
-	}
-	sha := strings.TrimSpace(out)
-	if !gitx.ValidSHA(sha) {
-		return "", fmt.Errorf("invalid commit for %q", ref)
-	}
-	return sha, nil
 }
 
 func reviewGit(ctx context.Context, root string, args ...string) (string, error) {

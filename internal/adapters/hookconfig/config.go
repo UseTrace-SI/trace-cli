@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/UseTrace-SI/trace-cli/internal/adapters/hookcmd"
 )
@@ -67,10 +68,15 @@ func paths(root, agent, relative string) (string, string, string) {
 	return filepath.Join(root, relative), filepath.Join(root, ".trace", agent+"-hooks.backup"), filepath.Join(root, ".trace", agent+"-hooks.sha")
 }
 
-// atomicWrite replaces path via a synced temporary file and rename, so an
+// WriteFile replaces path via a synced temporary file and rename, so an
 // interrupted write cannot truncate a user's configuration. An existing
 // file's permissions are preserved; new files are private (0600).
-func atomicWrite(path string, data []byte) error {
+// A symbolic link stays one: people keep such files in a repository of their
+// own.
+func WriteFile(path string, data []byte) error {
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
 	mode := os.FileMode(0600)
 	if info, err := os.Stat(path); err == nil {
 		mode = info.Mode().Perm()
@@ -105,21 +111,45 @@ func atomicWrite(path string, data []byte) error {
 }
 
 func Install(root, agent, relative string, names []string, grouped bool) error {
-	return install(root, agent, relative, names, grouped, false, nil)
+	return install(root, agent, relative, names, grouped, false, nil, nil)
 }
 
-// InstallWithMatchers merges grouped hooks with event-specific matchers.
-func InstallWithMatchers(root, agent, relative string, names []string, matchers map[string]string) error {
-	return install(root, agent, relative, names, true, false, matchers)
+// InstallWithMatchers merges grouped hooks with event-specific matchers. An
+// installed Trace hook that still has one of the superseded matchers gets the
+// current one; a matcher the user chose is kept.
+func InstallWithMatchers(root, agent, relative string, names []string, matchers map[string]string, superseded []string) error {
+	return install(root, agent, relative, names, true, false, matchers, superseded)
 }
 
 // InstallFlat installs grouped hooks in a standalone event map such as
 // Factory Droid's .factory/hooks.json (which has no enclosing "hooks" key).
 func InstallFlat(root, agent, relative string, names []string) error {
-	return install(root, agent, relative, names, true, true, nil)
+	return install(root, agent, relative, names, true, true, nil, nil)
 }
 
-func install(root, agent, relative string, names []string, grouped, flat bool, matchers map[string]string) error {
+// updateMatchers changes a superseded matcher of a group that holds nothing
+// but Trace's own hook.
+func updateMatchers(entries []any, agent, name, matcher string, superseded []string) {
+	for _, entry := range entries {
+		group, ok := entry.(map[string]any)
+		if !ok {
+			continue
+		}
+		commands, _ := group["hooks"].([]any)
+		if len(commands) != 1 || !rewriteHookCommands(commands, agent, name, hookcmd.Command(agent, name)) {
+			continue
+		}
+		current, isText := group["matcher"].(string)
+		if _, exists := group["matcher"]; exists && !isText {
+			continue
+		}
+		if slices.Contains(superseded, current) {
+			group["matcher"] = matcher
+		}
+	}
+}
+
+func install(root, agent, relative string, names []string, grouped, flat bool, matchers map[string]string, superseded []string) error {
 	p, _, _ := paths(root, agent, relative)
 	original, err := os.ReadFile(p)
 	missing := os.IsNotExist(err)
@@ -167,6 +197,9 @@ func install(root, agent, relative string, names []string, grouped, flat bool, m
 		entries, _ := hooks[name].([]any)
 		found := rewriteHookCommands(entries, agent, name, command)
 		if found {
+			if matcher := matchers[name]; matcher != "" {
+				updateMatchers(entries, agent, name, matcher, superseded)
+			}
 			hooks[name] = entries
 			continue
 		}
@@ -199,7 +232,7 @@ func install(root, agent, relative string, names []string, grouped, flat bool, m
 	if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
 		return err
 	}
-	if err := atomicWrite(p, b); err != nil {
+	if err := WriteFile(p, b); err != nil {
 		return fmt.Errorf("writing %s hooks: %w", agent, err)
 	}
 	return nil
@@ -319,7 +352,7 @@ func uninstall(root, agent, relative string, grouped, flat bool) error {
 	if err != nil {
 		return err
 	}
-	if err := atomicWrite(p, append(b, '\n')); err != nil {
+	if err := WriteFile(p, append(b, '\n')); err != nil {
 		return err
 	}
 	return cleanup()

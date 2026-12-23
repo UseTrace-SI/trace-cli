@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
+	"github.com/UseTrace-SI/trace-cli/internal/evidence"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	"github.com/UseTrace-SI/trace-cli/internal/platform"
 )
@@ -214,6 +215,9 @@ func stripBundleHistory(ctx context.Context, snapshot string, bs, staged *blob.S
 		return nil, err
 	}
 	defer tx.Rollback()
+	if err := dropEntrusted(ctx, tx); err != nil {
+		return nil, err
+	}
 	found := map[string]bool{}
 	manifests, err := queryStrings(ctx, tx, "SELECT DISTINCT manifest_hash FROM keyframes")
 	if err != nil {
@@ -329,6 +333,17 @@ func stripBundleHistory(ctx context.Context, snapshot string, bs, staged *blob.S
 	}
 	sort.Strings(paths)
 	return paths, nil
+}
+
+// dropEntrusted removes what somebody shared with the recipients of a file
+// only. A bundle is made to be given away.
+func dropEntrusted(ctx context.Context, tx *sql.Tx) error {
+	tables, err := queryStrings(ctx, tx, "SELECT name FROM sqlite_master WHERE type='table' AND name='evidence'")
+	if err != nil || len(tables) == 0 {
+		return err // the history is older than shared evidence
+	}
+	_, err = tx.ExecContext(ctx, "DELETE FROM evidence WHERE signer<>'' AND json_extract(body,'$.audience')<>?", evidence.ForRepository)
+	return err
 }
 
 func queryStrings(ctx context.Context, tx *sql.Tx, query string) ([]string, error) {

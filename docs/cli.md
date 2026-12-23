@@ -34,10 +34,11 @@ Contents: [commands](#commands) · [search and line lookup](#search-and-line-loo
 | `trace enable [AGENT ...] [--agent NAME,...] [--all]` | Enable user-level integrations across projects and resume recording |
 | `trace disable [AGENT ...] [--agent NAME,...]` | Pause recording and automatic uploads across projects, or for the named agents, without removing the login or history |
 | `trace agents` | List user-level integrations with their detected, configured and paused state |
+| `trace agent show [NAME]` | Show what Trace records for each agent, its main limit and the latest live check with the real agent, per system |
 | `trace agent add NAME [--force]` | Enable one more agent adapter in an initialized repository |
 | `trace agent remove NAME` | Remove one agent adapter and its installed hooks |
-| `trace status` | Show daemon, session and storage status |
-| `trace doctor [--bundle FILE] [--fix]` | Check setup, hook executables, store size against `TRACE_MAX_STORE_BYTES` and recently dropped hook events. `--fix` rewrites missing or versioned hook executables; the bundle contains check results, not daemon log contents |
+| `trace status` | Show daemon, session and storage status, and what the recording of the last seven days is missing. `--json` has it as `gaps_7_days` (`turns_without_prompt`, `files_changed_while_not_running`, `files_changed_without_a_tool_call`, `files_changed_by_either_of_two_sessions`, `files_not_stored`), `events_dropped` and `events_failed` |
+| `trace doctor [--bundle FILE] [--fix]` | Check setup, hook executables, store size against `TRACE_MAX_STORE_BYTES`, recently dropped or failed hook events, and the same gaps as `trace status`. `--fix` rewrites missing or versioned hook executables; the bundle contains check results, not daemon log contents |
 | `trace gc [--keep-days N] [--dry-run]` | Remove expired history and unused blobs. The daemon also runs it automatically with the default 30-day retention at most once a day (hourly while `.trace` exceeds `TRACE_MAX_STORE_BYTES`, default 5 GiB), never while sync is configured; `TRACE_AUTO_GC=0` turns that off |
 | `trace clean [--force]` | Preview removal of unlinked local history; apply with `--force`. Baseline and commit-linked keyframes are preserved |
 | `trace config get\|set commit-trailer [on\|off]` | Opt in to (or out of) `Trace-Turn:` [commit trailers](#commit-trailers); off by default |
@@ -63,9 +64,11 @@ adapter; `trace uninstall` removes all integrations of the repository.
 | Command | Purpose |
 | --- | --- |
 | `trace log` | List keyframes (steps) |
-| `trace show STEP` | Show a turn and its file diff |
+| `trace revert STEP\|TURN [--file PATH] [--worktree\|--apply --expect-plan ID\|--branch NAME] [--rev COMMIT]` | Take back what one turn changed and keep all later work; see [below](#take-back-one-turn) |
+| `trace show STEP\|TURN` | Show a turn and its file diff. A turn is an ID or a `trace://turn/ID` reference, as `why`, `blame` and `verify` print it |
 | `trace diff STEP STEP [--content]` | Compare two keyframes |
 | `trace why FILE:LINE [--rev COMMIT] [--all] [--messages] [--with-imported]` | Find the change responsible for a line and optionally show its conversation or imported evidence |
+| `trace explain FILE:LINE\|ADDRESS [--rev COMMIT] [--fetch] [--conversation] [--with-imported]` | Say why a line is there: author, request, edit, commit, callers, tests, checks and how to take it back; see [below](#why-a-line-is-there) |
 | `trace blame FILE [--with-imported]` | Show the origin, commit, confidence and rewrites of every line |
 | `trace search [TERMS...] [--source all\|history,memory,code] [--compact] [--scope all\|turns\|messages] [--edited-path GLOB] [--limit N]` | Search history, memories and the code map |
 | `trace messages [--step N] [--session ID] [--limit N] [--offset N]` | Read recorded conversation, optionally filtered and paged |
@@ -74,6 +77,7 @@ adapter; `trace uninstall` removes all integrations of the repository.
 | `trace activity [--days N]` | Summarize local turns, sessions, changed files and agent activity |
 | `trace dispatch [--limit N]` | Print a chronological summary of recent local turns, without generating new text |
 | `trace report [--rev COMMIT\|A..B] [--since 30d\|DATE\|all] [--path P] [--depth N] [--format text\|json\|markdown]` | Report the AI share of committed lines by agent, model and path, how long AI lines last, and acceptance; see [AI-share report](#ai-share-report) |
+| `trace verify [--rev BASE..HEAD] [--github DIR] [--tests PATH --tests-commit COMMIT] [--approved] [--format text\|json\|markdown\|sarif] [--save DIR]` | Say whether a change is proven ready to review: required checks on its last commit, [tests of the changed code](#tests-of-the-changed-code), policy, approval, open findings and who wrote the lines |
 | `trace policy check --rev BASE..HEAD [--approved] [--policy FILE\|--policy-rev REV] [--graph-impact FILE] [--format text\|json\|sarif]` | Check the lines a range added against the committed `.trace-policy`; exits 2 when a rule is broken; see [Policy check](#policy-check) |
 | `trace stats [--ai-attribution]` | Summarize local history, optionally with per-agent code attribution |
 | `trace tokens` | Analyze token usage across sessions and keyframes |
@@ -81,10 +85,31 @@ adapter; `trace uninstall` removes all integrations of the repository.
 | `trace dag` | Show the causal graph of edits |
 | `trace experts [--path PREFIX]` | Rank agents by recorded provenance for code scopes |
 | `trace trail create\|list\|show\|update\|close\|extend\|open\|review\|findings\|finding\|eval\|evals\|gate\|stats\|stack` | Group recorded history under a goal, open a trail worktree (`open [--branch] [--dir] [--agent] [--no-launch]`), attach review findings and eval evidence, and inspect their acceptance or stacked pull requests (`show` includes findings; `review [--format text\|markdown\|sarif]`, `findings [--status]`, `findings github --github-pr…`, `finding resolve\|dismiss\|address\|resolve-github`, `eval --name NAME -- CMD`, `evals`, `gate`, `stats [--trail ID]`, `stack [--local]`) |
+| `trace evidence push\|fetch\|list\|export\|import\|approve\|request-changes\|withdraw` | Share findings, check results, authorship counts and decisions about a change, without prompts, messages or code; see [sharing review evidence](evidence.md) |
 | `trace comments add FILE LINE BODY...` / `trace comments list [FILE]` | Manage review comments anchored to lines |
 | `trace context [QUERY] [--path FILE]` | Combine history, memory and code context; see [companions](companions.md) |
 | `trace tui` | Open the [terminal UI](tui.md) |
 | `trace dashboard [--port N]` | Serve a read-only web view on 127.0.0.1; open the printed URL, whose one-launch token is required for history and is set as an HttpOnly, SameSite=Lax cookie. Requests naming any other host are refused, and history is rendered as text |
+
+### Command groups
+
+`trace --help` lists commands by what they are for. These groups collect the
+commands about one thing; the flat commands above keep working.
+
+| Command | Purpose |
+| --- | --- |
+| `trace session list\|info\|current\|tokens\|intents\|resume` | List sessions, show one session's state, steps, files and tokens, or continue it. `current` shows the session of the agent that runs it (Claude Code and Codex), or else the most recent one, and says which |
+| `trace session stop SESSION\|--all` | Mark a session that never ended as ended, and close its unfinished turn with what it changed. It does not stop the agent, and the session becomes active again if the agent goes on |
+| `trace session attach CLAUDE_SESSION_ID [--path FILE]` | Add the redacted conversation of a Claude Code session that ran in this repository without Trace. It creates no steps, so it can be read and searched but not rewound to; `trace undo` removes it |
+| `trace checkpoint list\|explain\|diff\|search\|tokens\|rewind\|resume\|push` | Work with saved steps |
+| `trace recap [--day\|--week\|--month\|--90]` | Recap recent turns, sessions, changed files, tokens and what was worked on, offline |
+| `trace auth login\|logout\|status` | The account commands |
+| `trace agent list\|add\|remove` | The agents Trace records |
+| `trace trail ready\|reopen\|resume ID` | Move a trail to review, open it again, or continue it from its latest step |
+| `trace trail finding list\|show` | Read a trail's findings, and everything that was said about one |
+| `trace trail finding resolve\|dismiss\|reopen TRAIL FINDING [--reason TEXT]` | Close a finding or open it again, also one that a teammate [shared](evidence.md) |
+| `trace doctor bundle [FILE]` / `trace doctor logs [--tail N] [--follow]` | Save the check results for a bug report (no log contents), or show the recorder's log |
+| `trace labs` | List the experimental commands |
 
 ### Restore, branch and continue
 
@@ -97,7 +122,7 @@ adapter; `trace uninstall` removes all integrations of the repository.
 | `trace op show ID [--json]` | Show one logged operation and whether it can be undone |
 | `trace op restore ID [--json]` | Restore the state before one logged operation |
 | `trace fork STEP [--agent NAME] [--name SUFFIX] [--no-launch]` | Create a Git worktree at a step |
-| `trace resume STEP\|SESSION [--agent NAME] [--fork [--name SUFFIX]] [--no-rewind] [--no-launch] [--step\|--session] [--max-context-bytes N]` | Continue a recorded session in the same or another agent; see [cross-agent resume](#cross-agent-resume) |
+| `trace resume STEP\|SESSION [--agent NAME] [--fork [--name SUFFIX]] [--rewind\|--no-rewind] [--preview] [--no-launch] [--step\|--session] [--max-context-bytes N]` | Continue a recorded session in the same or another agent; see [cross-agent resume](#cross-agent-resume) |
 | `trace review ...` | Review changes with independent headless agents; see [independent review](review.md) |
 | `trace run [AGENT] [--list] [--prompt TEXT]` | Launch an enabled agent interactively (with an interactive picker when multiple agents are configured), list launchable agents (`--list`), or run one headless agent prompt (`--prompt`); see [headless launchers](agents.md#preview-headless-launchers) |
 | `trace acp -- AGENT [ARGS...]` | Record an Agent Client Protocol agent launched by an editor; see [ACP](acp.md) |
@@ -158,7 +183,8 @@ Three commands are hidden from `trace --help` because agents and hooks call
 them, not people: `trace hook AGENT EVENT` (the entry point of every agent
 hook), `trace daemon start|stop` (the daemon is started by `trace init` and by
 any hook) and `trace worktree gc [--dry-run]` (removes eligible Trace-created
-worktrees).
+worktrees; one whose commit is on no branch or tag is kept and listed, because
+removing it would lose the commit).
 
 ## Search and line lookup
 
@@ -179,7 +205,7 @@ Use `trace messages --step N --limit 20 --offset 20` for the second page of a lo
 
 `trace why` follows unchanged lines across inserts and deletes. If a very large edit leaves a line's origin ambiguous, it reports `origin uncertain after a large edit` instead of guessing at a step.
 
-Committed lines are followed through `git blame` and the rewrites Trace recorded, so amend, rebase (including interactive squash, fixup and reordering), cherry-pick and `git merge --squash` keep the original step. `--json` reports `model` (the model the agent reported for the turn, when it reported one), `commit` (the commit that now contains the line), `origin_commit` (where it was first committed, when different), `rewrite_chain` (each rewrite's `from`, `to` and `kind`, oldest first; kinds are `amend`, `rebase`, `squash`, `cherry-pick`, `merge-squash`, `patch-id` and `inferred`) and `confidence`: `exact`, `normalized` (matched only after ignoring formatting such as gofmt or prettier output), `inferred` (matched by content to a squashed commit that named no sources) or `uncertain`. `--all` also lists formatting-only edits passed on the way to the origin. `trace blame FILE` reports the same fields for every line, plus a count per origin; text output marks rewritten commits with `*`. Both refuse secret and excluded paths. Rewrite tracking needs the Git hooks that `trace init` installs; commits made without them are explained from recorded edits and identical patches only. [Attribution and its limits](attribution-limits.md) describes what each confidence value means in practice.
+Committed lines are followed through `git blame` and the rewrites Trace recorded, so amend, rebase (including interactive squash, fixup and reordering), cherry-pick and `git merge --squash` keep the original step. `--json` reports `model` (the model the agent reported for the turn, when it reported one), `commit` (the commit that now contains the line), `origin_commit` (where it was first committed, when different), `rewrite_chain` (each rewrite's `from`, `to` and `kind`, oldest first; kinds are `amend`, `rebase`, `squash`, `cherry-pick`, `merge-squash`, `patch-id` and `inferred`) `original_path` (the file's name when the line was written, when it has been renamed since) and `confidence`: `exact`, `normalized` (matched only after ignoring formatting such as gofmt or prettier output), `inferred` (tied to the turn only by when the file changed, or matched by content to a squashed commit that named no sources) or `uncertain`. `evidence` says how the change was tied to its author, and `candidates` lists the turns that could have made a change whose author is `unknown`; see [who changed a file](attribution-limits.md#who-changed-a-file). `--all` also lists formatting-only edits passed on the way to the origin. `trace blame FILE` reports the same fields for every line, plus a count per origin; text output marks rewritten commits with `*`. Both refuse secret and excluded paths. Rewrite tracking needs the Git hooks that `trace init` installs; commits made without them are explained from recorded edits and identical patches only. [Attribution and its limits](attribution-limits.md) describes what each confidence value means in practice.
 
 For a whole-file move that Git recognizes, `why` and `blame` keep the original
 file and commit together when looking up the recorded turn. This includes
@@ -232,7 +258,7 @@ Git does not push or fetch notes by default, and Trace moves them only when you 
 
 - `trace notes push [REMOTE]` (default `origin`) first fetches and merges the remote's notes, then pushes `refs/notes/trace` as a fast-forward; it never force-pushes. `--dry-run` fetches, merges and sends nothing and lets Git check the push.
 - `trace notes fetch [REMOTE]` fetches the remote's notes into `refs/notes/remotes/REMOTE/trace`, then brings them into `refs/notes/trace`: it reports `created` (you had no notes), `up-to-date`, `merged` or `no-remote-notes`. Merging uses `git notes merge --strategy=ours`, so when both sides have a note for one commit (only after `--force` or writing on two machines) yours is kept; the merge makes a notes commit and needs a Git identity. Notes you have not pushed are never lost.
-- `trace notes setup [REMOTE]` adds `+refs/notes/trace:refs/notes/remotes/REMOTE/trace` to the remote's fetch refspecs, so every plain `git fetch` updates the fetched copy without touching `refs/notes/trace`, and adds `refs/notes/trace` to `notes.rewriteRef`, so Git copies notes to the new commits on amend and rebase. It prints each change, skips values already set, and `--dry-run` only prints them. `trace notes setup --remove`, and `trace uninstall`, remove that refspec from every remote and the `notes.rewriteRef` value, but only if setup added it. It needs Git 2.30 or later. It never adds `+refs/notes/trace:refs/notes/trace`, which would discard unpushed local notes on every fetch.
+- `trace notes setup [REMOTE]` adds `+refs/notes/trace*:refs/notes/remotes/REMOTE/trace*` to the remote's fetch refspecs, so every plain `git fetch` updates the fetched copies of the notes and of shared evidence without touching your own, and works while the remote has none; it replaces the exact refspec that 0.0.3 added, with which `git fetch` failed until somebody had pushed notes. It also adds `refs/notes/trace` to `notes.rewriteRef`, so Git copies notes to the new commits on amend and rebase. It prints each change, skips values already set, and `--dry-run` only prints them. `trace notes setup --remove`, and `trace uninstall`, remove that refspec from every remote and the `notes.rewriteRef` value, but only if setup added it. It needs Git 2.30 or later. It never adds `+refs/notes/trace:refs/notes/trace`, which would discard unpushed local notes on every fetch.
 
 Notes are signed. The first note an install writes creates `~/.trace/notes-signing.key` (an Ed25519 key, mode 0600; under `$TRACE_HOME` when set), and every note then carries `metadata["dev.usetrace"].signature`: `alg` (`ed25519`), `key_id` (`ed25519:` and 16 hex digits of the public key's SHA-256), `public_key` and `value`, a signature over the record without that field, with object keys sorted and no insignificant whitespace. `trace notes write --dry-run` signs only if the key already exists and creates no files. A damaged key is never replaced, since a new key would change the install's key ID: notes are not written until you move it aside. The private key is never printed, uploaded or written to a note.
 
@@ -251,6 +277,7 @@ The [notes design](notes-design.md) lists what comes next.
 - **Committed lines**: AI, human and unknown lines, and the AI share, by agent, by model and by directory (`--depth` levels, `.` for root files). `ai_evidence` says how the AI lines are known: recorded turns, Trace notes signed by trusted keys, or unverified evidence (unsigned or untrusted Trace notes, git-ai notes and Agent Trace records), and how many were `inferred` (matched by content or carried across a squash merge).
 - **Durability**: of the AI lines committed at least 7, 30 and 90 days ago, how many are still at the range's tip, by `git blame`. A changed or deleted line, or one in a file renamed since, counts as gone.
 - **Acceptance** (needs `.trace/`): AI lines committed compared with lines recorded turns added or changed, from a week before the first commit to the last. A line rewritten in several turns counts each time, so this is a lower bound on how much agent output was kept.
+- **Cost** (needs `.trace/`): `cost.linked` adds up the turns that wrote the range's lines, each once, however many commits they are in. That is the cost of the change, and the per-commit and per-line figures divide it. The other `cost` fields cover all work recorded from a week before the first commit to the last; `other_usd` is the part that wrote none of these lines. `estimated_usd` is worked out from tokens at API prices, which is not what a subscription is charged; `reported_usd` came from the agent. What is not known is counted instead of priced at zero: `unpriced_turns`, `no_usage_turns`, `remote_turns` (recorded on another machine) and `unlinked_lines`. `broader_turns` also edited other files, so part of their cost paid for other work.
 
 `--trust-rev REV` verifies notes against `.trace-keys` as committed at `REV` (such as the pull request's base) instead of the working tree. `--format markdown` writes a pull request comment with escaped tables; `--json` (or `--format json`) adds per-commit shares. Nothing is sent anywhere and no prompt text is read.
 
@@ -266,11 +293,95 @@ forbid-agent some-agent           # no lines from this agent (case-insensitive)
 forbid-model openai/* vendor/**   # no lines from matching models; a pattern without / matches the model name
 require-review crypto/**          # AI lines need --approved from a verified review gate (or a Reviewed-by trailer with --trust-review-trailers)
 max-unreviewed-ai-callers 10      # unreviewed AI edits cannot touch symbols with >10 transitive callers (via --graph-impact or trace-graph; fails closed if unavailable)
-require-tests-on-ai-impact src/** # unreviewed AI edits to production code require matching test changes in the range
+require-tests-on-ai-impact src/** # unreviewed AI edits to production code require some test file to change too; it does not show that a test ran
+require-check unit tests          # this check passed on the last commit (the rest of the line is its name); an approval does not replace it
+require-relevant-tests src/**     # for each changed function, a test that uses it passed on the last commit; an approval does not replace it
+no-share internal/keys/**         # `trace evidence` tells nobody about these files
 protect-agent-configs             # unreviewed AI edits cannot modify agent rules/config or policy files (.cursor/**, .claude/**, .windsurf/**, .gemini/**, .codex/**, .factory/**, .opencode/**, .kiro/**, .clinerules, .mcp.json, .trace-policy, .trace-keys)
 ```
 
-Globs match repository-relative paths segment by segment; `**` matches any number of segments (`crypto/**`, `**/*.go`), and `*.md` matches only root files. The command prints each violation with its path, lines and commit, exits 2 when any rule is broken (1 on an error such as a missing or invalid policy, 0 when it passes), and writes `--json` or SARIF 2.1.0 (`--format sarif`) for code scanning. In CI, pass `--approved` when the pull request has an approving review. The [`actions/pull-request`](../actions/pull-request/README.md) GitHub Action runs `trace report` and `trace policy check` on pull requests, comments the report and uploads SARIF.
+The rules also cover the lines that a merge commit adds itself, such as a conflict that an agent resolved; lines from a merged branch are judged by their own commits. `require-signed-notes` asks for no note on a merge commit, because Trace writes none.
+
+`no-share` is no condition that a change can break. It limits what [`trace evidence`](evidence.md#files-that-nobody-should-read-about) shares, and the version of the main branch counts together with the one you have checked out.
+
+Globs match repository-relative paths segment by segment; `**` matches any number of segments (`crypto/**`, `**/*.go`), and `*.md` matches only root files. The command prints each violation with its path, lines and commit, exits 2 when any rule is broken (1 on an error such as a missing or invalid policy, 0 when it passes), and writes `--json` or SARIF 2.1.0 (`--format sarif`) for code scanning. In CI, pass `--approved` when the pull request has an approving review. The [`actions/pull-request`](../actions/pull-request/README.md) GitHub Action runs [`trace verify`](#verify-a-change), which includes these rules, on pull requests.
+
+## Verify a change
+
+`trace verify` answers one question: is this change proven ready to review? It joins facts that stay separate, because none of them stands in for another: each required check's result, the `.trace-policy` rules, human approval, open findings, and who wrote each changed line.
+
+```sh
+trace trail eval <trail> --name "unit tests" -- go test ./...
+trace verify                      # since the branch left the main branch
+trace verify --rev origin/main..HEAD --json
+```
+
+A result counts only for the exact commit it ran on. Required checks are the `require-check NAME` rules, read from the base, so a change cannot drop its own. Each has one state:
+
+| State | Meaning |
+|---|---|
+| `passed` | The latest run on this commit passed |
+| `failed` | The latest run on this commit failed |
+| `running`, `pending` | A run on this commit has not finished |
+| `skipped`, `cancelled` | It was reported on this commit but did not run to the end |
+| `stale` | It ran, but only on other commits |
+| `missing` | It never ran |
+| `unverifiable` | A result exists that cannot be tied to the commit: files were modified, files changed during the run, or GitHub's answer could not be read |
+
+`readiness` is `ready`, `pending`, `blocked` (a check failed, a rule is broken or a reviewer on GitHub asked for changes), or `unverified`: no check is required, so nothing was proven. When GitHub's reviews, conversations or checks could not be read, the result is `pending`, never `ready`. Checks that passed but are not required are listed and do not count. The exit status is 0 when ready, 2 when not, and 1 on an error.
+
+Without `--github`, results come from `trace trail eval` on this machine. With it, they come from GitHub's API responses saved in a directory, as the [pull request action](../actions/pull-request/README.md) does; Trace itself makes no request. Reports hold paths, line numbers, agent and model names, turn references and results. They never hold prompts, code or review text.
+
+Open findings keep a change `pending`. They come from the trails of this machine, from what others [shared](evidence.md), and with `--github` from the pull request's conversations. Only findings about the commits of the change count, also after Git rewrote them. Older ones in the same files are mentioned and hold nothing back. A finding that was closed without knowing the last report of it is still open. Somebody of the team who asked for changes to exactly this commit with `trace evidence request-changes` keeps it `pending` too. Check results and approvals that were shared are shown and prove nothing.
+
+A passing check does not show that it exercised a particular line, and a signature or an attribution says nothing about tests. `--save DIR` also writes the report as `trace-verify.json`, `trace-report.md` and, when the base has a policy, `trace-policy.sarif`.
+
+### Tests of the changed code
+
+A check can pass without running any test of the code that changed. With test reports, `trace verify` answers for each changed function: did a test that uses it pass on this commit?
+
+```sh
+trace trail eval <trail> --name unit --report - -- go test -json ./...
+trace trail eval <trail> --name unit --report junit.xml -- pytest --junitxml junit.xml
+trace verify
+```
+
+```
+Tests of the changed code: 1 not run, 1 passed
+  not run      billing/retry.go:4 Retry: TestRetry passed on d20ca781, not on this commit
+                 TestRetry (billing/retry_test.go:5) calls it; known from types
+  passed       billing/charge.go:9 Charge: TestCharge passed
+                 TestCharge (billing/charge_test.go:7) calls it; known from types
+```
+
+[Trace Graph](companions.md) compares the two commits, lists the changed functions and follows their callers to the tests, up to five calls away. Trace then looks for those tests in the reports. No test is run and no coverage is measured: a test that passed was run, which does not show which lines it covered.
+
+| State (`--json`) | Meaning |
+|---|---|
+| `passed` | A test that uses the code passed, and none of those found failed |
+| `failed` | A test that uses it failed. The change is `blocked`, whichever check ran the test |
+| `not run` (`not_run`) | Tests use it, and none passed or failed on this commit. The reason says whether they were skipped, ran only on another commit or with uncommitted changes, or are in no report |
+| `no test` (`no_test`) | No test was found that uses it |
+| `unsure` (`possible`) | The tests found may not use it: a call through an interface that can lead elsewhere, a file that only loads the code or has a matching name, or no more than an equal name |
+| `unknown` | Trace Graph does not read calls in this language |
+| `nothing to run` (`no_code`) | A type without code |
+
+The report says for each test why it was selected and how that is known, from strong to weak: types, a compiler's index (SCIP), imports, the code's text, a possible target of a dynamic call, file names, an equal name. An unrelated test that passed proves nothing here, and neither does editing a test. When a report names only a package or a file, the result stays that of the package or file.
+
+A result counts only when its run had exactly this commit checked out, without uncommitted changes. Of several runs, a test's newest pass or failure counts. If runs with different names disagree, such as those of two systems, the failure counts. A later run that failed without leaving a report voids the passes before it, because nobody knows what failed.
+
+| Tests | Report |
+|---|---|
+| Go | `--report - -- go test -json ./...`, or JUnit XML from gotestsum or go-junit-report |
+| Python | `--report junit.xml -- pytest --junitxml junit.xml` |
+| Jest | `--report jest.json -- jest --json --outputFile jest.json`, or jest-junit with `JEST_JUNIT_ADD_FILE_ATTRIBUTE=true` |
+| Vitest | `--report vitest.json -- vitest run --reporter json --outputFile vitest.json`, or its `junit` reporter |
+| Mocha | `--report mocha.json -- mocha --reporter json --reporter-option output=mocha.json` |
+| Others | JUnit XML. Tests that it reports without their file, as Node's own runner does, are only matched by name and stay `not run` |
+
+In CI, `--tests PATH --tests-commit COMMIT` reads the reports that a test job saved, so nothing runs twice; the [pull request action](../actions/pull-request/README.md#tests-of-the-changed-code) passes them on. The commit is what that job had checked out, because a report does not say. A merge of the change with its base counts for the change, as GitHub makes one for each pull request. A report is as trustworthy as the job that wrote it.
+
+`require-relevant-tests [GLOB]` in `.trace-policy` makes this a rule: every changed function under the path must be `passed`. Files without functions, such as documents, do not count; source files that Trace Graph skipped do. Without Trace Graph or without reports the rule is not met. A changed source file in a language that Trace Graph does not support does not meet the rule either, because nothing can show its tests. Without the rule, everything but a failure is for information. The older `require-tests-on-ai-impact` only asks that some test file changed too.
 
 ## Turn intent
 
@@ -355,6 +466,8 @@ Each advisory has `id` (at most 64 letters, digits, `.`, `_`, `:` or `-`, starti
 
 Check for a capability instead of comparing versions, for example `trace version --json | jq -e '.capabilities | index("why --rev")'`.
 
+`trace agent show --json` prints the integrations: for each agent its kind, where it can be enabled, what it records (`yes`, `partial` or `no`), its limits, and the latest live check per system (`verified`, `failed` or `no_receipt`) with the versions used. [`docs/capabilities.json`](capabilities.json) adds since which release each command and flag exists (`commands`); a version that is not in `releases` is not published yet.
+
 ## Safe restore workflow
 
 ```sh
@@ -421,6 +534,68 @@ findings still reference fails with the database's reference error; undo the
 newer entries first. An entry that was already undone reports its undo entry.
 `trace undo` skips entries that are not reversible.
 
+## Why a line is there
+
+`trace explain` answers what a reviewer or the next developer asks about a line.
+
+```sh
+trace explain billing/retry.go:42                 # the file as it is now
+trace explain billing/retry.go:42 --rev main      # the file in a commit, branch or tag
+trace explain 'https://github.com/OWNER/REPO/blob/COMMIT/billing/retry.go#L42' --fetch
+```
+
+The answer has:
+
+- the checkout, the branch and the commit it is about, and whether the file has changes that are not committed;
+- who wrote the line, in which turn and session, and how sure that is, by the [same evidence](attribution-limits.md#who-changed-a-file) as `trace why`. When several turns could have written it, it names them all and chooses none;
+- what the turn was asked to do, in one line, the edit that added the line, the other files the turn changed and how often it used each tool;
+- the commit, and the earlier ones when Git rewrote it;
+- with [Trace Graph](companions.md), who uses the code, which tests reach it and whether they passed on this commit;
+- the checks recorded with `trace trail eval` and the open findings of the file;
+- how to take the change back: `trace revert` for the turn and `git revert` for the commit, and whether each would work now;
+- under **Not known**, every part that is missing and the reason.
+
+An address of a line on GitHub can come from a file, a commit or a pull request; copy it from the line number. One that names a branch means what the branch had at your last fetch, or has now with `--fetch`. On the left side of a commit's diff, the line is the one from before the commit. An address of a repository that is not a remote of this checkout is refused, unless the checkout has that commit.
+
+Nothing is downloaded without `--fetch`. With it, Git gets a missing commit and the repository's Trace notes from the remote. No branch moves and nothing is checked out.
+
+In a clone without `.trace/`, the author comes from [commit notes](#commit-notes), and the commit, the callers and the tests from the clone itself. The conversation is only on the computer that recorded it, and the request is in the note only where `trace config set notes-intent on` was run.
+
+`--with-imported` also asks the records of other tools that `trace import` read, where Trace itself does not know the author. The answer then says "from a Git AI note" or "from an Agent Trace record": nobody signed those.
+
+The conversation is not shown, only how many messages it has. `--conversation` adds the first 20, redacted. What the turn's tools were given and what they returned is never shown. If the turn was uploaded, the answer ends with its page on the dashboard. The address holds the project's name and the turn's ID, and the server checks at every visit whether the visitor may read this history.
+
+`--json` prints one object, `schema` 1, to which keys may be added. `missing` lists what is not known, and `recovery[].state` is `ready`, `blocked`, `nothing` or `unchecked`. In both forms secrets in the code are masked and lines are cut after 500 characters.
+
+`/explain` in the [terminal UI](tui.md), the MCP tool [`explain_line`](mcp.md) and [tasks for VS Code, Cursor and Zed](editors.md) give the same answer, and the [pull request action](../actions/pull-request/README.md) prints the command for its commit.
+
+## Take back one turn
+
+`trace revert` removes what one agent turn changed and keeps everything done since, by you or by another agent. `trace rewind` goes back in time; `trace revert` does not.
+
+```sh
+trace explain billing/retry.go:42                  # names the turn
+trace revert 7                                     # preview: the exact patch and a plan ID
+trace revert 7 --worktree                          # make the change in REPO-revert-7 and test it there
+trace revert 7 --apply --expect-plan PLAN_ID       # make it here
+trace revert 7 --branch undo-retry                 # commit it on a new branch, for a pull request
+```
+
+A turn is a step number, a turn ID or a `trace://turn/ID` reference. `--file PATH` takes back only that file and can be repeated. `--rev COMMIT` previews against a commit instead of the working tree.
+
+It works from the contents recorded before and after the turn, and follows the turn's lines through each later recorded state. All of the turn's lines must still be there, together, and there must be one way to take them out. Otherwise nothing is changed, the reason is printed with the later turns that touched the file, and the exit status is 2. It refuses:
+
+- lines a later edit changed, split or partly removed, and text added where the turn deleted lines;
+- repeated identical lines whose owner is unclear;
+- a file the turn created that was edited later, or one it deleted that exists again;
+- binary files and files over 1 MiB that changed since;
+- a file two sessions edited at the same time;
+- a turn without a recorded end, a file the agent reported but Trace did not capture, and contents removed by `trace gc`.
+
+Renames made by the turn are undone with later edits kept, and a file moved after the turn is found under its new name. A preview writes only to `.trace`. `--apply` fails if the commit, the branch or an affected file changed after the preview, never touches the Git index, puts the files back if writing fails, and is undone with `trace undo`. `--branch` commits in a new worktree and prints the commands to push it; Trace pushes nothing. A new worktree does not have ignored files, such as installed packages.
+
+Taking lines out can leave code that no longer builds, for example when later work calls a function the turn added. Run your tests on the result. With [Trace Graph](companions.md) installed, the preview, `--worktree` and `--branch` name the functions that change, who calls them and the tests that can reach them.
+
 ## Cross-agent resume
 
 `trace resume` continues a session recorded with one agent in any agent with a launch capability, for example after a Claude Code session:
@@ -428,12 +603,14 @@ newer entries first. An entry that was already undone reports its undo entry.
 ```sh
 trace resume 7 --agent codex              # rewind to step 7, start Codex
 trace resume 01JD3 --agent cursor --fork  # a session's latest step, in a new worktree
-trace resume 7 --agent agy --no-launch    # print the plan and the handoff only
+trace resume 7 --agent agy --preview      # show the plan and the handoff, change nothing
 ```
 
-The argument is a step number or a session: a Trace session ID, a unique prefix of one, or the agent's own session ID; a session resolves to its latest step. Exact Trace or agent session IDs win over prefixes, and `_`, `%` and `\` in a session name are matched literally. A number is a step, unless it is also a session ID, an agent session ID, or (with at least 4 digits) a prefix of a session ID; then `resume` refuses it as ambiguous and `--step` or `--session` decides. Before anything touches the tree, `resume` checks that the agent has a launch capability (otherwise it fails with the list of agents that do) and, unless `--no-launch` is set, that its program is on `PATH`. Then it prepares the tree: by default a rewind with a safety keyframe (as `trace rewind`), with `--fork` a new worktree beside the repository (as `trace fork`, named `REPO-fork-STEP[-SUFFIX]`), or with `--no-rewind` nothing. Without `--agent`, it starts the session's own agent when that agent can be launched, else `claude-code`.
+The argument is a step number or a session: a Trace session ID, a unique prefix of one, or the agent's own session ID; a session resolves to its latest step. Exact Trace or agent session IDs win over prefixes, and `_`, `%` and `\` in a session name are matched literally. A number is a step, unless it is also a session ID, an agent session ID, or (with at least 4 digits) a prefix of a session ID; then `resume` refuses it as ambiguous and `--step` or `--session` decides. Before anything touches the tree, `resume` checks that the agent has a launch capability (otherwise it fails with the list of agents that do) and, unless `--no-launch` is set, that its program is on `PATH`. Then it prepares the tree: for a step, a rewind with a safety keyframe (as `trace rewind`); for a session whose files changed after its latest step, nothing, so that later work by you or another agent is kept and listed in the handoff (`--rewind` goes back anyway); with `--fork` a new worktree beside the repository (as `trace fork`, named `REPO-fork-STEP[-SUFFIX]`), which gets the files as they are now if a session's files changed after its latest step, and leaves this worktree and its staged and unstaged changes alone; or with `--no-rewind` nothing. `--preview` writes nothing at all, not even the context file.
 
-The handoff is built from Trace history only and contains the source session and agent, the original goal (the session's first prompt), up to 20 latest turn prompts, the files changed since the session started with added/removed line counts, open items found in the last response (unchecked `- [ ]` items, `TODO`/`FIXME` lines and bullets under a "Next steps"-style heading) and how to see more with `trace show`, `trace log`, `trace diff` and the MCP tools `get_turn`, `get_messages` and `search_history`. Prompts are clipped to 500 characters, the file list to 60 entries, and the whole text to `--max-context-bytes` (default 12288, from 1024 to 102400, below Linux's 128 KiB limit for one argument); a cut is marked and never splits a redaction marker. Every field (prompts, responses, open items, file paths) is redacted before it is clipped, and the whole text again afterwards, so history stored before a redaction rule existed does not leak and a clip cannot expose the start of a secret; paths matching the secret excludes are left out, also from `--json` `files` and `todos`. NUL, other control characters except newline and tab, and terminal escape sequences are removed. Line counts read the first 256 KiB of each file and are computed only for the listed files.
+A session's last request can be unfinished: its agent was killed, or its last hook was lost. It has no step yet, but it is part of the handoff, with the files it changed. Unless you use `--preview` or `--fork`, `resume` ends that turn, so that what the next agent changes is not credited to it. If the first agent is still running in this worktree, stop it first. Without `--agent`, it starts the session's own agent when that agent can be launched, else `claude-code`.
+
+The handoff is built from Trace history only and contains the source session and agent, the original goal (the session's first prompt; when that session itself continued an earlier one, the goal and the turns of all of them), up to 20 latest turn prompts, the files changed since the session started with added/removed line counts, the last result of each check recorded with `trace trail eval` and the commit it ran on, files changed after the step and who changed them, files whose content is not recorded, whether the last turn was interrupted or never finished, the names of the project's instruction files, the last response (up to 1,200 characters), open items found in it (unchecked `- [ ]` items, `TODO`/`FIXME` lines and bullets under a "Next steps"-style heading) and how to see more with `trace show`, `trace log`, `trace diff` and the MCP tools `get_turn`, `get_messages` and `search_history`. Prompts are clipped to 500 characters, the file list to 60 entries, and the whole text to `--max-context-bytes` (default 12288, from 1024 to 102400, below Linux's 128 KiB limit for one argument); a cut is marked and never splits a redaction marker. Every field (prompts, responses, open items, file paths) is redacted before it is clipped, and the whole text again afterwards, so history stored before a redaction rule existed does not leak and a clip cannot expose the start of a secret; paths matching the secret excludes are left out, also from `--json` `files` and `todos`. NUL, other control characters except newline and tab, and terminal escape sequences are removed. Line counts read the first 256 KiB of each file and are computed only for the listed files.
 
 The handoff is written to `.trace/context.md` in the target worktree (Git-excluded, mode 0600) and passed as the agent's initial prompt argument. No project instruction file (`CLAUDE.md`, `AGENTS.md`, `.cursor/rules`, `GEMINI.md`) is written or changed:
 
@@ -444,7 +621,7 @@ The handoff is written to `.trace/context.md` in the target worktree (Git-exclud
 | `cursor` | `agent "<handoff>"` |
 | `agy` | `agy --prompt-interactive "<handoff>"` |
 
-Text output names the step, the undo command or fork path, the command (with the handoff shown as `<handoff context>`) and the context file; `--no-launch` then prints the handoff. `--json` returns `step`, `mode` (`rewind`, `fork` or `in-place`), `path`, `safety_step`, `session_id`, `source_agent`, `agent`, `command`, `context_file`, `context_bytes`, `truncated`, `files`, `todos` and `launched`, plus `context` with `--no-launch`. Rewinding still writes a safety keyframe even with `--no-launch`; use `--no-rewind --no-launch` for a plan without side effects other than the context file.
+Text output names the step, the undo command or fork path, the command (with the handoff shown as `<handoff context>`) and the context file; `--no-launch` then prints the handoff. `--json` returns `step`, `mode` (`rewind`, `fork` or `in-place`), `path`, `safety_step`, `session_id`, `source_agent`, `agent`, `command`, `context_file`, `context_bytes`, `truncated`, `goal`, `turns` (how many the handoff covers), `files`, `todos`, `changed_since`, `interrupted`, `preview` and `launched`, plus `context` with `--no-launch`, `unfinished_turn` (its `finished` says whether the agent's session file shows that it was finished after all) and `files_not_stored` when there are any. Rewinding still writes a safety keyframe even with `--no-launch`; use `--preview` for a plan without side effects.
 
 
 ## Independent review
@@ -486,9 +663,29 @@ trace trail stack <trail>
 `trail eval` runs the command locally (no model call) and appends one record
 with pass/fail, exit code, duration, the redacted command and the current Git
 head; it returns the command's exit status after recording. `--optional`
-keeps a result out of the gate. `trail gate` exits 2 while the latest required
+keeps a result out of the gate. `--report` names the test report the command
+writes, a file, a directory, or `-` for its output, and keeps the names and
+results of the tests for [`trace verify`](#tests-of-the-changed-code). A report
+that was there before the run, or that is damaged, does not count, and a report
+file is no uncommitted change. `trail gate` exits 2 while the latest required
 result for an eval name is failing or was recorded at another head, and
 `trail evals` prints the timeline.
+
+A trail without required evals passes that gate, which only says that nothing
+failed. `trail gate --strict` asks for proof: at least one required check, and a
+pass for each on exactly the current commit. It also requires the
+`require-check` rules of `.trace-policy`, read from the commit the branch
+started from. `trail eval` records whether the files matched the commit, and
+a strict gate refuses a pass from a modified working tree or one whose files
+changed during the run. `trail eval --isolated` runs the command in a temporary
+checkout of the commit instead; ignored files such as installed packages are
+not in it. The [states](#verify-a-change) are the same as in `trace verify`.
+
+`trail finding resolve|dismiss|reopen` changes the state of a finding and notes
+the commit that is checked out, with `--reason` also why. `trail finding show`
+prints the finding's whole history. When a review of later code reports a
+resolved finding again, it was not fixed, so it is open again; a dismissed one
+stays dismissed. [`trace evidence`](evidence.md) shares findings with the team.
 
 `trail stats` reports finding acceptance across trails: accepted means
 `addressed` or `resolved`, rejected means `dismissed`, and `open` is pending.
@@ -566,7 +763,7 @@ Trace. See [plugins](plugins.md).
 | `TRACE_HOME` | User-level Trace directory (default `~/.trace`); must be an absolute path. Holds the redaction key, login and generated integrations |
 | `TRACE_NOTES_SIGNING_KEY` | A 64-hex-digit Ed25519 seed that signs [commit notes](#commit-notes) instead of `notes-signing.key`; meant for CI secrets |
 | `TRACE_LOG_LEVEL` | Daemon log level: `debug`, `info`, `warn` or `error` |
-| `TRACE_MAX_FILE_BYTES` | Largest single file a capture accepts (default 64 MiB). A larger file fails the capture; exclude it in `.traceignore` or raise the limit |
+| `TRACE_MAX_FILE_BYTES` | Largest single file a capture stores (default 64 MiB). A larger file is left out of the history and named by `trace show`, `trace log` and `trace status`; raise the limit, or exclude it in `.traceignore` |
 | `TRACE_MAX_CAPTURE_BYTES` | Largest total size of one capture (default 512 MiB) |
 | `TRACE_MIN_FREE_BYTES` | Free disk space below which capture pauses (default 64 MiB) |
 | `TRACE_MAX_STORE_BYTES` | Size budget of `.trace` reported by `trace doctor` and used by automatic cleanup (default 5 GiB) |

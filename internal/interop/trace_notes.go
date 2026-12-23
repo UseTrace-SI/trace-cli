@@ -24,6 +24,10 @@ const TraceNotesSchema = "trace.notes/v1"
 const (
 	CarriedFromType   = "trace.carried-from"
 	CarriedFromPrefix = "trace://commit/"
+	// EvidenceType marks a conversation whose lines are tied to the turn only
+	// by when they changed; its URL is EvidencePrefix and the kind.
+	EvidenceType   = "trace.evidence"
+	EvidencePrefix = "trace://evidence/"
 )
 
 // HumanSession is the session recorded for human ranges of a Trace note,
@@ -134,6 +138,9 @@ func ParseTraceNote(commit string, note []byte) ([]Hint, error) {
 			for _, r := range c.Related {
 				if sha, ok := strings.CutPrefix(r.URL, CarriedFromPrefix); ok && r.Type == CarriedFromType && commitID(sha) {
 					h.CarriedFrom = sha
+				}
+				if kind, ok := strings.CutPrefix(r.URL, EvidencePrefix); ok && r.Type == EvidenceType {
+					h.Evidence = kind
 				}
 			}
 			for _, r := range c.Ranges {

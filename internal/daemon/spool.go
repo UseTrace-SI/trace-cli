@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -33,8 +34,9 @@ const (
 	defaultMaxSpoolBytes = 256 << 20
 	maxPendingFrames     = 4096
 	spoolDroppedName     = "spool-dropped"
-	// The drop counter adds one byte per dropped event; it stops growing here.
-	maxDropCounterBytes = 1 << 20
+	eventsFailedName     = "events-failed"
+	// A counter adds one byte per lost event; it stops growing here.
+	maxCounterBytes = 1 << 20
 )
 
 // ErrSpoolFull reports an event dropped because the spool is at its limit.
@@ -50,18 +52,33 @@ func maxSpoolBytes() int64 {
 	return defaultMaxSpoolBytes
 }
 
-// dropFrame counts an event that did not fit. Each drop appends one byte, an
-// atomic O_APPEND write that needs no lock, so concurrent hooks never lose a
-// count or wait for each other.
+// dropFrame counts an event that did not fit.
 func dropFrame(dir string) error {
-	f, err := openStateFile(filepath.Join(dir, spoolDroppedName), os.O_CREATE|os.O_WRONLY|os.O_APPEND)
-	if err == nil {
-		if info, statErr := f.Stat(); statErr == nil && info.Size() < maxDropCounterBytes {
-			_, _ = f.Write([]byte{'x'})
-		}
-		_ = f.Close()
-	}
+	countLoss(dir, spoolDroppedName)
 	return ErrSpoolFull
+}
+
+// countLoss counts a lost event in the file of that name. Each loss appends
+// one byte, an atomic O_APPEND write that needs no lock, so concurrent hooks
+// never lose a count or wait for each other.
+func countLoss(dir, name string) {
+	f, err := openStateFile(filepath.Join(dir, name), os.O_CREATE|os.O_WRONLY|os.O_APPEND)
+	if err != nil {
+		return
+	}
+	if info, err := f.Stat(); err == nil && info.Size() < maxCounterBytes {
+		_, _ = f.Write([]byte{'x'})
+	}
+	_ = f.Close()
+}
+
+// losses reads what countLoss counted and when it last did.
+func losses(dir, name string) (int64, time.Time) {
+	info, err := os.Lstat(filepath.Join(dir, name))
+	if err != nil || !info.Mode().IsRegular() {
+		return 0, time.Time{}
+	}
+	return info.Size(), info.ModTime()
 }
 
 // SpoolHealth describes the hook spool for diagnostics.
@@ -71,10 +88,15 @@ type SpoolHealth struct {
 	Limit        int64     `json:"limit"`
 	Dropped      int64     `json:"dropped"`
 	LastDrop     time.Time `json:"last_drop,omitzero"`
+	// Failed frames reached the daemon, which could not record them. LastError
+	// is empty once the last of them is pruned from quarantine.
+	Failed      int64     `json:"failed"`
+	LastFailure time.Time `json:"last_failure,omitzero"`
+	LastError   string    `json:"last_error,omitempty"`
 }
 
-// ReadSpoolHealth reports the spool size and how many events hooks dropped
-// because it was full.
+// ReadSpoolHealth reports the spool size, how many events hooks dropped
+// because it was full, and how many the daemon could not record.
 func ReadSpoolHealth(dir string) SpoolHealth {
 	h := SpoolHealth{Limit: maxSpoolBytes()}
 	if info, err := os.Lstat(filepath.Join(dir, "spool.jsonl")); err == nil && info.Mode().IsRegular() {
@@ -90,11 +112,32 @@ func ReadSpoolHealth(dir string) SpoolHealth {
 			}
 		}
 	}
-	if info, err := os.Lstat(filepath.Join(dir, spoolDroppedName)); err == nil && info.Mode().IsRegular() {
-		h.Dropped = info.Size()
-		h.LastDrop = info.ModTime()
+	h.Dropped, h.LastDrop = losses(dir, spoolDroppedName)
+	if h.Failed, h.LastFailure = losses(dir, eventsFailedName); h.Failed > 0 {
+		h.LastError = lastFailure(dir)
 	}
 	return h
+}
+
+// lastFailure is the error of the newest quarantined frame.
+func lastFailure(dir string) string {
+	frames, err := filepath.Glob(filepath.Join(dir, "quarantine", "*.frame"))
+	if err != nil || len(frames) == 0 {
+		return ""
+	}
+	// Their names are ULIDs, which sort by time.
+	f, err := os.Open(slices.Max(frames))
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	var failed struct {
+		Error string `json:"error"`
+	}
+	if err := json.NewDecoder(io.LimitReader(f, 8<<20)).Decode(&failed); err != nil || failed.Error == "" {
+		return "the event could not be read"
+	}
+	return failed.Error
 }
 
 func appendSpool(dir string, ev event.Event) error {
@@ -197,12 +240,15 @@ func appendOverflow(dir string, b []byte) error {
 	if err := ensureStateDir(pending); err != nil {
 		return fmt.Errorf("creating pending spool: %w", err)
 	}
-	if overflowFull(pending, int64(len(b))) {
+	full, last := overflowState(pending, int64(len(b)))
+	if full {
 		return dropFrame(dir)
 	}
 	// The name records the frame's size, so overflowFull can total the queue
-	// from a directory listing alone.
-	f, err := os.CreateTemp(pending, fmt.Sprintf("%020d-%d-*.tmp", time.Now().UnixNano(), len(b)))
+	// from a directory listing alone. Frames are read in the order of their
+	// names, so the time in it must grow with each: the clock of Windows moves
+	// in steps, and any clock can be set back.
+	f, err := os.CreateTemp(pending, fmt.Sprintf("%020d-%d-*.tmp", frameTime(time.Now().UnixNano(), last), len(b)))
 	if err != nil {
 		return fmt.Errorf("creating pending spool frame: %w", err)
 	}
@@ -221,37 +267,48 @@ func appendOverflow(dir string, b []byte) error {
 	return nil
 }
 
-// overflowFull reports whether one more frame of size bytes would exceed the
-// overflow queue's bounds. Writers hold the overflow lock, so they cannot
-// overshoot together. It reads names only, never file metadata: a hook must
+// frameTime is now, or just after last when the clock has not moved past it.
+func frameTime(now, last int64) int64 {
+	if now <= last && last < math.MaxInt64 {
+		return last + 1
+	}
+	return now
+}
+
+// overflowState reports whether one more frame of size bytes would exceed the
+// overflow queue's bounds, and the latest time in its names. Writers hold the
+// overflow lock, so they cannot overshoot together. It reads names only, never file metadata: a hook must
 // stay fast even when a stuck queue holds thousands of frames.
-func overflowFull(pending string, size int64) bool {
+func overflowState(pending string, size int64) (full bool, last int64) {
 	d, err := os.Open(pending)
 	if err != nil {
-		return false
+		return false, 0
 	}
 	defer d.Close()
 	names, err := d.Readdirnames(maxPendingFrames)
 	if err != nil && !errors.Is(err, io.EOF) {
-		return false
+		return false, 0
 	}
 	if len(names) >= maxPendingFrames {
-		return true
+		return true, 0
 	}
 	// Count down from the limit: a name can claim any size, and a sum could
 	// overflow past it.
 	remaining := maxSpoolBytes() - size
 	if remaining < 0 {
-		return true
+		return true, 0
 	}
 	for _, name := range names {
 		n := pendingFrameSize(name)
 		if n > remaining {
-			return true
+			return true, 0
 		}
 		remaining -= n
+		if at, err := strconv.ParseInt(strings.SplitN(name, "-", 2)[0], 10, 64); err == nil {
+			last = max(last, at)
+		}
 	}
-	return false
+	return false, last
 }
 
 // pendingFrameSize reads the size a pending frame's name records

@@ -108,7 +108,12 @@ func (e *Engine) ensureSessionSpan(sessionID, parentSessionID, agent, traceparen
 	return traceID, spanID, nil
 }
 
-func (e *Engine) startTurnSpan(sessionID, turnID, agent, traceparent string, startedAt int64) error {
+// agentTurnAttr is the agent's own ID of the turn. Only the span of an open
+// turn has it.
+const agentTurnAttr = "trace.agent.turn_id"
+
+func (e *Engine) startTurnSpan(sessionID, turnID string, ev event.Event, startedAt int64) error {
+	agent, traceparent := ev.Agent, ev.Traceparent
 	var parentSessionID string
 	_ = e.DB.QueryRow("SELECT COALESCE(parent_session_id,'') FROM sessions WHERE id=?", sessionID).Scan(&parentSessionID)
 	traceID, sessionSpanID, err := e.ensureSessionSpan(sessionID, parentSessionID, agent, traceparent, startedAt)
@@ -131,6 +136,9 @@ func (e *Engine) startTurnSpan(sessionID, turnID, agent, traceparent string, sta
 	if agent != "" {
 		attrs["gen_ai.agent.name"] = agent
 	}
+	if ev.AgentTurnID != "" {
+		attrs[agentTurnAttr] = ev.AgentTurnID
+	}
 	attrsJSON, err := json.Marshal(attrs)
 	if err != nil {
 		return err
@@ -144,7 +152,7 @@ func (e *Engine) startTurnSpan(sessionID, turnID, agent, traceparent string, sta
 	return nil
 }
 
-func (e *Engine) recordToolSpan(sessionID, turnID, toolName, subagentID, source string, fileCount int, at int64) error {
+func (e *Engine) recordToolSpan(sessionID, turnID, toolName, subagentID, source string, fileCount int, start, end int64) error {
 	if toolName == "" {
 		return nil
 	}
@@ -156,7 +164,7 @@ func (e *Engine) recordToolSpan(sessionID, turnID, toolName, subagentID, source 
 	if err == sql.ErrNoRows {
 		var agent, parentSID string
 		_ = e.DB.QueryRow("SELECT COALESCE(agent,''), COALESCE(parent_session_id,'') FROM sessions WHERE id=?", sessionID).Scan(&agent, &parentSID)
-		traceID, parentSpanID, err = e.ensureSessionSpan(sessionID, parentSID, agent, "", at)
+		traceID, parentSpanID, err = e.ensureSessionSpan(sessionID, parentSID, agent, "", start)
 	}
 	if err != nil {
 		return fmt.Errorf("resolving tool span parent: %w", err)
@@ -182,7 +190,7 @@ func (e *Engine) recordToolSpan(sessionID, turnID, toolName, subagentID, source 
 	}
 	_, err = e.DB.Exec(`INSERT INTO spans(span_id,trace_id,parent_span_id,session_id,turn_id,kind,name,operation,status_code,start_ms,end_ms,attrs_json)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
-		spanID, traceID, parentSpanID, sessionID, turnID, spanKindInternal, "execute_tool "+toolName, "execute_tool", spanStatusOK, at, at, string(attrsJSON))
+		spanID, traceID, parentSpanID, sessionID, turnID, spanKindInternal, "execute_tool "+toolName, "execute_tool", spanStatusOK, start, end, string(attrsJSON))
 	if err != nil {
 		return fmt.Errorf("recording tool span: %w", err)
 	}

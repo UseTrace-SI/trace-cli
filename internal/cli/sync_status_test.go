@@ -48,4 +48,20 @@ func TestSyncStatusReportsBacklogAndConnectionHealth(t *testing.T) {
 	if result.Pending < 1 || result.Health.LastError != "connection revoked" || result.Health.Action == "" {
 		t.Fatalf("status: %+v", result)
 	}
+
+	// The terminal UI counts the same rows, and does not call an unreadable
+	// position an empty backlog.
+	if e, err = engine.Open(root); err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	if info := loadCLISyncInfo(root, e); info.Pending != result.Pending || info.PendingErr != "" {
+		t.Errorf("the terminal UI counts %d rows (%q), trace sync status %d", info.Pending, info.PendingErr, result.Pending)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".trace", "sync-state.json"), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if info := loadCLISyncInfo(root, e); info.PendingErr == "" {
+		t.Errorf("with a damaged position: %+v", info)
+	}
 }

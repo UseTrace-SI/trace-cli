@@ -5,9 +5,11 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -75,6 +77,9 @@ func toLines(origins []attribution.Origin) []Line {
 	out := make([]Line, len(origins))
 	for i, o := range origins {
 		out[i] = Line{Agent: o.Agent, TurnID: o.TurnID, Step: o.Step, ModelID: ModelID(o.Model)}
+		if o.Evidence.Inferred() {
+			out[i].Evidence = string(o.Evidence)
+		}
 	}
 	return out
 }
@@ -116,7 +121,115 @@ func Exportable(root, path string) bool { return exportable(root, path) }
 // addedLines lists the lines of newPath that sha added or changed against its
 // first parent.
 func addedLines(root, sha, oldPath, newPath string) ([]int, error) {
-	args := []string{"diff-tree", "-p", "-U0", "-M", "--root", "--no-commit-id", "--no-color", "--no-ext-diff", sha, "--", newPath}
+	return diffLines(root, oldPath, newPath, "diff-tree", "-p", "-U0", "-M", "--root", "--no-commit-id", "--no-color", "--no-ext-diff", sha)
+}
+
+// FileLines are the lines of one file a range added or changed.
+type FileLines struct {
+	Path  string
+	Lines []int
+}
+
+// MergeLines lists the lines a merge commit has that none of its parents has:
+// what whoever merged wrote, such as the resolution of a conflict.
+func MergeLines(root, sha string) ([]FileLines, error) {
+	out, err := git(root, "rev-list", "--parents", "-n1", "--end-of-options", sha)
+	if err != nil {
+		return nil, err
+	}
+	ids := strings.Fields(string(out))
+	if len(ids) < 3 {
+		return nil, fmt.Errorf("%s is not a merge commit", sha)
+	}
+	parents := ids[1:]
+	var before []map[string]string // for each parent, the changed files and their former names
+	for _, parent := range parents {
+		out, err := git(root, "diff", "--name-status", "-z", "-M", "--no-ext-diff", parent, sha, "--")
+		if err != nil {
+			return nil, err
+		}
+		files := map[string]string{}
+		fields := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+		for i := 0; i+1 < len(fields); i += 2 {
+			status, oldPath, newPath := fields[i], fields[i+1], fields[i+1]
+			if strings.HasPrefix(status, "R") || strings.HasPrefix(status, "C") {
+				if i+2 >= len(fields) {
+					return nil, errors.New("reading merged files: incomplete rename")
+				}
+				newPath = fields[i+2]
+				i++
+			}
+			if !strings.HasPrefix(status, "D") {
+				files[newPath] = oldPath
+			}
+		}
+		before = append(before, files)
+	}
+	var merged []FileLines
+	for _, file := range slices.Sorted(maps.Keys(before[0])) {
+		var own []int
+		for i, parent := range parents {
+			oldPath, changed := before[i][file]
+			if !changed || !exportable(root, file) {
+				own = nil
+				break
+			}
+			lines, err := diffLines(root, oldPath, file, "diff", "-U0", "-M", "--no-color", "--no-ext-diff", "--no-textconv", parent, sha)
+			if err != nil {
+				return nil, err
+			}
+			if i > 0 {
+				lines = slices.DeleteFunc(lines, func(n int) bool { return !slices.Contains(own, n) })
+			}
+			if own = lines; len(own) == 0 {
+				break
+			}
+		}
+		if len(own) > 0 {
+			merged = append(merged, FileLines{Path: file, Lines: own})
+		}
+	}
+	return merged, nil
+}
+
+// RangeLines lists what is different at head compared with base: the lines
+// that survive, not every line a commit in between once added. It reads at
+// most limit files and says when there were more.
+func RangeLines(root, base, head string, limit int) (files []FileLines, truncated bool, err error) {
+	out, err := git(root, "diff", "--name-status", "-z", "-M", "--no-ext-diff", base, head, "--")
+	if err != nil {
+		return nil, false, err
+	}
+	fields := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+	for i := 0; i+1 < len(fields); i += 2 {
+		status, oldPath, newPath := fields[i], fields[i+1], fields[i+1]
+		if strings.HasPrefix(status, "R") || strings.HasPrefix(status, "C") {
+			if i+2 >= len(fields) {
+				return nil, false, errors.New("reading changed files: incomplete rename")
+			}
+			newPath = fields[i+2]
+			i++
+		}
+		if strings.HasPrefix(status, "D") || !exportable(root, newPath) {
+			continue
+		}
+		if len(files) == limit {
+			return files, true, nil
+		}
+		lines, err := diffLines(root, oldPath, newPath, "diff", "-U0", "-M", "--no-color", "--no-ext-diff", "--no-textconv", base, head)
+		if err != nil {
+			return nil, false, err
+		}
+		if len(lines) > 0 {
+			files = append(files, FileLines{Path: newPath, Lines: lines})
+		}
+	}
+	return files, false, nil
+}
+
+// diffLines runs a -U0 diff command for one file and lists its added lines.
+func diffLines(root, oldPath, newPath string, args ...string) ([]int, error) {
+	args = append(args, "--", newPath)
 	if oldPath != newPath {
 		args = append(args, oldPath)
 	}

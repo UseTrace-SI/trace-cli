@@ -84,6 +84,9 @@ func TestInstallMethodDetection(t *testing.T) {
 		{"unknown", other, localBuild, noEnv, methodUnknown},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if runtime.GOOS == "windows" && (tc.name == "installer default dir" || tc.name == "installer custom dir with trc alias") {
+				t.Skip("the Windows installer uses other folders and trc.exe, tested below")
+			}
 			if got := detectInstallMethod(tc.exe, tc.info, home, tc.getenv); got.Kind != tc.want {
 				t.Fatalf("detectInstallMethod(%s) = %+v, want %s", tc.exe, got, tc.want)
 			}

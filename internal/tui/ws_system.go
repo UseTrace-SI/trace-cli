@@ -89,7 +89,7 @@ func (a *App) renderSystemAgentsConfig(width, height int) string {
 	rightInner := max(18, rightW-4)
 
 	var left strings.Builder
-	left.WriteString(th.Title.Render("Agents & Repository Config  (Space toggle · Enter action)") + "\n")
+	left.WriteString(th.Title.Render(Truncate("Agents & Repository Config  (Space toggle · Enter action)", leftInner)) + "\n")
 	if len(rows) == 0 {
 		left.WriteString("\n" + th.Dim.Render("Loading agents and settings…"))
 	} else {

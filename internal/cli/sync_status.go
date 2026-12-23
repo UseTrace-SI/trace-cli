@@ -1,11 +1,11 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -13,6 +13,7 @@ import (
 
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/repo"
+	"github.com/UseTrace-SI/trace-cli/internal/store"
 	"github.com/UseTrace-SI/trace-cli/internal/syncclient"
 	"github.com/UseTrace-SI/trace-cli/internal/userstate"
 	"github.com/spf13/cobra"
@@ -35,54 +36,14 @@ func syncStatusCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if h.ConnectionID != cfg.ConnectionID {
 			h = syncclient.Health{ConnectionID: cfg.ConnectionID}
 		}
-		var state syncclient.State
-		if data, readErr := os.ReadFile(filepath.Join(repo.TraceDir(root), "sync-state.json")); readErr == nil {
-			if err = json.Unmarshal(data, &state); err != nil {
-				return err
-			}
-		} else if !os.IsNotExist(readErr) {
-			return readErr
-		}
-		expected := cfg.Endpoint + "|" + cfg.Remote + "|" + cfg.Mode + "|v2"
-		if cfg.Mode == "personal" {
-			expected += "|" + cfg.ConnectionID
-		}
-		if state.Target != expected {
-			state.Cursors = nil
-		}
 		e, err := engine.Open(root)
 		if err != nil {
 			return err
 		}
 		defer e.Close()
-		var pending int64
-		for _, table := range []string{"sessions", "turns", "keyframes", "ops", "commits", "messages", "comments", "trails", "sync_updates", "context_snapshots"} {
-			if table == "context_snapshots" && cfg.Mode != "personal" {
-				continue
-			}
-			query := "SELECT count(*) FROM " + table + " WHERE id>?"
-			args := []any{state.Cursors[table]}
-			if table == "commits" {
-				query = "SELECT count(*) FROM commits"
-				args = nil
-				if state.Cursors[table] != "" {
-					at, sha, ok := strings.Cut(state.Cursors[table], ":")
-					if !ok {
-						return fmt.Errorf("invalid commit cursor")
-					}
-					millis, err := strconv.ParseInt(at, 10, 64)
-					if err != nil {
-						return err
-					}
-					query += " WHERE (at,sha)>(?,?)"
-					args = []any{millis, sha}
-				}
-			}
-			var count int64
-			if err = e.DB.QueryRowContext(c.Context(), query, args...).Scan(&count); err != nil {
-				return err
-			}
-			pending += count
+		pending, err := pendingRows(c.Context(), e, cfg)
+		if err != nil {
+			return err
 		}
 		storeReady := true
 		if runtime.GOOS == "linux" {
@@ -112,4 +73,42 @@ func syncStatusCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}
 		return err
 	}}
+}
+
+// pendingRows counts the rows that were not uploaded to cfg's server yet.
+func pendingRows(ctx context.Context, e *engine.Engine, cfg syncclient.Config) (pending int64, err error) {
+	state, err := syncclient.ReadState(ctx, e.DB.DB, repo.TraceDir(e.Root), cfg)
+	if err != nil {
+		return 0, err
+	}
+	for _, stream := range []string{"sessions", "sessions" + store.ImportedStream, "turns", "turns" + store.ImportedStream, "keyframes", "ops", "commits",
+		"messages", "messages" + store.ImportedStream, "comments", "trails", "sync_updates", "context_snapshots"} {
+		table, part := store.StreamRange(stream)
+		if table == "context_snapshots" && cfg.Mode != "personal" {
+			continue
+		}
+		query := "SELECT count(*) FROM " + table + " WHERE id>? AND " + part
+		args := []any{state.Cursors[stream]}
+		if table == "commits" {
+			query, args = "SELECT count(*) FROM commits", nil
+			if cursor := state.Cursors[table]; cursor != "" {
+				at, sha, ok := strings.Cut(cursor, ":")
+				if !ok {
+					return 0, fmt.Errorf("invalid commit cursor")
+				}
+				millis, err := strconv.ParseInt(at, 10, 64)
+				if err != nil {
+					return 0, err
+				}
+				query += " WHERE (at,sha)>(?,?)"
+				args = []any{millis, sha}
+			}
+		}
+		var count int64
+		if err := e.DB.QueryRowContext(ctx, query, args...).Scan(&count); err != nil {
+			return 0, err
+		}
+		pending += count
+	}
+	return pending, nil
 }

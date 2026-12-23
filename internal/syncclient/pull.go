@@ -73,7 +73,7 @@ func applyDownloadedUpdate(db historyWriter, row Row, plain []byte) error {
 	}
 	// Older correction rows omit newer nullable metadata. Preserve existing
 	// values when absent, and restore values explicitly present in newer rows.
-	for _, field := range map[string][]string{"turns": {"tokens_in", "tokens_out", "cost_usd", "model", "cache_read_tokens", "cache_write_tokens", "reasoning_tokens", "pricing_source"}, "ops": {"actor", "parent_op_id"}}[update.TableName] {
+	for _, field := range map[string][]string{"turns": {"tokens_in", "tokens_out", "cost_usd", "model", "cache_read_tokens", "cache_write_tokens", "reasoning_tokens", "pricing_source"}, "ops": {"actor", "parent_op_id", "source", "kind"}}[update.TableName] {
 		if _, ok := snapshot[field]; ok {
 			fields = append(fields, field)
 		}

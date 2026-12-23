@@ -56,7 +56,18 @@ type piAdapter struct{ piFamily }
 func newPi() piAdapter { return piAdapter{piFamily{name: "pi"}} }
 
 func (piAdapter) Capabilities() Capabilities {
-	return Capabilities{DisplayName: "Pi", Verification: Preview}
+	return Capabilities{
+		DisplayName: "Pi",
+		Type:        Native,
+		Prompt:      Yes,
+		Tools:       Yes,
+		Reads:       Yes,
+		Response:    Yes,
+		Subagents:   No,
+		Usage:       No,
+		Snapshots:   Partial,
+		Limits:      "Events wait in a queue that can lose some when it fills or Pi exits.",
+	}
 }
 
 func (piAdapter) InstallProject(root string) error { return pi.Install(root) }
