@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/UseTrace-SI/trace-cli/internal/adapters/hookcmd"
@@ -16,13 +15,8 @@ var bridge string
 
 const relative = ".trace/integrations/trace_aider.py"
 
-func generated(root string) string {
-	data := strings.ReplaceAll(bridge, "__TRACE_BIN__", strconv.Quote(hookcmd.Path()))
-	return strings.ReplaceAll(data, "__TRACE_ROOT__", strconv.Quote(root))
-}
-
-func responseBridgeGenerated(root string) string {
-	current := generated(root)
+func responseBridgeGenerated() string {
+	current := bridge
 	updated := `        if not isinstance(message, str) or not message:
             return self.coder.run(*args, **kwargs)
         stripped = message.lstrip()
@@ -38,8 +32,8 @@ func responseBridgeGenerated(root string) string {
 	return strings.Replace(current, updated, previous, 1)
 }
 
-func previousGenerated(root string) string {
-	current := responseBridgeGenerated(root)
+func previousGenerated() string {
+	current := responseBridgeGenerated()
 	updated := `            response = None
             try:
                 response = self.coder.run(*args, **kwargs)
@@ -65,8 +59,8 @@ func previousGenerated(root string) string {
 
 // legacyGenerated recognizes the previous managed bridge exactly, so an
 // existing installation can be upgraded without replacing user edits.
-func legacyGenerated(root string) string {
-	current := previousGenerated(root)
+func legacyGenerated() string {
+	current := previousGenerated()
 	header := `    def run(self, *args, **kwargs):
         # Keep the bridge's original message= spelling as an alias while also
         # accepting Aider's native with_message= calling convention.
@@ -79,10 +73,21 @@ func legacyGenerated(root string) string {
 	return strings.ReplaceAll(current, "return self.coder.run(*args, **kwargs)", "return self.coder.run(message, *args, **kwargs)")
 }
 
+// managed reports whether data is a bridge of this or an earlier version that
+// nobody edited.
+func managed(data []byte) bool {
+	for _, template := range []string{bridge, responseBridgeGenerated(), previousGenerated(), legacyGenerated()} {
+		if hookcmd.IsBridge(string(data), template, "TRACE = ", "ROOT = ") {
+			return true
+		}
+	}
+	return false
+}
+
 func Install(root string) error {
 	p := filepath.Join(root, relative)
-	data := generated(root)
-	if b, err := os.ReadFile(p); err == nil && string(b) != data && string(b) != responseBridgeGenerated(root) && string(b) != previousGenerated(root) && string(b) != legacyGenerated(root) {
+	data := hookcmd.Bridge(bridge, hookcmd.Path(), root)
+	if b, err := os.ReadFile(p); err == nil && !managed(b) {
 		return fmt.Errorf("refusing to replace modified Aider bridge at %s", p)
 	} else if err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("reading Aider bridge: %w", err)
@@ -105,7 +110,7 @@ func Uninstall(root string) error {
 	if err != nil {
 		return fmt.Errorf("reading Aider bridge: %w", err)
 	}
-	if string(b) != generated(root) && string(b) != responseBridgeGenerated(root) && string(b) != previousGenerated(root) && string(b) != legacyGenerated(root) {
+	if !managed(b) {
 		return fmt.Errorf("refusing to remove modified Aider bridge at %s", p)
 	}
 	if err := os.Remove(p); err != nil {

@@ -68,10 +68,15 @@ func paths(root, agent, relative string) (string, string, string) {
 	return filepath.Join(root, relative), filepath.Join(root, ".trace", agent+"-hooks.backup"), filepath.Join(root, ".trace", agent+"-hooks.sha")
 }
 
-// atomicWrite replaces path via a synced temporary file and rename, so an
+// WriteFile replaces path via a synced temporary file and rename, so an
 // interrupted write cannot truncate a user's configuration. An existing
 // file's permissions are preserved; new files are private (0600).
-func atomicWrite(path string, data []byte) error {
+// A symbolic link stays one: people keep such files in a repository of their
+// own.
+func WriteFile(path string, data []byte) error {
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
 	mode := os.FileMode(0600)
 	if info, err := os.Stat(path); err == nil {
 		mode = info.Mode().Perm()
@@ -227,7 +232,7 @@ func install(root, agent, relative string, names []string, grouped, flat bool, m
 	if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
 		return err
 	}
-	if err := atomicWrite(p, b); err != nil {
+	if err := WriteFile(p, b); err != nil {
 		return fmt.Errorf("writing %s hooks: %w", agent, err)
 	}
 	return nil
@@ -347,7 +352,7 @@ func uninstall(root, agent, relative string, grouped, flat bool) error {
 	if err != nil {
 		return err
 	}
-	if err := atomicWrite(p, append(b, '\n')); err != nil {
+	if err := WriteFile(p, append(b, '\n')); err != nil {
 		return err
 	}
 	return cleanup()

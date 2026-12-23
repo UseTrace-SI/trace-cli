@@ -282,6 +282,8 @@ func daemonCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				catchUp()
 				if err := e.RecordChangesAt(changed); err != nil {
 					logger.Error("recording file changes", "error", err)
+					// The watcher does not report them again.
+					onOverflow(err)
 				}
 			}, watch.Options{
 				Logger:     logger,

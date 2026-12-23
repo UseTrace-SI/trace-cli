@@ -5,7 +5,10 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,7 +28,13 @@ type pollCursor struct {
 	// v2 is OpenCode 2.x's layout (session_v2, session_message, session_part).
 	v2        bool
 	hasParent bool
+	// failed counts how often a part could not be recorded.
+	failed map[string]int
 }
+
+// maxAttempts is how often a part is tried before the session goes on
+// without it.
+const maxAttempts = 5
 
 // Row queries return id, session, update time, JSON data, directory, role,
 // optional model and optional parent session ID (?1 is the repository root,
@@ -124,7 +133,8 @@ func (c *pollCursor) cutoff() int64 {
 	return c.updated - overlapMillis
 }
 
-func Run(ctx context.Context, root, dbPath string, process func(event.Event) error) error {
+// Run reads OpenCode's session database until ctx ends.
+func Run(ctx context.Context, root, dbPath string, logger *slog.Logger, process func(event.Event) error) error {
 	if dbPath == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
@@ -170,10 +180,23 @@ func Run(ctx context.Context, root, dbPath string, process func(event.Event) err
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	var cursor pollCursor
+	// A problem that lasts would fill the log, so each is reported once until
+	// a poll succeeds.
+	var reported string
+	report := func(err error) {
+		if err == nil {
+			reported = ""
+		} else if ctx.Err() == nil && logger != nil && err.Error() != reported {
+			reported = err.Error()
+			logger.Warn("reading OpenCode sessions failed; will retry", "error", err)
+		}
+	}
 	// Database files can appear before OpenCode's migrations finish. Retry
 	// initialization until the required schema is available or we stop.
 	for {
-		if err := initializeCursor(ctx, db, root, &cursor); err == nil {
+		err := initializeCursor(ctx, db, root, &cursor)
+		report(err)
+		if err == nil {
 			break
 		}
 		select {
@@ -187,10 +210,7 @@ func Run(ctx context.Context, root, dbPath string, process func(event.Event) err
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
-			if err := poll(ctx, db, root, &cursor, process); err != nil {
-				// keep running; log via returned? daemon logs
-				_ = err
-			}
+			report(poll(ctx, db, root, &cursor, process))
 		}
 	}
 }
@@ -273,25 +293,7 @@ func poll(ctx context.Context, db *sql.DB, root string, cursor *pollCursor, proc
 		return fmt.Errorf("reading OpenCode parts: %w", err)
 	}
 	rows.Close()
-	for _, r := range collected {
-		fingerprint := sha256.Sum256([]byte(r.data))
-		if previous, ok := cursor.seen[r.id]; ok && previous.hash == fingerprint && previous.updated == r.timeCreated {
-			continue
-		}
-		if cursor.seen == nil {
-			cursor.seen = make(map[string]seenPart)
-		}
-		var d map[string]any
-		if err := json.Unmarshal([]byte(r.data), &d); err != nil {
-			cursor.seen[r.id] = seenPart{r.timeCreated, fingerprint}
-			if r.timeCreated > cursor.updated {
-				cursor.updated = r.timeCreated
-			}
-			continue
-		}
-		if cursor.v2 {
-			d, r.role = fromV2(r.id, r.role, root, d)
-		}
+	record := func(r row, d map[string]any) error {
 		typ, _ := d["type"].(string)
 		switch typ {
 		case "text":
@@ -369,17 +371,60 @@ func poll(ctx context.Context, db *sql.DB, root string, cursor *pollCursor, proc
 				}
 			}
 		}
-		cursor.seen[r.id] = seenPart{r.timeCreated, fingerprint}
-		if r.timeCreated > cursor.updated {
-			cursor.updated = r.timeCreated
-		}
+		return nil
 	}
+	// A session waits for a part that fails, because its events have an order.
+	// Others go on.
+	waiting := map[string]bool{}
+	var failure error
+	newest, oldest := cursor.updated, int64(math.MaxInt64)
+	for _, r := range collected {
+		if waiting[r.sessionID] {
+			oldest = min(oldest, r.timeCreated)
+			continue
+		}
+		fingerprint := sha256.Sum256([]byte(r.data))
+		if previous, ok := cursor.seen[r.id]; ok && previous.hash == fingerprint && previous.updated == r.timeCreated {
+			continue
+		}
+		if cursor.seen == nil {
+			cursor.seen = make(map[string]seenPart)
+		}
+		var d map[string]any
+		if err := json.Unmarshal([]byte(r.data), &d); err != nil {
+			cursor.seen[r.id] = seenPart{r.timeCreated, fingerprint}
+			newest = max(newest, r.timeCreated)
+			continue
+		}
+		if cursor.v2 {
+			d, r.role = fromV2(r.id, r.role, root, d)
+		}
+		if err := record(r, d); err != nil {
+			if ctx.Err() != nil {
+				return err
+			}
+			failure = errors.Join(failure, fmt.Errorf("part %s: %w", r.id, err))
+			if cursor.failed == nil {
+				cursor.failed = map[string]int{}
+			}
+			if cursor.failed[r.id]++; cursor.failed[r.id] < maxAttempts {
+				waiting[r.sessionID] = true
+				oldest = min(oldest, r.timeCreated)
+				continue
+			}
+		}
+		delete(cursor.failed, r.id)
+		cursor.seen[r.id] = seenPart{r.timeCreated, fingerprint}
+		newest = max(newest, r.timeCreated)
+	}
+	// What waits must be read again.
+	cursor.updated = max(cursor.updated, min(newest, oldest))
 	for id, seen := range cursor.seen {
 		if seen.updated < cursor.cutoff() {
 			delete(cursor.seen, id)
 		}
 	}
-	return nil
+	return failure
 }
 
 func int64FromAny(v any) int64 {

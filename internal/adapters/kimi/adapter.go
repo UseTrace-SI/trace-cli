@@ -11,6 +11,7 @@ import (
 
 	"github.com/UseTrace-SI/trace-cli/internal/adapters/claudecode"
 	"github.com/UseTrace-SI/trace-cli/internal/adapters/hookcmd"
+	"github.com/UseTrace-SI/trace-cli/internal/adapters/hookconfig"
 	"github.com/UseTrace-SI/trace-cli/internal/event"
 	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 )
@@ -99,7 +100,7 @@ func Install(home string) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
 		return fmt.Errorf("creating Kimi config directory: %w", err)
 	}
-	if err := os.WriteFile(p, []byte(updated), 0600); err != nil {
+	if err := hookconfig.WriteFile(p, []byte(updated)); err != nil {
 		return fmt.Errorf("writing Kimi config: %w", err)
 	}
 	return nil
@@ -127,7 +128,7 @@ func Uninstall(home string) error {
 	if updated == "" {
 		return os.Remove(p)
 	}
-	return os.WriteFile(p, []byte(updated), 0600)
+	return hookconfig.WriteFile(p, []byte(updated))
 }
 
 func Parse(name string, body []byte, root string) ([]event.Event, error) {

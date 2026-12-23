@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/klauspost/compress/zstd"
@@ -254,12 +255,14 @@ func (s *Store) storeStream(r io.Reader) (Hash, error) {
 		if err != nil {
 			return err
 		}
-		if _, err := os.Stat(chunkPath); os.IsNotExist(err) {
+		kept, _, err := keep(chunkPath)
+		if err != nil {
+			return err
+		}
+		if !kept {
 			if err := writeObject(chunkPath, encoder.EncodeAll(data, nil)); err != nil {
 				return err
 			}
-		} else if err != nil {
-			return err
 		}
 		manifest.Chunks = append(manifest.Chunks, string(ch))
 		data = data[:0]
@@ -314,6 +317,54 @@ func (s *Store) storeStream(r io.Reader) (Hash, error) {
 	return h, nil
 }
 
+// refreshAfter is how old an object may look before storing it again renews
+// its time. It is far below the grace period of a garbage collection.
+const refreshAfter = 10 * time.Second
+
+// keep reports whether an object is there, and makes it look new: a garbage
+// collection in another process spares what was stored a moment ago, because
+// nothing refers to it yet.
+func keep(path string) (kept, renewed bool, err error) {
+	info, err := os.Stat(path)
+	if os.IsNotExist(err) {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, err
+	}
+	if now := time.Now(); now.Sub(info.ModTime()) > refreshAfter {
+		// It can have been collected since. Any other failure leaves it as it
+		// was, which is what the caller asked for.
+		if err := os.Chtimes(path, now, now); os.IsNotExist(err) {
+			return false, false, nil
+		}
+		renewed = true
+	}
+	return true, renewed, nil
+}
+
+// keepChunks does the same for the parts of a large object. It reports false
+// when one is missing.
+func (s *Store) keepChunks(h Hash) (bool, error) {
+	chunks, err := s.Chunks(h)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	for _, chunk := range chunks {
+		p, err := s.chunkPath(chunk)
+		if err != nil {
+			return false, err
+		}
+		if kept, _, err := keep(p); err != nil || !kept {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
 func (s *Store) PutBytes(b []byte) (Hash, error) {
 	sum := sha256.Sum256(b)
 	h := Hash(hex.EncodeToString(sum[:]))
@@ -325,10 +376,15 @@ func (s *Store) storeBytes(h Hash, data []byte) (Hash, error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err := os.Stat(p); err == nil {
-		return h, nil
-	} else if !os.IsNotExist(err) {
+	kept, renewed, err := keep(p)
+	if err == nil && kept && renewed {
+		kept, err = s.keepChunks(h) // they are as old
+	}
+	if err != nil {
 		return "", fmt.Errorf("checking blob: %w", err)
+	}
+	if kept {
+		return h, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
 		return "", fmt.Errorf("creating blob directory: %w", err)

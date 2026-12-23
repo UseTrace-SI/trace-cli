@@ -69,7 +69,7 @@ func (opencodeAdapter) StartSessionReader(ctx context.Context, root string, logg
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		if err := opencode.Run(ctx, root, "", process); err != nil {
+		if err := opencode.Run(ctx, root, "", logger, process); err != nil {
 			logger.Error("OpenCode adapter stopped", "error", err)
 		}
 	}()

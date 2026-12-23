@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/UseTrace-SI/trace-cli/internal/adapters/hookcmd"
 )
 
 func TestWrapperLifecycle(t *testing.T) {
@@ -151,17 +153,17 @@ func TestUpgradeLegacyBridgePreservesEdits(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(legacyGenerated(root)), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(hookcmd.Bridge(legacyGenerated(), hookcmd.Path(), root)), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := Install(root); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(path)
-	if err != nil || string(got) != generated(root) {
+	if err != nil || string(got) != hookcmd.Bridge(bridge, hookcmd.Path(), root) {
 		t.Fatalf("legacy bridge not upgraded: %v", err)
 	}
-	modified := legacyGenerated(root) + "\n# user edit\n"
+	modified := hookcmd.Bridge(legacyGenerated(), hookcmd.Path(), root) + "\n# user edit\n"
 	if err := os.WriteFile(path, []byte(modified), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -183,14 +185,14 @@ func TestUpgradePreviousBridge(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(previousGenerated(root)), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(hookcmd.Bridge(previousGenerated(), hookcmd.Path(), root)), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := Install(root); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(path)
-	if err != nil || string(got) != generated(root) {
+	if err != nil || string(got) != hookcmd.Bridge(bridge, hookcmd.Path(), root) {
 		t.Fatalf("previous bridge not upgraded: %v", err)
 	}
 }
@@ -224,7 +226,7 @@ assert starts==['/ask why?', '/code fix it', '/architect plan', '/context look',
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("chat mode commands: %v: %s", err, out)
 	}
-	if err := os.WriteFile(filepath.Join(root, relative), []byte(responseBridgeGenerated(root)), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, relative), []byte(hookcmd.Bridge(responseBridgeGenerated(), hookcmd.Path(), root)), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := Install(root); err != nil {

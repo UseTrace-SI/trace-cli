@@ -241,7 +241,10 @@ func (e *Engine) prepareManifestChanges(next manifest.Manifest, skipped []manife
 		}
 		newHash := next[p].Hash
 		before, err := e.blobText(oldHash)
-		if err != nil {
+		// Without the former content nothing can be compared, but failing here
+		// would lose this turn and all later ones.
+		lost := errors.Is(err, fs.ErrNotExist)
+		if err != nil && !lost {
 			return nil, err
 		}
 		after, err := e.blobText(newHash)
@@ -255,11 +258,18 @@ func (e *Engine) prepareManifestChanges(next manifest.Manifest, skipped []manife
 			kind = "delete"
 		}
 		ch := preparedFileChange{path: p, oldHash: oldHash, newHash: newHash, baseKind: kind, hunks: changedHunks(before, after)}
-		if noted[p] != nil {
+		if lost {
+			ch.oldHash, ch.hunks = "", nil
+		}
+		// No line differs when the file is empty, only its last newline changed
+		// or the change is past what is compared. It is recorded all the same:
+		// a revert has to know of it, and the content must stay in use. A file
+		// that could not be stored can also have its former content again.
+		if len(ch.hunks) == 0 && (oldHash != newHash || noted[p] != nil) {
+			ch.hunks = []hunk{{}}
+		}
+		if noted[p] != nil || lost {
 			ch.unrecorded = true
-			if len(ch.hunks) == 0 {
-				ch.hunks = []hunk{{}} // it has its former content again
-			}
 		} else {
 			ch.symbols = structure.Classify(p, before, after)
 		}

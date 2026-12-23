@@ -94,9 +94,9 @@ func TestAtomicWrite(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			err := atomicWrite(path, []byte("new content"))
+			err := WriteFile(path, []byte("new content"))
 			if (err != nil) != tc.wantErr {
-				t.Fatalf("atomicWrite error = %v, wantErr %t", err, tc.wantErr)
+				t.Fatalf("WriteFile error = %v, wantErr %t", err, tc.wantErr)
 			}
 			if !tc.wantErr {
 				data, err := os.ReadFile(path)

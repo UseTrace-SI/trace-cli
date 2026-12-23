@@ -27,6 +27,8 @@ type cursor struct {
 type unread struct {
 	path  string
 	lines []unreadLine
+	// oversized counts the records that were too long to read.
+	oversized int
 }
 
 // unreadLine is a line with events, or the last one read.
@@ -55,15 +57,20 @@ func readUnread(path string, cur cursor, root string) (unread, error) {
 	end := cur.Offset + maxScanBytes
 	var at int64
 	for cur.Offset < end {
-		line, err := transcriptio.ReadBoundedLine(reader, transcriptio.MaxLineBytes)
+		line, size, err := transcriptio.NextLine(reader)
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
 			return file, err
 		}
-		events, _ := parser.Feed(line) // an unknown record is skipped
-		cur = cursor{Offset: cur.Offset + int64(len(line)), State: parser.State}
+		var events []event.Event
+		if line == nil {
+			file.oversized++
+		} else {
+			events, _ = parser.Feed(line) // an unknown record is skipped
+		}
+		cur = cursor{Offset: cur.Offset + size, State: parser.State}
 		if len(events) > 0 {
 			at = max(at, events[len(events)-1].At)
 		}
@@ -206,6 +213,9 @@ func (r *Reader) Scan(ctx context.Context, process func(event.Event) error) erro
 		file, err := readUnread(path, cur, r.root)
 		if err != nil && !os.IsNotExist(err) {
 			r.warn("reading Codex rollout", "path", path, "error", err)
+		}
+		if file.oversized > 0 {
+			r.warn("Codex records too long to read were left out", "path", path, "records", file.oversized)
 		}
 		if len(file.lines) > 0 {
 			files = append(files, file)

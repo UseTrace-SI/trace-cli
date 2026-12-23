@@ -102,7 +102,7 @@ func TestRunDoesNotCreateMissingDatabase(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "missing.db")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
-	if err := Run(ctx, t.TempDir(), path, func(event.Event) error { return nil }); err != nil {
+	if err := Run(ctx, t.TempDir(), path, nil, func(event.Event) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -175,7 +175,7 @@ func TestRunWaitsForSchema(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	events := make(chan event.Event, 1)
-	go func() { done <- Run(ctx, "/repo", path, func(ev event.Event) error { events <- ev; return nil }) }()
+	go func() { done <- Run(ctx, "/repo", path, nil, func(ev event.Event) error { events <- ev; return nil }) }()
 	select {
 	case err := <-done:
 		t.Fatalf("poller exited before schema: %v", err)

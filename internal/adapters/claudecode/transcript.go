@@ -183,7 +183,7 @@ func readTranscript(path string, offset, until int64, lastEntryID, counted, root
 	var lines []parsedLine
 	nextOffset := offset
 	for {
-		line, err := transcriptio.ReadBoundedLine(reader, transcriptio.MaxLineBytes)
+		line, size, err := transcriptio.NextLine(reader)
 		if err == io.EOF { // Incomplete records are not consumed.
 			break
 		}
@@ -191,7 +191,7 @@ func readTranscript(path string, offset, until int64, lastEntryID, counted, root
 			return result, nextOffset, lastEntryID, counted, fmt.Errorf("reading Claude transcript: %w", err)
 		}
 		start := nextOffset
-		nextOffset += int64(len(line))
+		nextOffset += size
 		var rec transcriptRecord
 		if json.Unmarshal(line, &rec) != nil {
 			continue

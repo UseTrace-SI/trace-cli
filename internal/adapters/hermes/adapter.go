@@ -34,12 +34,21 @@ func Setup(home string, remove bool) error {
 		return err
 	}
 	program := marker + strings.ReplaceAll(pythonPlugin, "__TRACE_EXECUTABLE__", string(exe))
-	previous := strings.Replace(program, `            if session not in _active or not (kwargs.get("interrupted") or kwargs.get("failed") is True or kwargs.get("completed") is False):`, `            if session not in _active or not kwargs.get("interrupted"):`, 1)
 	current, err := os.ReadFile(module)
 	if err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("reading Hermes plugin: %w", err)
 	}
-	if err == nil && string(current) != program && string(current) != previous {
+	// The plugin can name an executable that has moved since.
+	installed := program
+	if old, ok := hookcmd.Recorded(string(current), "_TRACE = "); ok {
+		quoted, err := json.Marshal(old)
+		if err != nil {
+			return err
+		}
+		installed = marker + strings.ReplaceAll(pythonPlugin, "__TRACE_EXECUTABLE__", string(quoted))
+	}
+	previous := strings.Replace(installed, `            if session not in _active or not (kwargs.get("interrupted") or kwargs.get("failed") is True or kwargs.get("completed") is False):`, `            if session not in _active or not kwargs.get("interrupted"):`, 1)
+	if err == nil && string(current) != installed && string(current) != previous {
 		return fmt.Errorf("refusing to replace modified Hermes plugin at %s", module)
 	}
 	manifestBytes, mErr := os.ReadFile(manifestPath)
