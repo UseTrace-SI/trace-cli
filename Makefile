@@ -8,7 +8,8 @@ test-companions:
 	python3 scripts/companions_e2e.py
 test:
 	# Avoid other packages' builds/tests competing with the hook latency checks.
-	go test -race -p 1 ./...
+	# internal/cli needs more than the default ten minutes on a CI machine.
+	go test -race -p 1 -timeout 40m ./...
 test-structure:
 	CGO_ENABLED=1 go test -race -tags treesitter ./internal/structure ./internal/engine
 test-sync:

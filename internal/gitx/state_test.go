@@ -45,6 +45,7 @@ func TestReadWorktreeState(t *testing.T) {
 	if s := read(); s != clean {
 		t.Fatalf("an ignored file changed the state: %+v", s)
 	}
+	odd := " new file" // Windows would drop a space at the end
 	seen := map[string]string{clean.Fingerprint: "clean"}
 	step := func(name string) {
 		t.Helper()
@@ -60,9 +61,9 @@ func TestReadWorktreeState(t *testing.T) {
 	step("modified again to the same size")
 	git("add", "a.txt")
 	step("staged")
-	write("new file ", "n")
+	write(odd, "n")
 	step("untracked")
-	write("new file ", "m")
+	write(odd, "m")
 	step("untracked content")
 	// A report that a command wrote is not an input of it.
 	named := func(ignore ...string) WorktreeState {
@@ -73,13 +74,13 @@ func TestReadWorktreeState(t *testing.T) {
 		}
 		return s
 	}
-	without := named("new file ")
-	write("new file ", "k")
+	without := named(odd)
+	write(odd, "k")
 	write("report.xml", "<a/>")
-	if s := named("report.xml", "new file "); s != without || s.Clean {
+	if s := named("report.xml", odd); s != without || s.Clean {
 		t.Fatalf("ignored files count: %+v, want %+v", s, without)
 	}
-	if named("report.xml") == without || named("a.txt", "file", "new file ", "report.xml") != without {
+	if named("report.xml") == without || named("a.txt", "file", odd, "report.xml") != without {
 		t.Fatal("only untracked files with exactly this name may be ignored")
 	}
 	if err := os.Remove(filepath.Join(root, "report.xml")); err != nil {

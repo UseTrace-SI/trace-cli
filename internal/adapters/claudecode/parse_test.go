@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -304,6 +305,10 @@ func TestInterruptHookNeedsANewEnoughVersion(t *testing.T) {
 // An older release's hook gets the current matcher; the user's own is kept.
 func TestInstallUpdatesSupersededMatchers(t *testing.T) {
 	setVersion(t, "2.1.335")
+	exe := "/old/trace"
+	if runtime.GOOS == "windows" {
+		exe = "C:/old/trace.exe"
+	}
 	for _, tc := range []struct{ installed, want string }{
 		{`"matcher":"Edit|Write|MultiEdit|NotebookEdit|Bash",`, matchers["PostToolUse"]},
 		{"", matchers["PostToolUse"]},
@@ -314,7 +319,7 @@ func TestInstallUpdatesSupersededMatchers(t *testing.T) {
 		if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
 			t.Fatal(err)
 		}
-		old := `{"hooks":{"PostToolUse":[{` + tc.installed + `"hooks":[{"type":"command","command":"/old/trace hook claude-code PostToolUse"}]}]}}`
+		old := `{"hooks":{"PostToolUse":[{` + tc.installed + `"hooks":[{"type":"command","command":"` + exe + ` hook claude-code PostToolUse"}]}]}}`
 		if err := os.WriteFile(p, []byte(old), 0600); err != nil {
 			t.Fatal(err)
 		}

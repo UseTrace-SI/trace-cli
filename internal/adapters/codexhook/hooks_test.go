@@ -3,6 +3,7 @@ package codexhook
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -42,9 +43,13 @@ func TestParse(t *testing.T) {
 }
 
 func TestPatchNamesItsFiles(t *testing.T) {
-	patch := `*** Begin Patch\n*** Add File: new.go\n+package a\n+*** Add File: text.go\n*** Update File: old.go\n*** Move to: sub/moved.go\n@@\n-a\n+b\n*** Delete File: /repo/gone.go\n*** End Patch`
+	gone := "/repo/gone.go"
+	if runtime.GOOS == "windows" {
+		gone = "C:/repo/gone.go" // a path without a drive is not absolute there
+	}
+	patch := `*** Begin Patch\n*** Add File: new.go\n+package a\n+*** Add File: text.go\n*** Update File: old.go\n*** Move to: sub/moved.go\n@@\n-a\n+b\n*** Delete File: ` + gone + `\n*** End Patch`
 	for body, want := range map[string][]string{
-		`{"session_id":"s","cwd":"/repo/dir","tool_name":"apply_patch","tool_input":{"command":"` + patch + `"}}`:    {"/repo/dir/new.go", "/repo/dir/old.go", "/repo/dir/sub/moved.go", "/repo/gone.go"},
+		`{"session_id":"s","cwd":"/repo/dir","tool_name":"apply_patch","tool_input":{"command":"` + patch + `"}}`:    {"/repo/dir/new.go", "/repo/dir/old.go", "/repo/dir/sub/moved.go", gone},
 		`{"session_id":"s","tool_name":"apply_patch","tool_input":{"command":"*** Update File: a.go\r\n"}}`:          {"/repo/a.go"},
 		`{"session_id":"s","cwd":"/repo","tool_name":"Bash","tool_input":{"command":"echo '\n*** Add File: a.go'"}}`: nil,
 		`{"session_id":"s","cwd":"/repo","tool_name":"apply_patch","tool_input":{"command":["odd"]}}`:                nil,
@@ -55,6 +60,9 @@ func TestPatchNamesItsFiles(t *testing.T) {
 		}
 		for i := range want {
 			want[i] = filepath.FromSlash(want[i])
+		}
+		for i := range got[0].Paths {
+			got[0].Paths[i] = filepath.FromSlash(got[0].Paths[i])
 		}
 		if !slices.Equal(got[0].Paths, want) {
 			t.Errorf("paths = %q, want %q", got[0].Paths, want)

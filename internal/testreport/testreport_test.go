@@ -375,3 +375,21 @@ func FuzzRead(f *testing.F) {
 		}
 	})
 }
+
+// A test runner started in a directory that is reached through a link names
+// its files by the link, while Trace knows the repository by its real path.
+func TestInRepoFollowsLinks(t *testing.T) {
+	root, link := t.TempDir(), filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(root, link); err != nil {
+		t.Skip(err) // Windows allows links only to some users
+	}
+	real, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reports := []Report{{Cases: []Case{{File: filepath.Join(link, "a.test.js")}, {File: filepath.Join(filepath.Dir(link), "b.test.js")}}}}
+	InRepo(reports, real)
+	if c := reports[0].Cases; c[0].File != "a.test.js" || !c[0].InRepo || c[1].InRepo {
+		t.Errorf("%+v", c)
+	}
+}

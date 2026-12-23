@@ -141,6 +141,10 @@ flags and file formats.
 
 ### Fixed
 
+- **Test results kept the local path of a test file** when the repository was
+  opened through a symbolic link, so the file was not recognized as its own.
+- **Codex sessions on Windows were recorded late or not at all** while Codex had
+  the session file open, because Windows lists such a file with an old size.
 - **Every command waited five seconds in a terminal that does not answer
   questions about its colors**, such as one made by a script. Trace no longer
   asks.

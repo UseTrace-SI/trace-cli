@@ -134,7 +134,7 @@ func TestReadTranscriptCursorCacheTokensAndShrinkNoDoubleCount(t *testing.T) {
 // The transcript shows what a lost hook would have reported.
 func TestReadTranscriptRecoversPromptAndCalls(t *testing.T) {
 	root := t.TempDir()
-	file := func(name string) string { return strings.ReplaceAll(filepath.Join(root, name), `\\`, `\\\\`) }
+	file := func(name string) string { return strings.ReplaceAll(filepath.Join(root, name), `\`, `\\`) }
 	records := []string{
 		`{"type":"user","isMeta":true,"timestamp":"2026-01-02T03:04:00.000Z","message":{"content":"added by Claude Code"}}`,
 		`{"type":"user","timestamp":"2026-01-02T03:04:01.000Z","message":{"content":"fix the retry"}}`,

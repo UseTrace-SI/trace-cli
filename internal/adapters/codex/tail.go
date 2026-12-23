@@ -190,7 +190,9 @@ func (r *Reader) Scan(ctx context.Context, process func(event.Event) error) erro
 		if d.IsDir() || !strings.HasSuffix(path, ".jsonl") {
 			return nil
 		}
-		info, err := d.Info()
+		// Not d.Info(): Windows lists the size a file had when it was last
+		// closed, and Codex keeps the file of a session open.
+		info, err := os.Lstat(path)
 		if err != nil {
 			if !os.IsNotExist(err) {
 				r.warn("inspecting Codex rollout", "path", path, "error", err)

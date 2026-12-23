@@ -64,7 +64,7 @@ func TestStatedRecordsMatchDecodedPayloads(t *testing.T) {
 			s = &seen{}
 			got[a.Name()] = s
 		}
-		events, err := a.DecodeHook(adapters.NewHookCall(a.Name(), p.Agent, p.Event, global, strings.NewReader("")), []byte(strings.ReplaceAll(p.Stdin, "{{ROOT}}", root)), root)
+		events, err := a.DecodeHook(adapters.NewHookCall(a.Name(), p.Agent, p.Event, global, strings.NewReader("")), []byte(strings.ReplaceAll(p.Stdin, "{{ROOT}}", strings.ReplaceAll(root, `\`, `\\`))), root)
 		if err != nil {
 			continue // Malformed payloads are part of the fixtures.
 		}

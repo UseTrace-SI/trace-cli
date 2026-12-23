@@ -92,7 +92,12 @@ func isolateWorld(t *testing.T) {
 
 func newWorld(t *testing.T, seed uint64) *world {
 	t.Helper()
-	w := &world{t: t, rnd: rand.New(rand.NewPCG(seed, 1)), root: filepath.Join(t.TempDir(), "repo"), codex: t.TempDir(),
+	// Trace always works with the real path; the one of macOS is a link.
+	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &world{t: t, rnd: rand.New(rand.NewPCG(seed, 1)), root: filepath.Join(tmp, "repo"), codex: t.TempDir(),
 		files: map[string][]*fileLine{}, unseen: map[string]time.Time{}, taken: map[int64]map[string][]*fileLine{}}
 	t.Cleanup(func() {
 		if t.Failed() {

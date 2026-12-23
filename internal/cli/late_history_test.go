@@ -94,7 +94,11 @@ func TestWorktreeGCKeepsCommitsNothingElseHolds(t *testing.T) {
 	}
 	fork := func(name string) string {
 		t.Helper()
-		dir := filepath.Join(t.TempDir(), name)
+		parent, err := filepath.EvalSymlinks(t.TempDir()) // as Git lists it
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(parent, name)
 		git(root, "worktree", "add", "-q", "--detach", dir, "HEAD")
 		if err := os.MkdirAll(filepath.Join(dir, ".trace"), 0700); err != nil {
 			t.Fatal(err)

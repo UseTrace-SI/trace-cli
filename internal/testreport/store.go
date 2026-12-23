@@ -47,17 +47,38 @@ func InRepo(reports []Report, root string) {
 	if resolved, err := filepath.EvalSymlinks(root); err == nil && resolved != root {
 		roots = append(roots, resolved)
 	}
+	inRepo := func(file string) (string, bool) {
+		for _, root := range roots {
+			if rel, err := filepath.Rel(root, file); err == nil && filepath.IsLocal(rel) {
+				return filepath.ToSlash(rel), true
+			}
+		}
+		return "", false
+	}
+	type place struct {
+		name string
+		ok   bool
+	}
+	known := map[string]place{}
 	for i := range reports {
 		for j := range reports[i].Cases {
 			c := &reports[i].Cases[j]
 			if !filepath.IsAbs(c.File) {
 				continue
 			}
-			for _, root := range roots {
-				if rel, err := filepath.Rel(root, c.File); err == nil && filepath.IsLocal(rel) {
-					c.File, c.InRepo = filepath.ToSlash(rel), true
-					break
+			at, seen := known[c.File]
+			if !seen {
+				at.name, at.ok = inRepo(c.File)
+				if !at.ok {
+					// The tests ran in a directory that is reached through a link.
+					if dir, err := filepath.EvalSymlinks(filepath.Dir(c.File)); err == nil {
+						at.name, at.ok = inRepo(filepath.Join(dir, filepath.Base(c.File)))
+					}
 				}
+				known[c.File] = at
+			}
+			if at.ok {
+				c.File, c.InRepo = at.name, true
 			}
 		}
 	}
