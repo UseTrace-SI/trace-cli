@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 // RemoteNotesPrefix holds the Trace notes fetched from each remote, at
@@ -18,8 +19,27 @@ const RemoteNotesPrefix = "refs/notes/remotes/"
 // setup` added NotesRef to notes.rewriteRef, so only that value is removed.
 const notesSetupKey = "trace.notesRewriteRef"
 
+// notesChannel is a notes ref that travels between clones.
+type notesChannel struct {
+	ref string
+	// strategy says how Git merges two different notes of one commit.
+	strategy string
+}
+
+var (
+	// A commit's attribution is written once, so the local note wins.
+	traceNotes = notesChannel{ref: NotesRef, strategy: "ours"}
+	// Each line is a statement of its own, so both notes' lines are kept.
+	evidenceNotes = notesChannel{ref: EvidenceRef, strategy: "cat_sort_uniq"}
+)
+
+// remoteRef is where the notes of remote are fetched to.
+func (c notesChannel) remoteRef(remote string) string {
+	return RemoteNotesPrefix + remote + "/" + strings.TrimPrefix(c.ref, "refs/notes/")
+}
+
 // RemoteNotesRef is where remote's Trace notes are fetched to.
-func RemoteNotesRef(remote string) string { return RemoteNotesPrefix + remote + "/trace" }
+func RemoteNotesRef(remote string) string { return traceNotes.remoteRef(remote) }
 
 // NotesRefspec is the fetch refspec `trace notes setup` adds for remote.
 func NotesRefspec(remote string) string { return "+" + NotesRef + ":" + RemoteNotesRef(remote) }
@@ -93,26 +113,31 @@ func refTip(ctx context.Context, root, ref string) (string, error) {
 // merges them into NotesRef. A note for a commit that has one locally keeps
 // the local note (merge strategy "ours").
 func FetchNotes(ctx context.Context, root, remote string) (FetchStatus, error) {
+	return traceNotes.fetch(ctx, root, remote)
+}
+
+func (c notesChannel) fetch(ctx context.Context, root, remote string) (FetchStatus, error) {
 	if err := checkRemote(ctx, root, remote); err != nil {
 		return "", err
 	}
-	if _, err := runGit(ctx, root, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--", remote, NotesRefspec(remote)); err != nil {
+	copied := c.remoteRef(remote)
+	if _, err := runGit(ctx, root, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--", remote, "+"+c.ref+":"+copied); err != nil {
 		if strings.Contains(err.Error(), "couldn't find remote ref") {
 			return NoRemoteNotes, nil
 		}
 		return "", err
 	}
-	remoteTip, err := refTip(ctx, root, RemoteNotesRef(remote))
+	remoteTip, err := refTip(ctx, root, copied)
 	if err != nil || remoteTip == "" {
 		return "", errors.Join(errors.New("fetched notes are missing"), err)
 	}
-	localTip, err := refTip(ctx, root, NotesRef)
+	localTip, err := refTip(ctx, root, c.ref)
 	if err != nil {
 		return "", err
 	}
 	if localTip == "" {
 		// An empty old value makes Git refuse if the ref appeared meanwhile.
-		if _, err := runGit(ctx, root, "update-ref", "-m", "trace notes fetch", NotesRef, remoteTip, ""); err != nil {
+		if _, err := runGit(ctx, root, "update-ref", "-m", "trace notes fetch", c.ref, remoteTip, ""); err != nil {
 			return "", err
 		}
 		return NotesCreated, nil
@@ -120,7 +145,7 @@ func FetchNotes(ctx context.Context, root, remote string) (FetchStatus, error) {
 	if isAncestor(ctx, root, remoteTip, localTip) {
 		return NotesUpToDate, nil
 	}
-	if _, err := runGit(ctx, root, "notes", "--ref="+NotesRef, "merge", "--quiet", "--strategy=ours", RemoteNotesRef(remote)); err != nil {
+	if _, err := runGit(ctx, root, "notes", "--ref="+c.ref, "merge", "--quiet", "--strategy="+c.strategy, copied); err != nil {
 		return "", err
 	}
 	return NotesMerged, nil
@@ -142,31 +167,82 @@ func PushNotes(ctx context.Context, root, remote string, dryRun bool) (FetchStat
 	if localTip == "" {
 		return "", errors.New("there are no Trace notes to push; write some with `trace notes write`")
 	}
-	var status FetchStatus
-	if dryRun {
-		if err := checkRemote(ctx, root, remote); err != nil {
-			return "", err
-		}
-	} else if status, err = FetchNotes(ctx, root, remote); err != nil {
+	if !dryRun {
+		return traceNotes.push(ctx, root, remote, nil)
+	}
+	if err := checkRemote(ctx, root, remote); err != nil {
 		return "", err
 	}
-	args := []string{"push", "--quiet"}
-	if dryRun {
-		args = append(args, "--dry-run")
-	}
-	if _, err := runGit(ctx, root, append(args, "--", remote, NotesRef+":"+NotesRef)...); err != nil {
-		return status, err
-	}
-	if !dryRun {
-		tip, err := refTip(ctx, root, NotesRef)
-		if err == nil && tip != "" {
-			_, err = runGit(ctx, root, "update-ref", "-m", "trace notes push", RemoteNotesRef(remote), tip)
-		}
+	_, err = runGit(ctx, root, "push", "--quiet", "--dry-run", "--", remote, NotesRef+":"+NotesRef)
+	return "", err
+}
+
+// pushAttempts bounds how often a push starts over because somebody else
+// pushed in between.
+const pushAttempts = 5
+
+// push merges remote's notes, lets prepare change the result, and sends it.
+// When it cannot be sent, what prepare did is taken back.
+func (c notesChannel) push(ctx context.Context, root, remote string, prepare func() error) (FetchStatus, error) {
+	for attempt := 1; ; attempt++ {
+		status, err := c.fetch(ctx, root, remote)
 		if err != nil {
+			return "", err
+		}
+		merged, err := refTip(ctx, root, c.ref)
+		if err != nil {
+			return status, err
+		}
+		if prepare != nil {
+			if err := prepare(); err != nil {
+				return status, errors.Join(err, c.reset(root, merged))
+			}
+		}
+		tip, err := refTip(ctx, root, c.ref)
+		if err != nil || tip == "" {
+			return status, err // there is nothing to send
+		}
+		// The commit is named, so what arrives is what was merged.
+		if _, err := runGit(ctx, root, "push", "--quiet", "--", remote, tip+":"+c.ref); err != nil {
+			if back := c.reset(root, merged); back != nil {
+				return status, errors.Join(err, back)
+			}
+			if attempt < pushAttempts && overtaken(err) {
+				continue
+			}
+			return status, err
+		}
+		if _, err := runGit(ctx, root, "update-ref", "-m", "trace notes push", c.remoteRef(remote), tip); err != nil {
 			return status, fmt.Errorf("notes were pushed, but the local copy of the remote's notes was not updated: %w", err)
 		}
+		return status, nil
 	}
-	return status, nil
+}
+
+// reset puts the ref back to tip, also when the push was interrupted.
+func (c notesChannel) reset(root, tip string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	now, err := refTip(ctx, root, c.ref)
+	if err != nil || now == tip {
+		return err
+	}
+	if tip == "" {
+		_, err = runGit(ctx, root, "update-ref", "-d", c.ref, now)
+	} else {
+		_, err = runGit(ctx, root, "update-ref", "-m", "trace notes: not sent", c.ref, tip, now)
+	}
+	return err
+}
+
+// overtaken reports whether a push failed because the ref had moved.
+func overtaken(err error) bool {
+	for _, sign := range []string{"(fetch first)", "(non-fast-forward)", "cannot lock ref", "failed to update ref", "reference already exists"} {
+		if strings.Contains(err.Error(), sign) {
+			return true
+		}
+	}
+	return false
 }
 
 // SetupChange is one Git config change `trace notes setup` makes.

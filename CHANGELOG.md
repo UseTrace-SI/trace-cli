@@ -60,6 +60,17 @@ flags and file formats.
   turn was uploaded, the answer has its page on the dashboard. The MCP tool
   `explain_line`, `/explain` in the TUI, the pull request comment and
   [tasks for VS Code, Cursor and Zed](docs/editors.md) lead to the same answer.
+- **`trace evidence`** shares what a team needs from a review and nothing else:
+  findings and what became of them, how checks ended, how many lines came from
+  which agent, and decisions with their reasons. Signed statements travel as Git
+  notes in the repository's own remote, or in a file. Prompts, messages, code and
+  commands stay on your computer, `--dry-run` shows the exact lines first, and
+  `no-share GLOB` in `.trace-policy` keeps files out. A closing from a computer
+  that was offline cannot hide a newer report. `trace verify` counts the open
+  findings that teammates shared. See [sharing review evidence](docs/evidence.md).
+- **`trace trail finding reopen`**, and `--reason` for `resolve` and `dismiss`.
+  `trace trail finding show` prints a finding's whole history with the commit at
+  which it was closed.
 - The terminal UI no longer shows "0 rows pending" when it cannot read how far the
   upload got. It says so.
 - The MCP tool `why_line` reads commit notes, like `trace why`, and takes a
@@ -104,6 +115,9 @@ flags and file formats.
   subagents and interruptions. Run `trace init` or `trace setup` again to
   install them; until then those events are found in Claude Code's transcript or,
   for Cursor, missing.
+- **A resolved finding opens again** when `trace trail review` of a later commit
+  still reports it. It used to stay resolved, which hid a fix that did not work. A
+  dismissed finding stays dismissed.
 - One file that is too large or not readable no longer stops the recording of a
   turn. The turn is recorded without it, and says so.
 - `trace trail gate` says so when nothing was verified. Its result is unchanged.
@@ -133,6 +147,9 @@ flags and file formats.
   recorded once.
 - `trace session stop` no longer credits later edits to the session it ends.
 - `trace why` and `trace blame` follow a file that was renamed without a commit.
+- **`trace notes fetch` and `push` with a translated Git.** When the remote had no
+  notes yet, they failed on systems whose Git speaks another language than
+  English.
 - SARIF from `trace policy check` describes every rule. A broken `require-check`
   pointed at the description of another one.
 - With `TRACE_AUTO_CLEANUP_WORKTREES=1`, only the end of a main session cleans up

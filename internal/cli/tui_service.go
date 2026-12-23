@@ -850,56 +850,12 @@ func (s *cliTUIService) UpdateFindingStatus(ctx context.Context, trailID, findin
 		return err
 	}
 	defer e.Close()
-	tx, err := e.DB.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	key := map[string]any{"trail_id": trailID, "finding_id": findingID}
-	beforeFinding, err := oplog.SnapshotRow(ctx, tx, "trail_findings", key)
-	if err != nil {
-		return err
-	}
-	if !beforeFinding.Exists {
-		return fmt.Errorf("finding %s not found in trail %s", findingID, trailID)
-	}
-	beforeStatus := snapshotStringColumn(beforeFinding, "status")
-	if beforeStatus == status {
-		return nil
-	}
-	trailKey := map[string]any{"id": trailID}
-	beforeTrail, err := oplog.SnapshotRow(ctx, tx, "trails", trailKey)
-	if err != nil {
-		return err
-	}
-	if _, err := tx.Exec("UPDATE trail_findings SET status=? WHERE trail_id=? AND finding_id=?", status, trailID, findingID); err != nil {
-		return err
-	}
-	if _, err := tx.Exec("UPDATE trails SET updated_at=? WHERE id=?", time.Now().UnixMilli(), trailID); err != nil {
-		return err
-	}
-	afterFinding, err := oplog.SnapshotRow(ctx, tx, "trail_findings", key)
-	if err != nil {
-		return err
-	}
-	afterTrail, err := oplog.SnapshotRow(ctx, tx, "trails", trailKey)
-	if err != nil {
-		return err
-	}
 	action := "resolve"
 	if status == "dismissed" {
 		action = "dismiss"
 	}
-	changes := []oplog.RowChange{
-		oplog.Change("trail_findings", []string{"trail_id", "finding_id"}, beforeFinding, afterFinding),
-	}
-	if beforeTrail.Exists || afterTrail.Exists {
-		changes = append(changes, oplog.Change("trails", []string{"id"}, beforeTrail, afterTrail))
-	}
-	if err := recordChanges(ctx, tx, "trail finding "+action, "finding "+findingID+" in "+trailID+": "+beforeStatus+" -> "+status, changes); err != nil {
-		return err
-	}
-	return tx.Commit()
+	_, err = setFindingStatus(ctx, e, action, status, trailID, findingID, "")
+	return err
 }
 
 func snapshotStringColumn(snap oplog.Snapshot, col string) string {

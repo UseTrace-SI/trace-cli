@@ -42,10 +42,11 @@ func TestPortableHistoryCoversEveryColumn(t *testing.T) {
 	}
 }
 
-// Trail findings and eval evidence are part of a portable history, but the
-// sync server does not know them yet, so they must not be uploaded.
+// Trail findings, eval evidence and what others said about them are part of a
+// portable history, but the sync server does not know them, so they must not
+// be uploaded.
 func TestTrailFindingsTravelWithoutSync(t *testing.T) {
-	for _, table := range []string{"trail_findings", "trail_evals"} {
+	for _, table := range []string{"evidence", "trail_findings", "trail_evals"} {
 		if slices.Contains(HistoryTables, table) {
 			t.Fatalf("%s must not be uploaded before the sync payload supports it", table)
 		}

@@ -317,7 +317,13 @@ func TestReleasedDatabaseIsUpgraded(t *testing.T) {
 		ALTER TABLE imported_attributions DROP COLUMN evidence;
 		ALTER TABLE trail_evals DROP COLUMN input_state;
 		ALTER TABLE trail_evals DROP COLUMN results;
+		DROP TRIGGER trail_findings_insert; DROP TRIGGER trail_findings_update; DROP TRIGGER trail_findings_delete; DROP TABLE evidence;
+		ALTER TABLE trail_findings DROP COLUMN closed_head;
+		ALTER TABLE trail_findings DROP COLUMN reason;
 		DELETE FROM schema_version WHERE version>31;
+		INSERT INTO trails(id,title,kind,base_step,head_step,created_at,updated_at) VALUES('tr','T','feature',0,0,5,8);
+		INSERT INTO trail_findings(trail_id,finding_id,severity,summary,status) VALUES('tr','a','high','one','open'),('tr','b','high','two','resolved');
+		INSERT INTO trail_findings(trail_id,finding_id,severity,summary,status,addressed_head,addressed_at) VALUES('tr','c','high','three','addressed','c4',9);
 		INSERT INTO sessions(id,agent,worktree,started_at) VALUES('s','codex','/w',1);
 		INSERT INTO turns(id,session_id,seq,prompt,started_at) VALUES('t','s',1,'keep me',1);`); err != nil {
 		t.Fatal(err)
@@ -342,6 +348,15 @@ func TestReleasedDatabaseIsUpgraded(t *testing.T) {
 			+(SELECT COUNT(*) FROM pragma_table_info('imported_attributions') WHERE name='evidence')
 			+(SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name IN ('turns_session','ops_at','ops_unrecorded'))`).Scan(&added); err != nil || added != 6 {
 			t.Fatalf("%d of 6 schema additions, %v", added, err)
+		}
+		// Findings from before the evidence log have one version each.
+		for id, want := range map[string]string{"a": "open 8 ", "b": "resolved 8 ", "c": "addressed 9 c4"} {
+			var got string
+			var count int
+			if err := db.QueryRow(`SELECT COUNT(*),json_extract(body,'$.finding.status')||' '||at||' '||json_extract(body,'$.finding.closed_revision')
+				FROM evidence WHERE subject='tr/'||?`, id).Scan(&count, &got); err != nil || count != 1 || got != want {
+				t.Errorf("finding %s has %d versions, %q, want %q (%v)", id, count, got, want, err)
+			}
 		}
 		if !isSchemaCurrent(db.DB) {
 			t.Fatal("the upgraded database does not count as current")

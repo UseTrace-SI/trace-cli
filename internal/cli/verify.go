@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/UseTrace-SI/trace-cli/internal/checks"
+	"github.com/UseTrace-SI/trace-cli/internal/evidence"
 	"github.com/UseTrace-SI/trace-cli/internal/explain"
 	"github.com/UseTrace-SI/trace-cli/internal/export"
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
@@ -21,6 +22,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/policy"
 	"github.com/UseTrace-SI/trace-cli/internal/relevant"
 	"github.com/UseTrace-SI/trace-cli/internal/report"
+	"github.com/UseTrace-SI/trace-cli/internal/share"
 	"github.com/UseTrace-SI/trace-cli/internal/verify"
 	"github.com/spf13/cobra"
 )
@@ -64,13 +66,17 @@ type verifyReport struct {
 	// Tests says for the changed code which of its tests ran on this commit.
 	// It is there when a rule or a test report asks for it, and TestsProblem
 	// says why it could not be worked out.
-	Tests        *relevant.Report  `json:"tests,omitempty"`
-	TestsProblem string            `json:"tests_problem,omitempty"`
-	Approval     verify.Approval   `json:"approval"`
-	Threads      verify.Threads    `json:"threads"`
-	Findings     []checks.Finding  `json:"findings"`
-	Lines        report.Share      `json:"lines"`
-	Authorship   []verifyLineRange `json:"authorship"`
+	Tests        *relevant.Report `json:"tests,omitempty"`
+	TestsProblem string           `json:"tests_problem,omitempty"`
+	Approval     verify.Approval  `json:"approval"`
+	Threads      verify.Threads   `json:"threads"`
+	Findings     []checks.Finding `json:"findings"`
+	// Shared is what was said about the change with trace evidence. None of it
+	// can make the change ready. An open finding, or somebody of the team who
+	// asks for changes to this commit, holds it back.
+	Shared     sharedReports     `json:"shared"`
+	Lines      report.Share      `json:"lines"`
+	Authorship []verifyLineRange `json:"authorship"`
 	// Omitted counts authorship ranges left out; Truncated is set when the
 	// change has more files than one report reads.
 	Omitted   int  `json:"omitted_ranges"`
@@ -78,6 +84,14 @@ type verifyReport struct {
 	// NextActions says what to do, most important first.
 	NextActions []string `json:"next_actions"`
 	Notes       []string `json:"notes,omitempty"`
+}
+
+type sharedReports struct {
+	Checks    []share.Check    `json:"checks"`
+	Decisions []share.Decision `json:"decisions"`
+	// Unavailable is set when the shared evidence could not be read, so a
+	// finding of somebody else may be missing.
+	Unavailable bool `json:"unavailable,omitempty"`
 }
 
 // verifyLineRange is a run of changed lines with one author.
@@ -212,6 +226,7 @@ func buildVerifyReport(ctx context.Context, root, rev, githubDir, selfCheck stri
 	}
 	head := rangeHead(reportRev)
 	r := &verifyReport{Version: 1, Base: base, Head: head, PolicyStatus: "none", Findings: []checks.Finding{}, Authorship: []verifyLineRange{},
+		Shared:      sharedReports{Checks: []share.Check{}, Decisions: []share.Decision{}},
 		OtherChecks: []verify.Check{}, NextActions: []string{}, Approval: verify.Approval{State: verify.Unavailable}, Threads: verify.Threads{State: verify.Unavailable}}
 
 	var trust notesig.Trust
@@ -271,14 +286,63 @@ func buildVerifyReport(ctx context.Context, root, rev, githubDir, selfCheck stri
 			r.PolicyStatus = "failed"
 		}
 	}
-	if r.Findings, err = checks.OpenFindings(ctx, src.Engine.DB, src.Root, head); err != nil {
+	if err := r.addShared(ctx, src); err != nil {
 		return nil, err
 	}
-	if err := r.addAuthorship(src, base, head); err != nil {
+	if err := r.addAuthorship(src, head); err != nil {
 		return nil, err
 	}
 	r.decide()
 	return r, nil
+}
+
+// addShared adds the open findings and what others reported. Their results
+// and approvals are shown next to the evidence that counts, never as part of
+// it: a key says who wrote something, not that it is true.
+func (r *verifyReport) addShared(ctx context.Context, src *explain.Source) error {
+	from, err := r.from(src.Root)
+	if err != nil {
+		return err
+	}
+	var paths []string
+	if from != "" {
+		if paths, err = gitx.DiffPaths(ctx, src.Root, from, r.Head); err != nil {
+			return err
+		}
+	}
+	reader := evidence.NewReader(src.Engine.DB, src.Trust)
+	open, elsewhere, err := checks.OpenFindings(ctx, reader, src.Root, from, r.Head, paths)
+	if err != nil {
+		return err
+	}
+	r.Findings, r.Shared.Unavailable = open, src.SharedProblem != nil
+	if n := len(elsewhere); n > 0 {
+		r.Notes = append(r.Notes, count(n, "open finding")+" in the changed files, about other commits: `trace evidence list --all`")
+	}
+	view, err := share.Known(ctx, src, reader, from, r.Head, false)
+	if err != nil {
+		return err
+	}
+	r.Notes = append(r.Notes, view.LeftOut()...)
+	for _, c := range view.Checks {
+		if !c.By.You {
+			c.FailedTests = nil
+			r.Shared.Checks = append(r.Shared.Checks, c)
+		}
+	}
+	for _, d := range view.Decisions {
+		d.Reason = ""
+		r.Shared.Decisions = append(r.Shared.Decisions, d)
+	}
+	return nil
+}
+
+// from is where the change left the base.
+func (r *verifyReport) from(root string) (string, error) {
+	if r.Base == "" {
+		return "", nil
+	}
+	return gitx.MergeBase(root, r.Base, r.Head)
 }
 
 // addTests says which tests of the changed code ran, when a rule asks for it
@@ -323,12 +387,9 @@ func unreadable(v verify.Verdict) verify.Verdict {
 	return v
 }
 
-func (r *verifyReport) addAuthorship(src *explain.Source, base, head string) error {
-	if base == "" {
-		return nil
-	}
-	from, err := gitx.MergeBase(src.Root, base, head)
-	if err != nil {
+func (r *verifyReport) addAuthorship(src *explain.Source, head string) error {
+	from, err := r.from(src.Root)
+	if err != nil || from == "" {
 		return err
 	}
 	files, truncated, err := export.RangeLines(src.Root, from, head, maxVerifyFiles)
@@ -451,7 +512,25 @@ func (r *verifyReport) decide() {
 	}
 	if n := len(r.Findings); n > 0 {
 		pending = true
-		add("resolve or dismiss %s: `trace trail findings TRAIL --status open`", count(n, "open finding"))
+		where := "trace trail findings TRAIL --status open"
+		if slices.ContainsFunc(r.Findings, func(f checks.Finding) bool { return f.By != "" }) {
+			where = "trace evidence list"
+		}
+		add("resolve or dismiss %s: `%s`", count(n, "open finding"), where)
+	}
+	for _, d := range r.Shared.Decisions {
+		if d.Current && d.Verdict != "approved" && (d.By.You || d.By.Trusted) {
+			pending = true
+			who := d.By.Name + " asked"
+			if d.By.You {
+				who = "you asked"
+			}
+			add("see to the changes %s for: `trace evidence list`", who)
+		}
+	}
+	if r.Shared.Unavailable {
+		pending = true
+		add("make the evidence that others shared readable: `trace evidence list` says what is wrong")
 	}
 	switch {
 	case r.Approval.State == verify.ApprovalStale:

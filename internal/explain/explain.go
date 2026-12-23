@@ -464,10 +464,9 @@ func (a *Answer) tested() string { return cmp.Or(a.Checkout.Revision, a.Checkout
 
 func (a *Answer) addChecks(ctx context.Context, s *Source, evals []checks.Eval) (err error) {
 	head := a.tested()
-	if a.Findings, err = checks.OpenFindings(ctx, s.Engine.DB, s.Root, head); err != nil {
+	if a.Findings, err = checks.OpenInFile(ctx, s.Evidence(), s.Root, head, a.File); err != nil {
 		return err
 	}
-	a.Findings = slices.DeleteFunc(a.Findings, func(f checks.Finding) bool { return f.File != a.File })
 	var names []string
 	for _, ev := range slices.Backward(evals) {
 		if !slices.Contains(names, ev.Name) && len(names) < maxChecks {

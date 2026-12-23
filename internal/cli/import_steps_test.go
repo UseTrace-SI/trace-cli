@@ -284,6 +284,7 @@ func TestStepColumnsCoverHistory(t *testing.T) {
 
 // Trail findings have no id column: an import matches them on their composite
 // key, skips an identical row on a second import and rejects a changed one.
+// Each finding brings the versions it has had.
 func TestImportTrailFindingsByCompositeKey(t *testing.T) {
 	source := competitiveRepo(t)
 	e, err := engine.Open(source)
@@ -302,7 +303,7 @@ func TestImportTrailFindingsByCompositeKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first import: %v", err)
 	}
-	if report.Imported != 3 {
+	if report.Imported != 5 {
 		t.Fatalf("first import reported %+v", report)
 	}
 	got, err := engine.Open(target)
@@ -318,7 +319,7 @@ func TestImportTrailFindingsByCompositeKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second import: %v", err)
 	}
-	if report.Skipped != 3 || report.Imported != 0 {
+	if report.Skipped != 5 || report.Imported != 0 {
 		t.Fatalf("second import reported %+v", report)
 	}
 	e, err = engine.Open(source)
@@ -363,7 +364,7 @@ func TestImportRedactsTrailText(t *testing.T) {
 	}
 	target := competitiveRepo(t)
 	history := filepath.Join(source, ".trace", "trace.db")
-	for _, want := range []importReport{{Imported: 5}, {Skipped: 5}} {
+	for _, want := range []importReport{{Imported: 6}, {Skipped: 6}} {
 		got, err := importDatabase(context.Background(), target, history)
 		if err != nil || got.Imported != want.Imported || got.Skipped != want.Skipped {
 			t.Fatalf("got %+v, %v; want %+v", got, err, want)
@@ -377,11 +378,14 @@ func TestImportRedactsTrailText(t *testing.T) {
 	if err != nil || len(evals) != 3 {
 		t.Fatalf("%d evals, %v", len(evals), err)
 	}
-	var goal, summary string
-	if err := e.DB.QueryRow("SELECT t.goal,f.summary FROM trails t JOIN trail_findings f ON f.trail_id=t.id").Scan(&goal, &summary); err != nil {
+	var goal, summary, version string
+	if err := e.DB.QueryRow("SELECT t.goal,f.summary,v.body FROM trails t JOIN trail_findings f ON f.trail_id=t.id JOIN evidence v").Scan(&goal, &summary, &version); err != nil {
 		t.Fatal(err)
 	}
-	text := goal + summary
+	if !strings.Contains(version, `"title":"leaks `) {
+		t.Errorf("the finding's version lost its title: %s", version)
+	}
+	text := goal + summary + version
 	for _, ev := range evals {
 		reports, err := testreport.Unpack(ev.Results)
 		if err != nil {

@@ -22,8 +22,9 @@ In short:
   during indexing and no hosted model call. `trace review`, `trace fork` and
   `trace resume` start agent programs you have installed, which talk to their
   own providers, and `--github-pr-url` runs your GitHub CLI.
-- `trace notes fetch`, `trace notes push` and `trace explain --fetch` run Git
-  against your repository's remote, only when you call them.
+- `trace notes fetch|push`, `trace evidence fetch|push` and
+  `trace explain --fetch` run Git against your repository's remote, only when you
+  call them.
 - Uploads start only after you sign in and approve them, and can be previewed
   first.
 
@@ -83,9 +84,35 @@ checks at every visit whether the visitor may read this history, and gives the
 same answer for a turn that does not exist and one that belongs to somebody
 else.
 
+## Shared review evidence
+
+`trace evidence push` and `trace evidence export` share [signed
+statements](evidence.md) about a change: review findings with their title, file,
+line and history, how checks ended with the names of failed tests, how many
+lines came from which agent, and what a reviewer decided, with the reasons
+people gave. They hold no prompts, messages, code, commands or test output, and
+no paths outside the repository.
+
+- `--dry-run` prints what would be shared and what stays; with `--json`, the
+  exact lines.
+- `--without-text` leaves out titles, reasons and test names. `no-share GLOB` in
+  `.trace-policy`, `.traceignore` and the built-in exclusions keep back everything
+  about a file.
+- Pushed statements are Git notes: everybody who can read the repository can read
+  them, and the ref's history on the remote keeps them, also after they expired or
+  were taken back.
+- They are signed with the same key as commit notes, so they can be tied to the
+  same install across repositories.
+- `trace sync` does not upload them. The log of statements, yours and those you
+  fetched, is in `.trace/trace.db`. It travels in a history bundle, except for
+  statements that were given to you personally.
+
+A finding that a teammate closed is closed in your trail too, with the reason
+they gave.
+
 ## Test reports
 
-`trace trail eval --report` keeps the name, file, result and duration of each test in `.trace/trace.db`. It keeps no output, no failure message and no local path outside the repository, and redacts the names like other text. Evals stay on this computer: they are not uploaded, and they leave it only in a bundle or database you export yourself. `trace verify` prints test names, which are part of your code, so mind where you post its report.
+`trace trail eval --report` keeps the name, file, result and duration of each test in `.trace/trace.db`. It keeps no output, no failure message and no local path outside the repository, and redacts the names like other text. Evals stay on this computer: they are not uploaded, and they leave it only in a bundle or database you export yourself, or as the counts and failed names that `trace evidence` shares when you ask it to. `trace verify` prints test names, which are part of your code, so mind where you post its report.
 
 ## File exclusions and removal
 

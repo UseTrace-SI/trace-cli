@@ -488,8 +488,12 @@ type trailFindingLifecycle struct {
 	PreviousStatus string `json:"previous_status"`
 	Status         string `json:"status"`
 	AddressedHead  string `json:"addressed_head,omitempty"`
-	Changed        bool   `json:"changed"`
-	Unchanged      bool   `json:"unchanged,omitempty"`
+	// ClosedHead is the commit that was checked out when a person closed it,
+	// and Reason is why.
+	ClosedHead string `json:"closed_head,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+	Changed    bool   `json:"changed"`
+	Unchanged  bool   `json:"unchanged,omitempty"`
 }
 
 // trailGitHubResolution is the explicit before/after record of a thread

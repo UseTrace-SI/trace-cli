@@ -116,6 +116,7 @@ func newRootCommand(repoPath *string, jsonOutput *bool, version, commit, date st
 	root.AddCommand(gitNativeCommand(repoPath, jsonOutput))
 	root.AddCommand(configCommand(repoPath, jsonOutput))
 	root.AddCommand(notesCommand(repoPath, jsonOutput))
+	root.AddCommand(evidenceCommand(repoPath, jsonOutput))
 	root.AddCommand(keysCommand(jsonOutput))
 	root.AddCommand(reportCommand(repoPath, jsonOutput))
 	root.AddCommand(policyCommand(repoPath, jsonOutput), verifyCommand(repoPath, jsonOutput))

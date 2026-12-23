@@ -39,12 +39,6 @@ func Remotes(ctx context.Context, root string) ([]Remote, error) {
 	return remotes, nil
 }
 
-// HasCommit reports whether the commit is in this clone.
-func HasCommit(ctx context.Context, root, sha string) bool {
-	got, err := ResolveCommit(ctx, root, sha)
-	return err == nil && got == sha
-}
-
 // RemoteRefs asks a remote for its refs that match the patterns and returns
 // the commit of each. An annotated tag gives the commit it names.
 func RemoteRefs(ctx context.Context, root, remote string, patterns ...string) (map[string]string, error) {
@@ -81,7 +75,7 @@ func FetchCommit(ctx context.Context, root, remote, sha string) error {
 	if _, err := runGit(ctx, root, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--", remote, sha); err != nil {
 		return err
 	}
-	if !HasCommit(ctx, root, sha) {
+	if !CommitExists(root, sha) {
 		return fmt.Errorf("%s did not send commit %s", remote, sha)
 	}
 	return nil

@@ -55,7 +55,7 @@ func migrateVersion(db *sql.DB, version int, fn func(*sql.Tx) error) error {
 
 // latestSchemaVersion is the last migration below. An existing database gets
 // only the migrations up to it.
-const latestSchemaVersion = 34
+const latestSchemaVersion = 35
 
 func hasSchemaVersion(db *sql.DB, version int) (bool, error) {
 	var n int
@@ -797,6 +797,17 @@ INSERT OR IGNORE INTO schema_version(version) VALUES(24);`); err != nil {
 			return err
 		}); err != nil {
 			return fmt.Errorf("adding eval results: %w", err)
+		}
+	}
+	// Review evidence that a team can share, and why and at which commit a
+	// finding was closed.
+	ok35, err := hasSchemaVersion(db, 35)
+	if err != nil {
+		return fmt.Errorf("checking shared evidence migration: %w", err)
+	}
+	if !ok35 {
+		if err := migrateVersion(db, 35, addEvidence); err != nil {
+			return fmt.Errorf("adding shared evidence: %w", err)
 		}
 	}
 	return nil

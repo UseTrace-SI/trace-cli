@@ -41,12 +41,12 @@ func TestRemotes(t *testing.T) {
 		t.Errorf("refs %v, %v; want %v", refs, err, want)
 	}
 
-	if HasCommit(ctx, b, next) || !HasCommit(ctx, b, base) || HasCommit(ctx, b, "main") {
-		t.Error("HasCommit is wrong before the fetch")
+	if CommitExists(b, next) || !CommitExists(b, base) || CommitExists(b, "main") {
+		t.Error("CommitExists is wrong before the fetch")
 	}
 	notesGit(t, b, "config", "remote.origin.tagOpt", "--tags")
 	before := notesGit(t, b, "for-each-ref")
-	if err := FetchCommit(ctx, b, "origin", next); err != nil || !HasCommit(ctx, b, next) {
+	if err := FetchCommit(ctx, b, "origin", next); err != nil || !CommitExists(b, next) {
 		t.Fatalf("fetch: %v", err)
 	}
 	if after := notesGit(t, b, "for-each-ref"); after != before {

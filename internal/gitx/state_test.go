@@ -130,18 +130,36 @@ func TestTrustedBase(t *testing.T) {
 	gitIdentity(t)
 	git("init", "-q", "-b", "work")
 	git("commit", "-q", "--allow-empty", "-m", "base")
+	tipIs := func(want string) {
+		t.Helper()
+		if tip, err := TrustedTip(root); err != nil || tip != want {
+			t.Errorf("trusted tip %s, %v; want %s", tip, err, want)
+		}
+	}
 	base, _ := Head(root)
 	if sha, named, err := TrustedBase(root); err != nil || sha != base || named != "" {
 		t.Fatalf("without a main branch: %s %q %v", sha, named, err)
 	}
+	tipIs(base)
 	git("branch", "main")
 	git("commit", "-q", "--allow-empty", "-m", "feature")
 	if sha, named, err := TrustedBase(root); err != nil || sha != base || named != "main" {
 		t.Fatalf("with a main branch: %s %q %v", sha, named, err)
 	}
+	tipIs(base)
 	git("update-ref", "refs/remotes/origin/main", base)
 	if sha, named, err := TrustedBase(root); err != nil || sha != base || named != "origin/main" {
 		t.Fatalf("with a remote: %s %q %v", sha, named, err)
+	}
+	// The branch goes on after the change has left it.
+	next := git("commit-tree", "-p", base, "-m", "next", base+"^{tree}")
+	git("update-ref", "refs/remotes/origin/main", next)
+	if sha, _, err := TrustedBase(root); err != nil || sha != base {
+		t.Fatalf("after the branch went on: %s %v", sha, err)
+	}
+	tipIs(next)
+	if _, err := TrustedTip(t.TempDir()); err == nil {
+		t.Error("a directory without commits has a trusted tip")
 	}
 }
 

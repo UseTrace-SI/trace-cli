@@ -201,7 +201,7 @@ How to enable one depends on its row: `trace init --agent NAME` records one repo
 - History lives in `.trace/` inside the repository and is excluded from Git. The daemon listens only on a Unix socket with mode `0600` (on Windows, file access is not restricted or checked by Trace; see [Windows](docs/windows.md#known-limitations)).
 - Prompts and responses are redacted before they are stored: API keys and tokens, private keys, credentialed URLs and text you wrap in `<private>` tags.
 - Credential files such as `.env*`, key files and cloud credentials are never read. A `.traceignore` file excludes more paths.
-- No telemetry. On its own, Trace uses the network only to check for a new release: at most once a day, when you run a command in a terminal, it fetches `https://usetrace.si/stack.json`, sending no identifiers. The automatic check never runs in CI or for `--json` output, and `TRACE_NO_UPDATE_CHECK=1` turns it off. Otherwise it uses the network only for `trace update-check` and the sign-in, sync and hosted commands you run.
+- No telemetry. On its own, Trace uses the network only to check for a new release: at most once a day, when you run a command in a terminal, it fetches `https://usetrace.si/stack.json`, sending no identifiers. The automatic check never runs in CI or for `--json` output, and `TRACE_NO_UPDATE_CHECK=1` turns it off. Otherwise it uses the network only for `trace update-check`, the sign-in, sync and hosted commands you run, and the ones that share notes through your Git remote.
 - `trace init` writes `.mcp.json` and, for Claude Code, `.claude/settings.local.json` into the repository. They contain paths of your machine; decide whether to commit them.
 
 Read [privacy](docs/privacy.md) for the details. Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
@@ -232,6 +232,7 @@ Common causes of missing history are an agent whose hooks still need to be trust
 | [Companions](docs/companions.md) and [MCP server](docs/mcp.md) | Trace Brain, Trace Graph and the MCP tools |
 | [Terminal UI](docs/tui.md) | Keys and slash commands |
 | [Sync](docs/sync.md) | Hosted dashboard, encryption modes, recovery |
+| [Sharing evidence](docs/evidence.md) | Findings, checks and decisions for the team, without the conversations (next release) |
 | [Privacy](docs/privacy.md) | Redaction, exclusions, what leaves the machine |
 | [Editors](docs/editors.md) | Ask about the line under the cursor in VS Code, Cursor and Zed |
 | [ACP](docs/acp.md) | Recording agents in Zed and JetBrains IDEs |

@@ -135,7 +135,17 @@ func PathExclusions(root string, additional ...string) (func(string) bool, error
 	if err != nil {
 		return nil, err
 	}
-	for _, content := range additional {
+	return p.and(additional)
+}
+
+// CommittedExclusions is PathExclusions for policies from Git history alone.
+// The project's files as they are now have no say in it.
+func CommittedExclusions(policies ...string) (func(string) bool, error) {
+	return capturePolicy{}.and(policies)
+}
+
+func (p capturePolicy) and(policies []string) (func(string) bool, error) {
+	for _, content := range policies {
 		patterns, err := parsePathExclusions(content)
 		if err != nil {
 			return nil, err

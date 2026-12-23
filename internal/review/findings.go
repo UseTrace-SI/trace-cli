@@ -5,6 +5,7 @@ package review
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"path"
 	"sort"
@@ -25,6 +26,17 @@ const (
 )
 
 var severityRank = map[string]int{Critical: 0, High: 1, Medium: 2, Low: 3, Info: 4}
+
+// CompareSeverity sorts the most severe first and unknown severities last.
+func CompareSeverity(a, b string) int {
+	rank := func(s string) int {
+		if r, ok := severityRank[s]; ok {
+			return r
+		}
+		return len(severityRank)
+	}
+	return cmp.Compare(rank(a), rank(b))
+}
 
 // SeverityAtLeast reports whether severity is at least as severe as minimum.
 // Unknown severities never meet a threshold, and Info meets only itself.

@@ -85,6 +85,7 @@ adapter; `trace uninstall` removes all integrations of the repository.
 | `trace dag` | Show the causal graph of edits |
 | `trace experts [--path PREFIX]` | Rank agents by recorded provenance for code scopes |
 | `trace trail create\|list\|show\|update\|close\|extend\|open\|review\|findings\|finding\|eval\|evals\|gate\|stats\|stack` | Group recorded history under a goal, open a trail worktree (`open [--branch] [--dir] [--agent] [--no-launch]`), attach review findings and eval evidence, and inspect their acceptance or stacked pull requests (`show` includes findings; `review [--format text\|markdown\|sarif]`, `findings [--status]`, `findings github --github-pr…`, `finding resolve\|dismiss\|address\|resolve-github`, `eval --name NAME -- CMD`, `evals`, `gate`, `stats [--trail ID]`, `stack [--local]`) |
+| `trace evidence push\|fetch\|list\|export\|import\|approve\|request-changes\|withdraw` | Share findings, check results, authorship counts and decisions about a change, without prompts, messages or code; see [sharing review evidence](evidence.md) |
 | `trace comments add FILE LINE BODY...` / `trace comments list [FILE]` | Manage review comments anchored to lines |
 | `trace context [QUERY] [--path FILE]` | Combine history, memory and code context; see [companions](companions.md) |
 | `trace tui` | Open the [terminal UI](tui.md) |
@@ -105,7 +106,8 @@ commands about one thing; the flat commands above keep working.
 | `trace auth login\|logout\|status` | The account commands |
 | `trace agent list\|add\|remove` | The agents Trace records |
 | `trace trail ready\|reopen\|resume ID` | Move a trail to review, open it again, or continue it from its latest step |
-| `trace trail finding list\|show` | Read a trail's findings |
+| `trace trail finding list\|show` | Read a trail's findings, and everything that was said about one |
+| `trace trail finding resolve\|dismiss\|reopen TRAIL FINDING [--reason TEXT]` | Close a finding or open it again, also one that a teammate [shared](evidence.md) |
 | `trace doctor bundle [FILE]` / `trace doctor logs [--tail N] [--follow]` | Save the check results for a bug report (no log contents), or show the recorder's log |
 | `trace labs` | List the experimental commands |
 
@@ -293,8 +295,11 @@ max-unreviewed-ai-callers 10      # unreviewed AI edits cannot touch symbols wit
 require-tests-on-ai-impact src/** # unreviewed AI edits to production code require some test file to change too; it does not show that a test ran
 require-check unit tests          # this check passed on the last commit (the rest of the line is its name); an approval does not replace it
 require-relevant-tests src/**     # for each changed function, a test that uses it passed on the last commit; an approval does not replace it
+no-share internal/keys/**         # `trace evidence` tells nobody about these files
 protect-agent-configs             # unreviewed AI edits cannot modify agent rules/config or policy files (.cursor/**, .claude/**, .windsurf/**, .gemini/**, .codex/**, .factory/**, .opencode/**, .kiro/**, .clinerules, .mcp.json, .trace-policy, .trace-keys)
 ```
+
+`no-share` is no condition that a change can break. It limits what [`trace evidence`](evidence.md#files-that-nobody-should-read-about) shares, and the version of the main branch counts together with the one you have checked out.
 
 Globs match repository-relative paths segment by segment; `**` matches any number of segments (`crypto/**`, `**/*.go`), and `*.md` matches only root files. The command prints each violation with its path, lines and commit, exits 2 when any rule is broken (1 on an error such as a missing or invalid policy, 0 when it passes), and writes `--json` or SARIF 2.1.0 (`--format sarif`) for code scanning. In CI, pass `--approved` when the pull request has an approving review. The [`actions/pull-request`](../actions/pull-request/README.md) GitHub Action runs [`trace verify`](#verify-a-change), which includes these rules, on pull requests.
 
@@ -320,9 +325,11 @@ A result counts only for the exact commit it ran on. Required checks are the `re
 | `missing` | It never ran |
 | `unverifiable` | A result exists that cannot be tied to the commit: files were modified, files changed during the run, or GitHub's answer could not be read |
 
-`readiness` is `ready`, `pending`, `blocked` (a check failed, a rule is broken or a reviewer asked for changes), or `unverified`: no check is required, so nothing was proven. Checks that passed but are not required are listed and do not count. The exit status is 0 when ready, 2 when not, and 1 on an error.
+`readiness` is `ready`, `pending`, `blocked` (a check failed, a rule is broken or a reviewer on GitHub asked for changes), or `unverified`: no check is required, so nothing was proven. Checks that passed but are not required are listed and do not count. The exit status is 0 when ready, 2 when not, and 1 on an error.
 
 Without `--github`, results come from `trace trail eval` on this machine. With it, they come from GitHub's API responses saved in a directory, as the [pull request action](../actions/pull-request/README.md) does; Trace itself makes no request. Reports hold paths, line numbers, agent and model names, turn references and results. They never hold prompts, code or review text.
+
+Open findings keep a change `pending`. They come from the trails of this machine, from what others [shared](evidence.md), and with `--github` from the pull request's conversations. Only findings about the commits of the change count, also after Git rewrote them. Older ones in the same files are mentioned and hold nothing back. A finding that was closed without knowing the last report of it is still open. Somebody of the team who asked for changes to exactly this commit with `trace evidence request-changes` keeps it `pending` too. Check results and approvals that were shared are shown and prove nothing.
 
 A passing check does not show that it exercised a particular line, and a signature or an attribution says nothing about tests. `--save DIR` also writes the report as `trace-verify.json`, `trace-report.md` and, when the base has a policy, `trace-policy.sarif`.
 
@@ -670,6 +677,12 @@ a strict gate refuses a pass from a modified working tree or one whose files
 changed during the run. `trail eval --isolated` runs the command in a temporary
 checkout of the commit instead; ignored files such as installed packages are
 not in it. The [states](#verify-a-change) are the same as in `trace verify`.
+
+`trail finding resolve|dismiss|reopen` changes the state of a finding and notes
+the commit that is checked out, with `--reason` also why. `trail finding show`
+prints the finding's whole history. When a review of later code reports a
+resolved finding again, it was not fixed, so it is open again; a dismissed one
+stays dismissed. [`trace evidence`](evidence.md) shares findings with the team.
 
 `trail stats` reports finding acceptance across trails: accepted means
 `addressed` or `resolved`, rejected means `dismissed`, and `open` is pending.

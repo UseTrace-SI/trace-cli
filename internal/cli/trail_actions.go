@@ -3,8 +3,10 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"strconv"
 
+	"github.com/UseTrace-SI/trace-cli/internal/share"
 	"github.com/spf13/cobra"
 )
 
@@ -58,17 +60,21 @@ func trailFindingShowCommand(repoPath *string, jsonOutput *bool) *cobra.Command 
 			return err
 		}
 		defer e.Close()
-		f, err := loadTrailFinding(e.DB.DB, args[0], args[1])
+		f, known, err := knownFinding(c.Context(), e, args[0], args[1])
 		if err != nil {
 			return err
 		}
 		if *jsonOutput {
-			return json.NewEncoder(c.OutOrStdout()).Encode(f)
+			return json.NewEncoder(c.OutOrStdout()).Encode(struct {
+				trailFinding
+				Disputed bool            `json:"disputed,omitempty"`
+				History  []share.Version `json:"history"`
+			}{f, known.Disputed, known.History})
 		}
 		if err := printTrailFindings(c.OutOrStdout(), []trailFinding{f}); err != nil {
 			return err
 		}
-		for _, line := range [][2]string{{"Rule", f.Rule}, {"Agent", f.Agent}, {"Reviewed at", f.ReviewHead}, {"Addressed at", f.AddressedHead}} {
+		for _, line := range [][2]string{{"Rule", f.Rule}, {"Agent", f.Agent}, {"Reviewed at", f.ReviewHead}, {"Addressed at", f.AddressedHead}, {"Closed at", f.ClosedHead}, {"Reason", f.Reason}} {
 			if line[1] == "" {
 				continue
 			}
@@ -76,6 +82,7 @@ func trailFindingShowCommand(repoPath *string, jsonOutput *bool) *cobra.Command 
 				return err
 			}
 		}
-		return nil
+		_, err = io.WriteString(c.OutOrStdout(), known.HistoryText("  "))
+		return err
 	}}
 }

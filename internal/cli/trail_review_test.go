@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -375,4 +376,59 @@ func TestTrailReviewFailOnGate(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Somebody said that a finding is fixed, and a review of later code still
+// reports it. Then it was not fixed.
+func TestAReviewOpensWhatWasNotFixed(t *testing.T) {
+	ada, _ := newTeam(t)
+	installReviewStubs(t, map[string]string{"codex.reviewer": `{"findings":[
+		{"file":"billing/retry.go","start_line":4,"severity":"high","title":"Charges twice"},
+		{"file":"billing/retry.go","start_line":4,"severity":"low","title":"Odd name"}]}`})
+	trail := createTrail(t, ada.root)
+	review := func() (r trailReviewReport) {
+		ada.decode(&r, "trail", "review", trail.ID, "--agent", "codex", "--rev", "main...HEAD")
+		if len(r.Findings) != 2 {
+			t.Fatalf("findings: %+v", r.Findings)
+		}
+		return r
+	}
+	commit := func(text string) string {
+		ada.write("billing/retry.go", ada.read("billing/retry.go")+text)
+		ada.git("commit", "-qam", "next")
+		return ada.head()
+	}
+	statuses := func(r trailReviewReport) string { return r.Findings[0].Status + " " + r.Findings[1].Status }
+
+	first := ada.head()
+	r := review()
+	twice, odd := r.Findings[0].FindingID, r.Findings[1].FindingID
+	ada.must("trail", "finding", "resolve", trail.ID, twice, "--reason", "fixed")
+	ada.must("trail", "finding", "dismiss", trail.ID, odd, "--reason", "by design")
+	if r := review(); statuses(r) != "resolved dismissed" || len(r.Reopened) != 0 {
+		t.Errorf("reviewing the same commit again: %+v", r)
+	}
+
+	second := commit("\n// Later.\n")
+	r = review()
+	if statuses(r) != "open dismissed" || !slices.Equal(r.Reopened, []string{twice}) {
+		t.Fatalf("reviewing the next commit: %+v", r)
+	}
+	if f := r.Findings[0]; f.ReviewHead != second || f.ClosedHead != "" || f.Reason != "" {
+		t.Errorf("the open finding keeps parts of its closing: %+v", f)
+	}
+	if f := r.Findings[1]; f.ClosedHead != first || f.Reason != "by design" {
+		t.Errorf("the dismissed finding: %+v", f)
+	}
+	wantText(t, ada.must("trail", "finding", "show", trail.ID, twice), "(open)", "resolved by you at "+first[:8]+`, "fixed"`, "of "+second[:8])
+
+	// A review of the older commit says nothing about the second attempt.
+	ada.must("trail", "finding", "resolve", trail.ID, twice)
+	ada.git("checkout", "-q", first)
+	if r := review(); statuses(r) != "resolved dismissed" {
+		t.Errorf("reviewing the first commit again: %+v", r)
+	}
+	ada.git("checkout", "-q", "feature")
+	commit("\n// Third.\n")
+	wantText(t, ada.must("trail", "review", trail.ID, "--agent", "codex", "--rev", "main...HEAD"), twice+" was closed; this review still finds it, so it is open again.")
 }

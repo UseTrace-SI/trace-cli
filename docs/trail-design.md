@@ -87,7 +87,7 @@ ALTER TABLE trail_findings ADD COLUMN addressed_at INTEGER NOT NULL DEFAULT 0;
 review that recorded (or last re-reported) the finding.
 `addressed_head` and `addressed_at` record the confirming follow-up review.
 They stay local history: exported bundles and database imports carry them, but
-sync does not upload `trail_findings` yet.
+sync does not upload `trail_findings`.
 
 Schema v21 adds append-only eval evidence:
 
@@ -122,19 +122,45 @@ or `default` when none applied and `no-file` for an unlocated finding).
 a re-review, like the finding's text and severity.
 
 `trail_evals` is local history like `trail_findings`: bundles and database
-imports carry it, sync does not upload it yet.
+imports carry it, sync does not upload it.
+
+Schema v35 records how a finding was closed and keeps every version of it:
+
+```sql
+ALTER TABLE trail_findings ADD COLUMN closed_head TEXT NOT NULL DEFAULT '';
+ALTER TABLE trail_findings ADD COLUMN reason TEXT NOT NULL DEFAULT '';
+CREATE TABLE evidence (
+  signer TEXT NOT NULL DEFAULT '',  -- public key; empty for this computer
+  id TEXT NOT NULL,
+  kind TEXT NOT NULL,               -- finding | check | authorship | decision | rewrite | withdrawal
+  revision TEXT NOT NULL DEFAULT '',
+  subject TEXT NOT NULL DEFAULT '', -- trail/finding
+  after TEXT NOT NULL DEFAULT '',   -- the versions that this one replaces
+  at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL DEFAULT 0,
+  body TEXT NOT NULL,               -- the statement; with its signature when it came from outside
+  source TEXT NOT NULL DEFAULT '',
+  received_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (signer, id)
+);
+```
+
+`closed_head` is the commit that was checked out when a person closed the
+finding. Triggers on `trail_findings` write a version for each insert and
+update, so the history is complete whichever code changed the row, also an older
+Trace that shares the database. [Sharing review evidence](evidence.md) describes
+how versions from several computers are judged; the row of a trail follows the
+result. `evidence` is local history like the other two.
 
 `finding_id` hashes the finding's path, start line and normalized title (not
 its severity, reviewer wording or end line), so a later review of the same
-finding updates that row and keeps its `open`, `addressed`, `resolved` or
-`dismissed` status. A finding that was `addressed` and is reported again by a
-new review returns to `open` and loses its stale evidence; `resolved` and
-`dismissed` stay final. `line` is the finding's start line; 0 means it has no
-line.
-
-`trail_findings` is a local history table: it travels with exported bundles and
-database imports, but sync does not upload it until the payload carries trail
-metadata (Phase 4).
+finding updates that row and keeps its status, with two exceptions. A finding
+that was `addressed` and is reported again returns to `open`. One that was
+`resolved` does too when the review read a commit that whoever closed it had not
+seen: it was not fixed. `dismissed` stays, and so does `resolved` for a review of
+the same or an older commit, of uncommitted changes, or when an older Trace
+closed it without noting the commit. `line` is the finding's start line; 0 means
+it has no line.
 
 No working-tree or branch state is stored: a trail is a view over recorded
 history, never a checkout, so it cannot conflict with the rewind/fork model.
@@ -152,7 +178,8 @@ trace trail close <trail> [--status done|closed]
 trace trail extend <trail>       # move head_step to the latest recorded step
 trace trail review <trail> [review flags]   # as `trace review`, findings are stored on the trail
 trace trail findings <trail> [--status open|addressed|resolved|dismissed]
-trace trail finding resolve|dismiss <trail> <finding-id>
+trace trail finding resolve|dismiss|reopen <trail> <finding-id> [--reason TEXT]
+trace trail finding show <trail> <finding-id>   # with everything that was said about it
 trace trail findings github <trail> --github-pr FILE|--github-pr-url URL
 trace trail finding address <trail> <finding-id> --review FOLLOWUP.json
 trace trail finding resolve-github <trail> <finding-id> --github-pr FILE|--github-pr-url URL [--dry-run]

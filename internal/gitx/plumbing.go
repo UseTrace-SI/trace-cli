@@ -42,8 +42,9 @@ func gitCommandContext(ctx context.Context, root string, args ...string) *exec.C
 	// replacements and grafts must not change attribution for a pinned SHA.
 	full := append([]string{"-C", root, "-c", "core.fsmonitor=false", "-c", "diff.external=", "--no-pager"}, args...)
 	cmd := exec.CommandContext(ctx, "git", full...)
+	// Some of Git's messages are read, so they must not be translated.
 	cmd.Env = append(cmd.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1",
-		"GIT_NO_REPLACE_OBJECTS=1", "GIT_GRAFT_FILE="+os.DevNull)
+		"GIT_NO_REPLACE_OBJECTS=1", "GIT_GRAFT_FILE="+os.DevNull, "LANGUAGE=en")
 	return cmd
 }
 
@@ -272,6 +273,39 @@ func Ancestors(root, sha string, limit int) (map[string]bool, error) {
 		out[line] = true
 	}
 	return out, nil
+}
+
+// Between lists the commits that head has and base has not, or nil when there
+// are more than limit.
+func Between(root, base, head string, limit int) (map[string]bool, error) {
+	if !ValidSHA(base) || !ValidSHA(head) {
+		return nil, errors.New("invalid commit")
+	}
+	b, _, err := boundedOutput(gitCommand(root, "rev-list", "--max-count="+strconv.Itoa(limit+1), head, "^"+base), int64(limit+1)*66)
+	if err != nil {
+		return nil, fmt.Errorf("listing commits: %w", err)
+	}
+	out := map[string]bool{}
+	for line := range strings.FieldsSeq(string(b)) {
+		out[line] = true
+	}
+	if len(out) > limit {
+		return nil, nil
+	}
+	return out, nil
+}
+
+// DiffPaths lists the files that differ between two commits. A renamed file
+// counts under both names.
+func DiffPaths(ctx context.Context, root, base, head string) ([]string, error) {
+	if !ValidSHA(base) || !ValidSHA(head) {
+		return nil, errors.New("invalid commit")
+	}
+	out, err := runGit(ctx, root, "diff", "--name-only", "--no-renames", "--no-ext-diff", "-z", base, head, "--")
+	if err != nil {
+		return nil, err
+	}
+	return strings.FieldsFunc(out, func(r rune) bool { return r == 0 }), nil
 }
 
 // CommitExists reports whether sha names a commit in the repository.

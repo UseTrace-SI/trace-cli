@@ -16,7 +16,9 @@ import (
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
+	"github.com/UseTrace-SI/trace-cli/internal/evidence"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
+	"github.com/UseTrace-SI/trace-cli/internal/notesig"
 	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 	"github.com/UseTrace-SI/trace-cli/internal/repo"
@@ -28,6 +30,8 @@ type importReport struct {
 	Schema   int   `json:"history_schema"`
 	Imported int64 `json:"imported"`
 	Skipped  int64 `json:"skipped"`
+	// RefusedEvidence counts shared statements that were left out, by reason.
+	RefusedEvidence map[string]int `json:"refused_evidence,omitempty"`
 }
 
 func maintenanceLock(root string) (func(), error) {
@@ -99,6 +103,8 @@ func importKeyColumns(table string) []string {
 	switch table {
 	case "commits":
 		return []string{"sha"}
+	case "evidence":
+		return []string{"signer", "id"}
 	case "trail_findings":
 		return []string{"trail_id", "finding_id"}
 	default:
@@ -233,6 +239,8 @@ func mergeHistory(ctx context.Context, root, source string) (importReport, error
 	if _, err = write.ExecContext(ctx, "PRAGMA defer_foreign_keys=ON"); err != nil {
 		return report, err
 	}
+	trust, _ := notesig.TeamTrust(root)
+	shared := evidence.NewReader(write, trust)
 	remap := stepRemap{tx: write, steps: map[string]map[int64]int64{}, shifted: map[string]bool{}}
 	kept := map[string]bool{}
 	objects := &historyObjects{source: filepath.Join(filepath.Dir(source), "objects"), destination: filepath.Join(root, ".trace", "objects")}
@@ -262,6 +270,18 @@ func mergeHistory(ctx context.Context, root, source string) (importReport, error
 		}
 		if oversized != 0 {
 			return report, fmt.Errorf("source %s contains a row exceeding 16 MiB", table)
+		}
+		if table == "evidence" {
+			// Two copies of a statement can differ in how they came here, and
+			// changing one would break its signature.
+			got, err := evidence.Merge(ctx, write, shared, read)
+			if err != nil {
+				return report, err
+			}
+			report.Imported += int64(got.Added)
+			report.Skipped += int64(got.Known)
+			report.RefusedEvidence = got.Refused
+			continue
 		}
 		order := ""
 		if stepColumns[table]["seq"] == table && slices.Contains(cols, "seq") {
@@ -385,6 +405,10 @@ func mergeHistory(ctx context.Context, root, source string) (importReport, error
 		if err != nil {
 			return report, err
 		}
+	}
+	// Now that the findings are here too, they follow what others said.
+	if _, err := evidence.Receive(ctx, write, shared, "", nil, evidence.Rules{Again: true}); err != nil {
+		return report, err
 	}
 	if err := copyHistoryObjects(ctx, read, filepath.Join(filepath.Dir(source), "objects"), filepath.Join(root, ".trace", "objects"), kept); err != nil {
 		return report, err

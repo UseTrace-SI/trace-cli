@@ -5,10 +5,12 @@ import (
 	"strings"
 
 	"github.com/UseTrace-SI/trace-cli/internal/attribution"
+	"github.com/UseTrace-SI/trace-cli/internal/checks"
 	"github.com/UseTrace-SI/trace-cli/internal/explain"
 	"github.com/UseTrace-SI/trace-cli/internal/policy"
 	"github.com/UseTrace-SI/trace-cli/internal/report"
 	"github.com/UseTrace-SI/trace-cli/internal/review"
+	"github.com/UseTrace-SI/trace-cli/internal/share"
 	"github.com/UseTrace-SI/trace-cli/internal/verify"
 )
 
@@ -130,6 +132,21 @@ func (r *verifyReport) text() string {
 		}
 	}
 	r.testsText(&b)
+	if len(r.Findings) > 0 {
+		b.WriteString("Open findings:\n")
+		for _, f := range r.Findings[:min(len(r.Findings), maxVerifyRows)] {
+			fmt.Fprintf(&b, "  %s\n", findingLine(f))
+		}
+		if n := len(r.Findings) - maxVerifyRows; n > 0 {
+			fmt.Fprintf(&b, "  and %d more\n", n)
+		}
+	}
+	if said := r.noted(); len(said) > 0 {
+		b.WriteString("Noted with trace evidence, which proves nothing by itself:\n")
+		for _, line := range said {
+			fmt.Fprintf(&b, "  %s\n", line)
+		}
+	}
 	fmt.Fprintf(&b, "Approval: %s\n", r.approvalLine())
 	if r.Policy != nil {
 		fmt.Fprintf(&b, "Policy: %s\n", r.PolicyStatus)
@@ -155,6 +172,47 @@ func (r *verifyReport) text() string {
 		fmt.Fprintf(&b, "Note: %s\n", n)
 	}
 	return b.String()
+}
+
+func findingLine(f checks.Finding) string {
+	text := f.Severity + " finding"
+	if f.File != "" {
+		text += fmt.Sprintf(" at %s:%d", f.File, f.Line)
+	}
+	if f.By != "" {
+		text += ", reported by " + f.By
+		if !f.Trusted {
+			text += " (not in .trace-keys)"
+		}
+	}
+	if f.Disputed {
+		text += "; somebody closed it without knowing the last report"
+	}
+	return text
+}
+
+// noted lists the check results of others and what reviewers decided.
+func (r *verifyReport) noted() []string {
+	var out []string
+	on := func(revision string, current bool) string {
+		switch {
+		case current:
+			return "this commit"
+		case revision == r.Head:
+			return "this commit, but with other files"
+		}
+		return shortHead(revision) + ", not the last commit"
+	}
+	for _, c := range r.Shared.Checks {
+		out = append(out, fmt.Sprintf("%s %s on %s, says %s", c.Name, c.Result, on(c.Revision, c.Current), c.By))
+	}
+	for _, d := range r.Shared.Decisions {
+		out = append(out, fmt.Sprintf("%s %s %s", d.By, share.Verdict(d.Verdict), on(d.Revision, d.Current)))
+	}
+	if n := len(out) - maxVerifyRows; n > 0 {
+		out = append(out[:maxVerifyRows], fmt.Sprintf("and %d more", n))
+	}
+	return out
 }
 
 // brokenRules are the violations to show people. The code without a passing
@@ -311,10 +369,17 @@ func (r *verifyReport) markdown() string {
 			if shown++; shown > maxVerifyRows {
 				break
 			}
-			fmt.Fprintf(&b, "- %s\n", md(fmt.Sprintf("%s finding at %s:%d", f.Severity, f.File, f.Line)))
+			fmt.Fprintf(&b, "- %s\n", md(findingLine(f)))
 		}
 		if open > maxVerifyRows {
 			fmt.Fprintf(&b, "- and %d more\n", open-maxVerifyRows)
+		}
+		b.WriteString("\n")
+	}
+	if said := r.noted(); len(said) > 0 {
+		b.WriteString("**Noted with `trace evidence`**, which proves nothing by itself:\n\n")
+		for _, line := range said {
+			fmt.Fprintf(&b, "- %s\n", md(line))
 		}
 		b.WriteString("\n")
 	}

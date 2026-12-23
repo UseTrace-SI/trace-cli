@@ -23,7 +23,7 @@ func (t Target) Resolve(ctx context.Context, root string, fetch bool) (_ Target,
 	link := t.Link
 	if link == nil {
 		remote := mainRemote(remotes)
-		missing := gitx.ValidSHA(t.Rev) && !gitx.HasCommit(ctx, root, t.Rev)
+		missing := gitx.ValidSHA(t.Rev) && !gitx.CommitExists(root, t.Rev)
 		switch {
 		case missing && !fetch:
 			return t, nil, fmt.Errorf("commit %s is not in this clone; add --fetch to get it", short(t.Rev))
@@ -41,7 +41,7 @@ func (t Target) Resolve(ctx context.Context, root string, fetch bool) (_ Target,
 	remote := link.remote(remotes)
 	sha := link.Commit
 	switch {
-	case remote == "" && (sha == "" || !gitx.HasCommit(ctx, root, sha)):
+	case remote == "" && (sha == "" || !gitx.CommitExists(root, sha)):
 		return t, nil, fmt.Errorf("the address is of %s, which is not a remote of this checkout; run this in a clone of it, or name the clone with --repo", link.Repo)
 	case remote == "":
 		notes = append(notes, "this checkout has no remote for "+link.Repo+", but it has the commit, so the code is the same")
@@ -68,7 +68,7 @@ func (t Target) Resolve(ctx context.Context, root string, fetch bool) (_ Target,
 		}
 		notes = append(notes, fmt.Sprintf("the address follows %s, which is at %s%s; press y on GitHub for one that stays", branch, short(sha), at))
 	}
-	if !gitx.HasCommit(ctx, root, sha) {
+	if !gitx.CommitExists(root, sha) {
 		if !fetch {
 			return t, nil, fmt.Errorf("commit %s is not in this clone; add --fetch to get it from %s", short(sha), remote)
 		}

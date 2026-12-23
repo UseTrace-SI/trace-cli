@@ -12,13 +12,16 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/UseTrace-SI/trace-cli/internal/attribution"
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
+	"github.com/UseTrace-SI/trace-cli/internal/evidence"
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
 	"github.com/UseTrace-SI/trace-cli/internal/interop"
 	"github.com/UseTrace-SI/trace-cli/internal/notesig"
+	"github.com/UseTrace-SI/trace-cli/internal/policy"
 	"github.com/UseTrace-SI/trace-cli/internal/store"
 )
 
@@ -34,8 +37,35 @@ type Source struct {
 	NotesOnly bool
 	// Trust is the set of keys the notes were verified against.
 	Trust notesig.Trust
+	// SharedProblem says why the evidence that others shared was not read.
+	SharedProblem error
 
+	team  func() notesig.Trust
 	close func() error
+}
+
+func newSource(root string, e *engine.Engine, trust notesig.Trust) *Source {
+	return &Source{Root: root, Engine: e, Trust: trust, team: sync.OnceValue(func() notesig.Trust {
+		team, _ := notesig.TeamTrust(root)
+		return team
+	})}
+}
+
+// Evidence reads what was said about changes, here and by others. Whose word
+// counts depends on the trusted branch and not on Trust.
+func (s *Source) Evidence() evidence.Reader {
+	return evidence.NewReader(s.Engine.DB, s.team())
+}
+
+// RefreshEvidence takes in what others shared, as far as Git has it here.
+func (s *Source) RefreshEvidence(ctx context.Context) (evidence.Received, error) {
+	return evidence.Refresh(ctx, s.Engine.DB.DB, s.Root, s.team, func(ctx context.Context) (evidence.Rules, error) {
+		silence, err := policy.Receiving(ctx, s.Root)
+		if err != nil {
+			return evidence.Rules{}, err
+		}
+		return evidence.Rules{ID: silence.ID(), Withhold: evidence.ByFile(silence.Reason)}, nil
+	})
 }
 
 // Close releases what Open opened.
@@ -46,13 +76,14 @@ func (s *Source) Close() error {
 	return s.close()
 }
 
-// Open opens root's history and refreshes the hints from its Trace notes. A
-// problem with the notes is reported on warn and does not stop a repository
-// with local history from answering. With allowEmpty, a checkout that has
-// neither local history nor notes opens too, and explains nothing.
+// Open opens root's history and takes in its Trace notes and the evidence that
+// others shared, as far as Git has them here. A problem with either is
+// reported on warn and does not stop a repository with local history from
+// answering. With allowEmpty, a checkout that has neither local history nor
+// notes opens too, and explains nothing.
 func Open(ctx context.Context, root string, trust notesig.Trust, warn io.Writer, allowEmpty bool) (*Source, error) {
 	var err error
-	s := &Source{Root: root, Trust: trust}
+	s := newSource(root, nil, trust)
 	if _, statErr := os.Stat(filepath.Join(root, ".trace", "trace.db")); statErr == nil {
 		if s.Engine, err = engine.Open(root); err != nil {
 			return nil, err
@@ -70,9 +101,9 @@ func Open(ctx context.Context, root string, trust notesig.Trust, warn io.Writer,
 	}
 	if err := s.readNotes(ctx); err != nil {
 		if s.NotesOnly {
-			return nil, errors.Join(fmt.Errorf("reading Trace notes: %w", err), s.Close())
+			return nil, errors.Join(err, s.Close())
 		}
-		fmt.Fprintf(warn, "warning: Trace notes were not read: %v\n", err)
+		fmt.Fprintf(warn, "warning: %v\n", err)
 	}
 	return s, nil
 }
@@ -80,14 +111,20 @@ func Open(ctx context.Context, root string, trust notesig.Trust, warn io.Writer,
 // With explains from a history that is open already and stays open. When the
 // Trace notes cannot be read, the recorded history answers alone.
 func With(ctx context.Context, e *engine.Engine, trust notesig.Trust) (*Source, error) {
-	s := &Source{Root: e.Root, Engine: e, Trust: trust}
+	s := newSource(e.Root, e, trust)
 	return s, s.readNotes(ctx)
 }
 
 func (s *Source) readNotes(ctx context.Context) error {
 	_, any, err := interop.RefreshTraceNotesWith(ctx, s.Engine.DB.DB, s.Root, s.Trust)
-	if err == nil && any {
+	switch {
+	case err != nil:
+		err = fmt.Errorf("reading Trace notes: %w", err)
+	case any:
 		s.Notes |= attribution.TraceNotes
+	}
+	if _, s.SharedProblem = s.RefreshEvidence(ctx); s.SharedProblem != nil {
+		err = errors.Join(err, fmt.Errorf("reading shared evidence: %w", s.SharedProblem))
 	}
 	return err
 }

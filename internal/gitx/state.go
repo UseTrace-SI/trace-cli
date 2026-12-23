@@ -109,9 +109,22 @@ func CloneAt(ctx context.Context, root, rev, dir string) error {
 // itself cannot edit are read. named is the branch it was measured against,
 // or "" when there is none and the current commit is returned.
 func TrustedBase(root string) (sha, named string, err error) {
+	_, base, named, err := trustedBranch(root)
+	return base, named, err
+}
+
+// TrustedTip is the latest commit, as far as it was fetched, of the branch
+// that TrustedBase measures against. What must hold for older changes too is
+// read there, such as which keys no longer count.
+func TrustedTip(root string) (sha string, err error) {
+	tip, _, _, err := trustedBranch(root)
+	return tip, err
+}
+
+func trustedBranch(root string) (tip, base, named string, err error) {
 	head, err := Head(root)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	for _, ref := range []string{"refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main", "refs/heads/master"} {
 		tip, err := RevParse(root, ref)
@@ -122,7 +135,7 @@ func TrustedBase(root string) (sha, named string, err error) {
 		if err != nil || base == "" {
 			continue
 		}
-		return base, strings.TrimPrefix(strings.TrimPrefix(ref, "refs/remotes/"), "refs/heads/"), nil
+		return tip, base, strings.TrimPrefix(strings.TrimPrefix(ref, "refs/remotes/"), "refs/heads/"), nil
 	}
-	return head, "", nil
+	return head, head, "", nil
 }

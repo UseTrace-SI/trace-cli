@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -46,6 +47,9 @@ const (
 	// RequireRelevantTests asks for each changed piece of code that a test
 	// which uses it passed on the range's last commit.
 	RequireRelevantTests = "require-relevant-tests"
+	// NoShare keeps evidence about matching files out of what `trace evidence`
+	// sends and accepts. It breaks nothing by itself.
+	NoShare = "no-share"
 )
 
 // GraphImpactSymbol describes the transitive caller blast radius of one
@@ -80,6 +84,9 @@ func LoadGraphImpact(file string) ([]GraphImpactSymbol, error) {
 
 // ReviewTrailer is the commit trailer that records a human review.
 const ReviewTrailer = "Reviewed-by"
+
+// ErrNoRules is what reading a policy without any rule gives.
+var ErrNoRules = errors.New(File + " has no rules")
 
 // Rule is one line of a policy file.
 type Rule struct {
@@ -122,6 +129,7 @@ func (r Rule) String() string {
 //	require-review GLOB
 //	require-check NAME (the rest of the line; names may contain spaces)
 //	require-relevant-tests [GLOB]
+//	no-share GLOB
 func Parse(data []byte) ([]Rule, error) {
 	if len(data) > MaxBytes {
 		return nil, fmt.Errorf("%s is larger than %d bytes", File, MaxBytes)
@@ -166,7 +174,7 @@ func Parse(data []byte) ([]Rule, error) {
 				return nil, bad("invalid pattern %q", r.Name)
 			}
 			args = args[1:]
-		case RequireReview:
+		case RequireReview, NoShare:
 			if len(args) != 1 {
 				return nil, bad("use: %s GLOB", r.Kind)
 			}
@@ -208,7 +216,7 @@ func Parse(data []byte) ([]Rule, error) {
 		return nil, err
 	}
 	if len(rules) == 0 {
-		return nil, fmt.Errorf("%s has no rules", File)
+		return nil, ErrNoRules
 	}
 	return rules, nil
 }
