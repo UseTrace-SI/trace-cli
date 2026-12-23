@@ -42,6 +42,25 @@ func WorktreeRemove(root, path string, force bool) error {
 	return nil
 }
 
+// UnreachableHead returns the commit checked out in a worktree when no branch,
+// tag or other ref contains it, so that Git would delete it some time after
+// the worktree is gone.
+func UnreachableHead(worktree string) (string, error) {
+	out, err := exec.Command("git", "-C", worktree, "rev-parse", "--verify", "HEAD^{commit}").Output()
+	if err != nil {
+		return "", fmt.Errorf("finding the commit of the worktree: %w", err)
+	}
+	head := strings.TrimSpace(string(out))
+	out, err = exec.Command("git", "-C", worktree, "for-each-ref", "--count=1", "--format=%(refname)", "--contains", head).Output()
+	if err != nil {
+		return "", fmt.Errorf("finding the branches of the worktree's commit: %w", err)
+	}
+	if strings.TrimSpace(string(out)) == "" {
+		return head, nil
+	}
+	return "", nil
+}
+
 func IsClean(root string) bool {
 	out, err := exec.Command("git", "-C", root, "status", "--porcelain").Output()
 	if err != nil {

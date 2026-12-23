@@ -107,7 +107,7 @@ silently.
   `cat_sort_uniq` is not used: it would join two records into one note, and
   the reader rejects a note with more than one record.
 - `trace notes setup [REMOTE]` adds
-  `+refs/notes/trace:refs/notes/remotes/REMOTE/trace` to the remote's fetch
+  `+refs/notes/trace*:refs/notes/remotes/REMOTE/trace*` to the remote's fetch
   refspecs, after showing the change, so a plain `git fetch` brings notes in
   without touching local ones; `why` and `blame` read the fetched copies after
   the local ref, so no read command writes a ref. It never adds `+refs/notes/trace:refs/notes/trace`, which would

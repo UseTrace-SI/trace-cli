@@ -10,6 +10,13 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// keptWorktree is a clean worktree that holds commits nothing else does.
+type keptWorktree struct {
+	Path   string `json:"path"`
+	Commit string `json:"commit,omitempty"`
+	Reason string `json:"reason"`
+}
+
 func worktreeCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	cmd := &cobra.Command{Use: "worktree", Short: "Manage worktrees Trace created", Hidden: true}
 	gc := &cobra.Command{Use: "gc", Short: "Remove worktrees Trace created and nobody uses", RunE: func(c *cobra.Command, _ []string) error {
@@ -26,7 +33,7 @@ func worktreeCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if resolved, err := filepath.EvalSymlinks(canonicalRoot); err == nil {
 			canonicalRoot = resolved
 		}
-		candidates := []string{}
+		candidates, kept := []string{}, []keptWorktree{}
 		for _, p := range paths {
 			cleanP := filepath.Clean(p)
 			if resolved, err := filepath.EvalSymlinks(cleanP); err == nil {
@@ -43,11 +50,29 @@ func worktreeCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			if !gitx.IsClean(p) {
 				continue
 			}
+			if commit, err := gitx.UnreachableHead(p); err != nil {
+				kept = append(kept, keptWorktree{Path: p, Reason: err.Error()})
+				continue
+			} else if commit != "" {
+				kept = append(kept, keptWorktree{Path: p, Commit: commit, Reason: "its commit " + shortHead(commit) + " is on no branch or tag; keep it with: git branch NAME " + shortHead(commit)})
+				continue
+			}
 			candidates = append(candidates, p)
+		}
+		printKept := func() error {
+			for _, k := range kept {
+				if _, err := fmt.Fprintf(c.OutOrStdout(), "kept: %s (%s)\n", k.Path, k.Reason); err != nil {
+					return err
+				}
+			}
+			return nil
 		}
 		if dryRun {
 			if *jsonOutput {
-				return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"candidates": candidates, "dry_run": true})
+				return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"candidates": candidates, "kept": kept, "dry_run": true})
+			}
+			if err := printKept(); err != nil {
+				return err
 			}
 			if len(candidates) == 0 {
 				_, err = fmt.Fprintln(c.OutOrStdout(), "No Trace-created worktrees to clean.")
@@ -71,7 +96,10 @@ func worktreeCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			removed = append(removed, p)
 		}
 		if *jsonOutput {
-			return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"removed": removed})
+			return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"removed": removed, "kept": kept})
+		}
+		if err := printKept(); err != nil {
+			return err
 		}
 		if len(removed) == 0 {
 			_, err = fmt.Fprintln(c.OutOrStdout(), "No Trace-created worktrees removed.")

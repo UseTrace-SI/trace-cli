@@ -213,7 +213,7 @@ func TestNotesPushSetupAndPlainFetchReachAReviewer(t *testing.T) {
 	reviewer := filepath.Join(dir, "reviewer")
 	git(dir, "clone", "-q", bare, reviewer)
 	out, err = runTestCommand(t, notesCommand(&reviewer, &jsonOut), "setup", "--dry-run")
-	if err != nil || !strings.Contains(out, "would add remote.origin.fetch = +refs/notes/trace:refs/notes/remotes/origin/trace") {
+	if err != nil || !strings.Contains(out, "would add remote.origin.fetch = +refs/notes/trace*:refs/notes/remotes/origin/trace*") {
 		t.Fatalf("setup dry run: %v\n%s", err, out)
 	}
 	if out, err = runTestCommand(t, notesCommand(&reviewer, &jsonOut), "setup"); err != nil || !strings.Contains(out, "added notes.rewriteRef = refs/notes/trace") {

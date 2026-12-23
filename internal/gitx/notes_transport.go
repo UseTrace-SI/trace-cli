@@ -41,8 +41,14 @@ func (c notesChannel) remoteRef(remote string) string {
 // RemoteNotesRef is where remote's Trace notes are fetched to.
 func RemoteNotesRef(remote string) string { return traceNotes.remoteRef(remote) }
 
-// NotesRefspec is the fetch refspec `trace notes setup` adds for remote.
-func NotesRefspec(remote string) string { return "+" + NotesRef + ":" + RemoteNotesRef(remote) }
+// NotesRefspec is the fetch refspec `trace notes setup` adds for remote. It is
+// a pattern, which a remote without notes may leave unmatched; `git fetch`
+// fails for a ref that is named in full and missing. It also matches
+// EvidenceRef, whose fetched copy goes where Trace expects it.
+func NotesRefspec(remote string) string { return "+" + NotesRef + "*:" + RemoteNotesRef(remote) + "*" }
+
+// oldNotesRefspec is what earlier versions added.
+func oldNotesRefspec(remote string) string { return "+" + NotesRef + ":" + RemoteNotesRef(remote) }
 
 // IsTraceNotesRef reports whether ref holds Trace notes: NotesRef or a
 // fetched copy under RemoteNotesPrefix.
@@ -286,6 +292,11 @@ func NotesSetup(ctx context.Context, root, remote string, dryRun bool) ([]SetupC
 		if _, err := runGit(ctx, root, "config", "--local", "--add", ch.Key, ch.Value); err != nil {
 			return changes[:i], err
 		}
+		if old := oldNotesRefspec(remote); i == 0 && hasConfigValue(ctx, root, ch.Key, old) {
+			if _, err := runGit(ctx, root, "config", "--local", "--fixed-value", "--unset-all", ch.Key, old); err != nil {
+				return changes[:i+1], err
+			}
+		}
 		if ch.Key == "notes.rewriteRef" {
 			if _, err := runGit(ctx, root, "config", "--local", notesSetupKey, "true"); err != nil {
 				return changes[:i+1], err
@@ -310,7 +321,7 @@ func RemoveNotesSetup(ctx context.Context, root string) ([]SetupChange, error) {
 			continue
 		}
 		remote := strings.TrimSuffix(strings.TrimPrefix(key, "remote."), ".fetch")
-		if value != NotesRefspec(remote) {
+		if value != NotesRefspec(remote) && value != oldNotesRefspec(remote) {
 			continue
 		}
 		if _, err := runGit(ctx, root, "config", "--local", "--fixed-value", "--unset-all", key, value); err != nil {
