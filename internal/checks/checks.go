@@ -64,17 +64,26 @@ func List(ctx context.Context, db Querier, trailID string) ([]Eval, error) {
 	return evals, rows.Err()
 }
 
-// Runs turns evals into verification evidence, oldest first.
+// Runs turns evals into verification evidence, oldest first. An optional eval
+// says nothing about a check that was also recorded as required: it would
+// otherwise replace the result of the required one.
 func Runs(evals []Eval) []verify.Run {
-	runs := make([]verify.Run, len(evals))
+	required := map[string]bool{}
+	for _, ev := range evals {
+		required[ev.Name] = required[ev.Name] || ev.Required
+	}
+	runs := []verify.Run{}
 	for i, ev := range evals {
+		if required[ev.Name] && !ev.Required {
+			continue
+		}
 		result := verify.Failed
 		if ev.Status == "pass" {
 			result = verify.Passed
 		}
 		exit := ev.ExitCode
-		runs[i] = verify.Run{ID: ev.ID, Name: ev.Name, Result: result, Revision: ev.Head, Producer: "trace-eval",
-			Input: verify.Input(ev.InputState), Order: int64(i), StartedAt: ev.CreatedAt - ev.DurationMS, CompletedAt: ev.CreatedAt, ExitCode: &exit}
+		runs = append(runs, verify.Run{ID: ev.ID, Name: ev.Name, Result: result, Revision: ev.Head, Producer: "trace-eval",
+			Input: verify.Input(ev.InputState), Order: int64(i), StartedAt: ev.CreatedAt - ev.DurationMS, CompletedAt: ev.CreatedAt, ExitCode: &exit})
 	}
 	return runs
 }

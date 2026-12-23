@@ -184,6 +184,27 @@ func TestVerifyWithoutRequiredChecksIsNotAPass(t *testing.T) {
 	}
 }
 
+// What GitHub did not answer can be a request for changes, so nothing is ready.
+func TestVerifyIsNotReadyWithoutAllAnswers(t *testing.T) {
+	r := newRewriteRepo(t, map[string]string{"a.go": "package a\n", ".trace-policy": "require-check test\n"})
+	base := r.git("rev-parse", "HEAD")
+	r.git("commit", "-q", "--allow-empty", "-m", "next")
+	head := r.git("rev-parse", "HEAD")
+	p := &pullRequest{rewriteRepo: r, base: base, files: map[string]string{"reviews.json": "[]", "threads.json": ghThreads("")}}
+	p.checks(head, ghCheck(1, "test", "success", head))
+	if got := p.verify(head); got.Readiness != readyToReview {
+		t.Fatalf("with every answer: %s %q", got.Readiness, got.NextActions)
+	}
+	for _, name := range []string{"reviews.json", "threads.json"} {
+		answer := p.files[name]
+		delete(p.files, name)
+		if got := p.verify(head); got.Readiness != reviewPending || len(got.Missing) != 1 || len(got.NextActions) == 0 {
+			t.Errorf("without %s: %s %q", name, got.Readiness, got.NextActions)
+		}
+		p.files[name] = answer
+	}
+}
+
 func TestVerifyEscapesNamesFromThePullRequest(t *testing.T) {
 	p := newPullRequest(t)
 	p.checks(p.b, ghCheck(20, "[x](https://evil.example) @everyone | <img src=x>", "success", p.b))

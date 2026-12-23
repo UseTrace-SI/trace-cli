@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/checks"
@@ -121,6 +122,13 @@ func trailEvalCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				process.Stdout = watch.stdout(c.OutOrStdout())
 			}
 			process.Stderr = c.ErrOrStderr()
+			if watch.output != nil {
+				// Keeping a copy makes them two writers, which may still end
+				// in the same place.
+				var outputMu sync.Mutex
+				process.Stdout = synchronizedWriter{mu: &outputMu, w: process.Stdout}
+				process.Stderr = synchronizedWriter{mu: &outputMu, w: process.Stderr}
+			}
 			started := time.Now()
 			runErr := process.Run()
 			duration := time.Since(started).Milliseconds()

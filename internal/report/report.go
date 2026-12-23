@@ -58,6 +58,9 @@ type Options struct {
 	Visit func(Line)
 	// NoDurability skips the durability check, which blames files at the tip.
 	NoDurability bool
+	// Merges also visits the lines that merge commits themselves add, such as
+	// the resolution of a conflict.
+	Merges bool
 }
 
 // Line is one line a commit added, as Build attributed it.
@@ -366,9 +369,7 @@ func Build(root string, explain Explainer, opts Options) (*Report, error) {
 			for i, o := range origins {
 				class, agent, model := Classify(o)
 				if opts.Visit != nil && i < len(added) {
-					opts.Visit(Line{Commit: sha, Path: ch.Path, Line: added[i], Class: class, Agent: agent, Model: model,
-						Verified: o.Imported == nil || (o.Imported.Source == interop.SourceTraceNotes && o.Imported.Signature == "valid"),
-						Turn:     o.Turn(), Inferred: Inferred(o)})
+					opts.Visit(newLine(sha, ch.Path, added[i], o))
 				}
 				r.Lines.Add(class, 1)
 				cs.Add(class, 1)
@@ -391,6 +392,11 @@ func Build(root string, explain Explainer, opts Options) (*Report, error) {
 		}
 		r.Commits = append(r.Commits, cs)
 	}
+	if opts.Merges && opts.Visit != nil {
+		if err := visitMerges(root, explain, opts); err != nil {
+			return nil, err
+		}
+	}
 	if len(shas) > 0 {
 		r.Range.Last = times[shas[0]].UTC().Format(time.RFC3339)
 		r.Range.First = times[shas[len(shas)-1]].UTC().Format(time.RFC3339)
@@ -411,6 +417,45 @@ func Build(root string, explain Explainer, opts Options) (*Report, error) {
 		}
 	}
 	return r, nil
+}
+
+// visitMerges visits what the merge commits of the range add themselves. The
+// report's own figures leave them out, as they do for notes.
+func visitMerges(root string, explain Explainer, opts Options) error {
+	out, err := gitx.Output(root, "rev-list", "--merges", "--max-count="+strconv.Itoa(MaxCommits+1), "--end-of-options", opts.Rev, "--")
+	if err != nil {
+		return fmt.Errorf("listing merge commits: %w", err)
+	}
+	merges := strings.Fields(out)
+	if len(merges) > MaxCommits {
+		return fmt.Errorf("the range has more than %d merge commits", MaxCommits)
+	}
+	for _, sha := range merges {
+		files, err := export.MergeLines(root, sha)
+		if err != nil {
+			return fmt.Errorf("reading merge %s: %w", sha[:min(12, len(sha))], err)
+		}
+		for _, f := range files {
+			if !underPath(f.Path, opts.Path) {
+				continue
+			}
+			origins, err := explain(sha, f.Path, f.Lines)
+			if err != nil {
+				return fmt.Errorf("%s %s: %w", sha[:min(12, len(sha))], f.Path, err)
+			}
+			for i, o := range origins[:min(len(origins), len(f.Lines))] {
+				opts.Visit(newLine(sha, f.Path, f.Lines[i], o))
+			}
+		}
+	}
+	return nil
+}
+
+func newLine(sha, path string, line int, o attribution.Origin) Line {
+	class, agent, model := Classify(o)
+	return Line{Commit: sha, Path: path, Line: line, Class: class, Agent: agent, Model: model,
+		Verified: o.Imported == nil || (o.Imported.Source == interop.SourceTraceNotes && o.Imported.Signature == "valid"),
+		Turn:     o.Turn(), Inferred: Inferred(o)}
 }
 
 func named(counts map[string]int, total int) []Named {

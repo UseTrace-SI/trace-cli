@@ -118,11 +118,11 @@ func TestGitHubApproval(t *testing.T) {
 
 func TestReadGitHubSaysWhatIsMissing(t *testing.T) {
 	g, err := ReadGitHub(githubDir(t, nil), revB, "")
-	if err != nil || g.ChecksRead || g.Approval.State != Unavailable || g.Threads.State != Unavailable || len(g.Problems) != 3 {
+	if err != nil || g.ChecksRead || g.Approval.State != Unavailable || g.Threads.State != Unavailable || len(g.Problems) != 3 || len(g.Missing) != 3 {
 		t.Fatalf("empty directory = %+v, %v", g, err)
 	}
 	g, err = ReadGitHub(githubDir(t, map[string]string{"check-runs-" + revB + ".json": `{"total_count":150,"check_runs":[]}`}), revB, "")
-	if err != nil || !slices.ContainsFunc(g.Problems, func(p string) bool { return strings.Contains(p, "only some") }) {
+	if err != nil || !slices.ContainsFunc(g.Problems, func(p string) bool { return strings.Contains(p, "only some") }) || !slices.ContainsFunc(g.Missing, func(p string) bool { return strings.Contains(p, "only some") }) {
 		t.Fatalf("truncated list = %+v, %v", g, err)
 	}
 	if _, err := ReadGitHub(githubDir(t, map[string]string{"check-runs-" + revB + ".json": `<html>`}), revB, ""); err == nil {

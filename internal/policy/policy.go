@@ -638,7 +638,7 @@ func untested(rule Rule, in Input, v func(string) Violation) []Violation {
 		}
 	}
 	for _, s := range in.Tests.NotAnalyzed {
-		if s.Reason == "unsupported_language" {
+		if s.Reason == "unsupported_language" && !sourceCode(s.File) {
 			continue
 		}
 		if Match(rule.Glob, s.File) {
@@ -646,6 +646,23 @@ func untested(rule Rule, in Input, v func(string) Violation) []Violation {
 		}
 	}
 	return out
+}
+
+// sourceExtensions are the files of programming languages, whether or not
+// Trace Graph reads them.
+var sourceExtensions = map[string]bool{}
+
+func init() {
+	for _, ext := range strings.Fields(`ada adb ads asm bas bash c cc cjs clj cljc cljs cls coffee cpp cr cs cu cxx d dart
+		el elm erl ex exs f f90 f95 for fs fsx gd gleam go gradle groovy h hh hpp hs hx hxx inc ino java jl js jsx kt kts lisp lua
+		m mjs ml mli mm mts cts nim nix nu odin pas php pl pm proto ps1 psm1 py pyi pyx r rb rkt rs s sbt scala scm sh sol sql
+		sv svelte swift tcl ts tsx v vb vhd vhdl vue wat zig zsh`) {
+		sourceExtensions[ext] = true
+	}
+}
+
+func sourceCode(file string) bool {
+	return sourceExtensions[strings.ToLower(strings.TrimPrefix(path.Ext(file), "."))]
 }
 
 var protectedAgentConfigGlobs = []string{

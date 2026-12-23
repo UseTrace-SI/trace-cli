@@ -81,6 +81,9 @@ type verifyReport struct {
 	// change has more files than one report reads.
 	Omitted   int  `json:"omitted_ranges"`
 	Truncated bool `json:"truncated"`
+	// Missing is what GitHub was asked for and did not answer. It can hold bad
+	// news, so the change is not ready without it.
+	Missing []string `json:"missing,omitempty"`
 	// NextActions says what to do, most important first.
 	NextActions []string `json:"next_actions"`
 	Notes       []string `json:"notes,omitempty"`
@@ -257,7 +260,7 @@ func buildVerifyReport(ctx context.Context, root, rev, githubDir, selfCheck stri
 			return nil, err
 		}
 		in.Checks, in.ChecksLoaded, in.Approved = gh.Runs, gh.ChecksRead, approved || gh.Approval.State == verify.Approved
-		r.Approval, r.Threads, r.Notes = gh.Approval, gh.Threads, gh.Problems
+		r.Approval, r.Threads, r.Notes, r.Missing = gh.Approval, gh.Threads, gh.Problems, gh.Missing
 	} else {
 		if evals, err = checks.List(ctx, src.Engine.DB, ""); err != nil {
 			return nil, err
@@ -527,6 +530,10 @@ func (r *verifyReport) decide() {
 			}
 			add("see to the changes %s for: `trace evidence list`", who)
 		}
+	}
+	for _, problem := range r.Missing {
+		pending = true
+		add("run this again once GitHub answers: %s", problem)
 	}
 	if r.Shared.Unavailable {
 		pending = true

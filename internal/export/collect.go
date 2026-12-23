@@ -5,9 +5,11 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -126,6 +128,68 @@ func addedLines(root, sha, oldPath, newPath string) ([]int, error) {
 type FileLines struct {
 	Path  string
 	Lines []int
+}
+
+// MergeLines lists the lines a merge commit has that none of its parents has:
+// what whoever merged wrote, such as the resolution of a conflict.
+func MergeLines(root, sha string) ([]FileLines, error) {
+	out, err := git(root, "rev-list", "--parents", "-n1", "--end-of-options", sha)
+	if err != nil {
+		return nil, err
+	}
+	ids := strings.Fields(string(out))
+	if len(ids) < 3 {
+		return nil, fmt.Errorf("%s is not a merge commit", sha)
+	}
+	parents := ids[1:]
+	var before []map[string]string // for each parent, the changed files and their former names
+	for _, parent := range parents {
+		out, err := git(root, "diff", "--name-status", "-z", "-M", "--no-ext-diff", parent, sha, "--")
+		if err != nil {
+			return nil, err
+		}
+		files := map[string]string{}
+		fields := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+		for i := 0; i+1 < len(fields); i += 2 {
+			status, oldPath, newPath := fields[i], fields[i+1], fields[i+1]
+			if strings.HasPrefix(status, "R") || strings.HasPrefix(status, "C") {
+				if i+2 >= len(fields) {
+					return nil, errors.New("reading merged files: incomplete rename")
+				}
+				newPath = fields[i+2]
+				i++
+			}
+			if !strings.HasPrefix(status, "D") {
+				files[newPath] = oldPath
+			}
+		}
+		before = append(before, files)
+	}
+	var merged []FileLines
+	for _, file := range slices.Sorted(maps.Keys(before[0])) {
+		var own []int
+		for i, parent := range parents {
+			oldPath, changed := before[i][file]
+			if !changed || !exportable(root, file) {
+				own = nil
+				break
+			}
+			lines, err := diffLines(root, oldPath, file, "diff", "-U0", "-M", "--no-color", "--no-ext-diff", "--no-textconv", parent, sha)
+			if err != nil {
+				return nil, err
+			}
+			if i > 0 {
+				lines = slices.DeleteFunc(lines, func(n int) bool { return !slices.Contains(own, n) })
+			}
+			if own = lines; len(own) == 0 {
+				break
+			}
+		}
+		if len(own) > 0 {
+			merged = append(merged, FileLines{Path: file, Lines: own})
+		}
+	}
+	return merged, nil
 }
 
 // RangeLines lists what is different at head compared with base: the lines

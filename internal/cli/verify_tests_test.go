@@ -343,7 +343,19 @@ func TestPullRequestActionReadsTestReports(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-o", trace, "../../cmd/trace").CombinedOutput(); err != nil {
 		t.Fatalf("go build trace: %v\n%s", err, out)
 	}
-	fakebin.Script(t, bin, "gh", "exit 1")
+	answers := func(reviews string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(bin, "threads.json"), []byte(ghThreads("")), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		fakebin.Script(t, bin, "gh", `case "$*" in
+*graphql*) cat '`+filepath.Join(bin, "threads.json")+`' ;;
+*check-runs*) echo '{"total_count":0,"check_runs":[]}' ;;
+*/reviews*) `+reviews+` ;;
+*) exit 1 ;;
+esac`)
+	}
+	answers("echo '[[]]'")
 	if err := os.MkdirAll(filepath.Join(c.root, "test reports", "linux"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -383,6 +395,11 @@ func TestPullRequestActionReadsTestReports(t *testing.T) {
 	if err != nil || r.Readiness != readyToReview || r.Tests.Runs[0].Merged != c.base || !strings.Contains(out, "there is no test report in none") {
 		t.Fatalf("with a report of the merge: %v, %s\n%s", err, r.Readiness, out)
 	}
+	answers("exit 1")
+	if r, out, err := check(merge); err != nil || r.Readiness != reviewPending || !strings.Contains(out, "could not read reviews.json") {
+		t.Errorf("when GitHub does not list the reviews: %v, %s\n%s", err, r.Readiness, out)
+	}
+	answers("echo '[[]]'")
 	if r, out, err := check(a); err == nil || r.Readiness != reviewPending || !strings.Contains(out, "breaks .trace-policy") {
 		t.Errorf("with a report of an older commit: %v, %s\n%s", err, r.Readiness, out)
 	}

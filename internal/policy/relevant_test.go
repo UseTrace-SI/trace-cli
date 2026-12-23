@@ -23,7 +23,7 @@ func TestRequireRelevantTests(t *testing.T) {
 		changedCode("src/a.go", "Passed", relevant.Passed), changedCode("src/a.go", "Type", relevant.NoCode),
 		changedCode("src/a.go", "NotRun", relevant.NotRun), changedCode("tools/b.go", "Elsewhere", relevant.NoTest),
 	}, NotAnalyzed: []companions.SkippedCode{
-		{File: "src/README.md", Reason: "unsupported_language"}, {File: "src/vendor.go", Reason: "excluded", Lines: []companions.CodeLines{{Start: 1, End: 2}}},
+		{File: "src/README.md", Reason: "unsupported_language"}, {File: "src/App.kt", Reason: "unsupported_language"}, {File: "src/vendor.go", Reason: "excluded", Lines: []companions.CodeLines{{Start: 1, End: 2}}},
 		{File: "src/odd.go", Reason: "binary"}, {File: "tools/huge.go", Reason: "limit"},
 	}}
 	// An approval, an AI-only view and a changed test file, which satisfy
@@ -40,7 +40,7 @@ func TestRequireRelevantTests(t *testing.T) {
 			t.Errorf("incomplete: %+v", v)
 		}
 	}
-	want := []string{"src/a.go NotRun is not tested on this commit: why", "src/vendor.go its tests are not known: Trace Graph is set not to read it", "src/odd.go its tests are not known: Git treats it as binary"}
+	want := []string{"src/a.go NotRun is not tested on this commit: why", "src/App.kt its tests are not known: " + companions.SkippedCode{Reason: "unsupported_language"}.Why(), "src/vendor.go its tests are not known: Trace Graph is set not to read it", "src/odd.go its tests are not known: Git treats it as binary"}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") || res.Passed {
 		t.Errorf("violations:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}

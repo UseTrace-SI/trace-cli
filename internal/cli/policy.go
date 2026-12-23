@@ -176,7 +176,7 @@ func rangeHead(reportRev string) string {
 // runPolicy attributes the lines reportRev added and checks them.
 func runPolicy(ctx context.Context, src *explain.Source, rules []policy.Rule, reportRev, graphImpactFile string, in policy.Input) (policy.Result, error) {
 	root := src.Root
-	r, err := report.Build(root, src.Commit, report.Options{Rev: reportRev, NoDurability: true, Visit: func(l report.Line) { in.Lines = append(in.Lines, l) }})
+	r, err := report.Build(root, src.Commit, report.Options{Rev: reportRev, NoDurability: true, Merges: true, Visit: func(l report.Line) { in.Lines = append(in.Lines, l) }})
 	if err != nil {
 		return policy.Result{}, err
 	}

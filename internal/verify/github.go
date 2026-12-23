@@ -33,8 +33,10 @@ type GitHub struct {
 	Runs     []Run
 	Approval Approval
 	Threads  Threads
-	// Problems lists what could not be read, for people.
+	// Problems lists what could not be read, for people. Missing is the part of
+	// them that could hold bad news about the head.
 	Problems []string
+	Missing  []string
 	// ChecksRead is false when the head's check runs could not be read.
 	ChecksRead bool
 }
@@ -120,7 +122,11 @@ func ReadGitHub(dir, head, self string) (GitHub, error) {
 		if isChecks {
 			var complete bool
 			if runs, complete, err = parseCheckRuns(data, self); err == nil && !complete {
-				g.Problems = append(g.Problems, "GitHub listed only some of the check runs on "+short(sha))
+				problem := "GitHub listed only some of the check runs on " + short(sha)
+				g.Problems = append(g.Problems, problem)
+				if sha == head {
+					g.Missing = append(g.Missing, problem)
+				}
 			}
 			g.ChecksRead = g.ChecksRead || (err == nil && sha == head)
 		} else {
@@ -136,15 +142,18 @@ func ReadGitHub(dir, head, self string) (GitHub, error) {
 		}
 		g.Runs = append(g.Runs, runs...)
 	}
+	missing := func(problem string) {
+		g.Problems, g.Missing = append(g.Problems, problem), append(g.Missing, problem)
+	}
 	if !g.ChecksRead {
-		g.Problems = append(g.Problems, "check results for "+short(head)+" could not be read (the job needs `checks: read`)")
+		missing("check results for " + short(head) + " could not be read (the job needs `checks: read`)")
 	}
 	if data, err := readBounded(filepath.Join(dir, reviewsFile)); err == nil {
 		if g.Approval, err = parseReviews(data, head); err != nil {
 			return g, fmt.Errorf("reading %s: %w", reviewsFile, err)
 		}
 	} else if errors.Is(err, fs.ErrNotExist) {
-		g.Problems = append(g.Problems, "reviews could not be read (the job needs `pull-requests: read`)")
+		missing("reviews could not be read (the job needs `pull-requests: read`)")
 	} else {
 		return g, err
 	}
@@ -153,7 +162,7 @@ func ReadGitHub(dir, head, self string) (GitHub, error) {
 			return g, fmt.Errorf("reading %s: %w", threadsFile, err)
 		}
 	} else if errors.Is(err, fs.ErrNotExist) {
-		g.Problems = append(g.Problems, "review conversations could not be read")
+		missing("review conversations could not be read")
 	} else {
 		return g, err
 	}
