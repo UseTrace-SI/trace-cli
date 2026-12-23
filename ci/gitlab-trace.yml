@@ -33,8 +33,10 @@ trace:merge_request:
     - set -eu
     - BASE_SHA="${CI_MERGE_REQUEST_DIFF_BASE_SHA:-$CI_COMMIT_BEFORE_SHA}"
     - HEAD_SHA="$CI_COMMIT_SHA"
-    - "$TRACE_BIN" notes fetch origin || echo "trace: no remote notes found"
-    - "$TRACE_BIN" report --rev "$BASE_SHA..$HEAD_SHA" --trust-rev "$BASE_SHA" --format markdown > trace-report.md
+    # A list item that starts with a quote must be a block, or it is not YAML.
+    - |
+      "$TRACE_BIN" notes fetch origin || echo "trace: no remote notes found"
+      "$TRACE_BIN" report --rev "$BASE_SHA..$HEAD_SHA" --trust-rev "$BASE_SHA" --format markdown > trace-report.md
     - cat trace-report.md
     - |
       if git cat-file -e "$BASE_SHA:.trace-policy" 2>/dev/null; then

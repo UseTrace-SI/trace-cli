@@ -11,7 +11,7 @@ import (
 
 func shadowCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	cmd := &cobra.Command{Use: "shadow", Short: "Manage shadow branches for in-session rewind"}
-	cmd.AddCommand(&cobra.Command{Use: "start <name>", Short: "Save the working tree on a shadow branch", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
+	cmd.AddCommand(&cobra.Command{Use: "start <name>", Short: "Create a shadow branch at the current commit", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
 		root, err := rootFromFlag(*repoPath)
 		if err != nil {
 			return err

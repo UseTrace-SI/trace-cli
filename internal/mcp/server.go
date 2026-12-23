@@ -50,6 +50,22 @@ type ListOutput struct {
 	Cursor       int64  `json:"cursor,omitempty"`
 	ContentTrust string `json:"content_trust,omitempty"`
 }
+
+// TimelineInput continues after an edit: many can share one time, so the time
+// alone does not say which was the last.
+type TimelineInput struct {
+	Limit    int    `json:"limit,omitempty"`
+	Session  string `json:"session,omitempty"`
+	Path     string `json:"path,omitempty"`
+	Cursor   int64  `json:"cursor,omitempty"`
+	CursorID string `json:"cursor_id,omitempty"`
+}
+type TimelineOutput struct {
+	Steps        []Step `json:"steps"`
+	Cursor       int64  `json:"cursor,omitempty"`
+	CursorID     string `json:"cursor_id,omitempty"`
+	ContentTrust string `json:"content_trust,omitempty"`
+}
 type TurnInput struct {
 	Step int64 `json:"step"`
 }
@@ -314,32 +330,33 @@ func NewWithVersion(e *engine.Engine, version string) *mcp.Server {
 		}
 		return nil, out, rows.Err()
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "get_timeline", Description: "Get fine-grained edit timeline with turn and agent attribution." + untrustedNotice}, func(_ context.Context, _ *mcp.CallToolRequest, in ListInput) (*mcp.CallToolResult, ListOutput, error) {
-		out := ListOutput{Steps: []Step{}, ContentTrust: ContentTrust}
+	mcp.AddTool(s, &mcp.Tool{Name: "get_timeline", Description: "Get fine-grained edit timeline with turn and agent attribution. For the next page pass back both cursor and cursor_id; there is none when they are absent." + untrustedNotice}, func(_ context.Context, _ *mcp.CallToolRequest, in TimelineInput) (*mcp.CallToolResult, TimelineOutput, error) {
+		out := TimelineOutput{Steps: []Step{}, ContentTrust: ContentTrust}
 		if in.Path != "" && manifest.Excluded(in.Path) {
 			return nil, out, nil
 		}
 		limit := capLimit(in.Limit)
-		rows, err := e.DB.Query(`SELECT o.at, COALESCE(o.path,''), o.kind, o.source
+		rows, err := e.DB.Query(`SELECT o.id, o.at, COALESCE(o.path,''), o.kind, o.source
 			FROM ops o LEFT JOIN turns t ON t.id=o.turn_id
-			WHERE (?=0 OR o.at>?) AND (?='' OR COALESCE(t.session_id, o.session_id)=?) AND (?='' OR o.path=?)
+			WHERE (?=0 OR o.at>? OR (o.at=? AND ?<>'' AND o.id>?)) AND (?='' OR COALESCE(t.session_id, o.session_id)=?) AND (?='' OR o.path=?)
 			ORDER BY o.at ASC, o.id ASC LIMIT ?`,
-			in.Cursor, in.Cursor, in.Session, in.Session, in.Path, in.Path, limit)
+			in.Cursor, in.Cursor, in.Cursor, in.CursorID, in.CursorID, in.Session, in.Session, in.Path, in.Path, limit)
 		if err != nil {
-			return nil, ListOutput{}, err
+			return nil, TimelineOutput{}, err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var at int64
-			var path, kind, source string
-			if err := rows.Scan(&at, &path, &kind, &source); err != nil {
+			var id, path, kind, source string
+			if err := rows.Scan(&id, &at, &path, &kind, &source); err != nil {
 				return nil, out, err
 			}
+			// A page of excluded files alone has no steps, but others may follow.
+			out.Cursor, out.CursorID = at, id
 			if path != "" && manifest.Excluded(path) {
 				continue
 			}
 			out.Steps = append(out.Steps, Step{Step: at, Agent: source, Prompt: e.Redactor.Text(path + " (" + kind + ")")})
-			out.Cursor = at
 		}
 		return nil, out, rows.Err()
 	})

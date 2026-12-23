@@ -162,7 +162,7 @@ func trailCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return err
 		}
 		defer rows.Close()
-		var trails []trailRecord
+		trails := []trailRecord{}
 		for rows.Next() {
 			var t trailRecord
 			if err := rows.Scan(&t.ID, &t.Title, &t.Kind, &t.Goal, &t.Status, &t.BaseStep, &t.HeadStep, &t.CreatedAt, &t.UpdatedAt); err != nil {

@@ -17,7 +17,7 @@
       nixpkgs-intel-darwin,
     }:
     let
-      version = "0.0.2";
+      version = "0.0.3";
       lib = nixpkgs.lib;
       systems = [
         "x86_64-linux"

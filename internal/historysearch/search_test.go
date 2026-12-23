@@ -105,6 +105,16 @@ func steps(t *testing.T, db *sql.DB, opt Options) []int64 {
 	return out
 }
 
+func TestSearchForBlankTerms(t *testing.T) {
+	db := seed(t, []string{"one"}, []string{""})
+	if _, err := Search(db, Options{Query: " \t", Limit: 5}); err == nil {
+		t.Error("blank terms alone were searched for")
+	}
+	if _, err := Search(db, Options{Query: "  ", EditedPath: "a.go", Limit: 5}); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestSearchRanking(t *testing.T) {
 	db := seed(t, []string{
 		"fix the parser so tabs in quoted strings are kept; parser tabs, parser tabs",

@@ -183,7 +183,8 @@ Three commands are hidden from `trace --help` because agents and hooks call
 them, not people: `trace hook AGENT EVENT` (the entry point of every agent
 hook), `trace daemon start|stop` (the daemon is started by `trace init` and by
 any hook) and `trace worktree gc [--dry-run]` (removes eligible Trace-created
-worktrees).
+worktrees; one whose commit is on no branch or tag is kept and listed, because
+removing it would lose the commit).
 
 ## Search and line lookup
 
@@ -257,7 +258,7 @@ Git does not push or fetch notes by default, and Trace moves them only when you 
 
 - `trace notes push [REMOTE]` (default `origin`) first fetches and merges the remote's notes, then pushes `refs/notes/trace` as a fast-forward; it never force-pushes. `--dry-run` fetches, merges and sends nothing and lets Git check the push.
 - `trace notes fetch [REMOTE]` fetches the remote's notes into `refs/notes/remotes/REMOTE/trace`, then brings them into `refs/notes/trace`: it reports `created` (you had no notes), `up-to-date`, `merged` or `no-remote-notes`. Merging uses `git notes merge --strategy=ours`, so when both sides have a note for one commit (only after `--force` or writing on two machines) yours is kept; the merge makes a notes commit and needs a Git identity. Notes you have not pushed are never lost.
-- `trace notes setup [REMOTE]` adds `+refs/notes/trace:refs/notes/remotes/REMOTE/trace` to the remote's fetch refspecs, so every plain `git fetch` updates the fetched copy without touching `refs/notes/trace`, and adds `refs/notes/trace` to `notes.rewriteRef`, so Git copies notes to the new commits on amend and rebase. It prints each change, skips values already set, and `--dry-run` only prints them. `trace notes setup --remove`, and `trace uninstall`, remove that refspec from every remote and the `notes.rewriteRef` value, but only if setup added it. It needs Git 2.30 or later. It never adds `+refs/notes/trace:refs/notes/trace`, which would discard unpushed local notes on every fetch.
+- `trace notes setup [REMOTE]` adds `+refs/notes/trace*:refs/notes/remotes/REMOTE/trace*` to the remote's fetch refspecs, so every plain `git fetch` updates the fetched copies of the notes and of shared evidence without touching your own, and works while the remote has none; it replaces the exact refspec that 0.0.3 added, with which `git fetch` failed until somebody had pushed notes. It also adds `refs/notes/trace` to `notes.rewriteRef`, so Git copies notes to the new commits on amend and rebase. It prints each change, skips values already set, and `--dry-run` only prints them. `trace notes setup --remove`, and `trace uninstall`, remove that refspec from every remote and the `notes.rewriteRef` value, but only if setup added it. It needs Git 2.30 or later. It never adds `+refs/notes/trace:refs/notes/trace`, which would discard unpushed local notes on every fetch.
 
 Notes are signed. The first note an install writes creates `~/.trace/notes-signing.key` (an Ed25519 key, mode 0600; under `$TRACE_HOME` when set), and every note then carries `metadata["dev.usetrace"].signature`: `alg` (`ed25519`), `key_id` (`ed25519:` and 16 hex digits of the public key's SHA-256), `public_key` and `value`, a signature over the record without that field, with object keys sorted and no insignificant whitespace. `trace notes write --dry-run` signs only if the key already exists and creates no files. A damaged key is never replaced, since a new key would change the install's key ID: notes are not written until you move it aside. The private key is never printed, uploaded or written to a note.
 
@@ -299,6 +300,8 @@ no-share internal/keys/**         # `trace evidence` tells nobody about these fi
 protect-agent-configs             # unreviewed AI edits cannot modify agent rules/config or policy files (.cursor/**, .claude/**, .windsurf/**, .gemini/**, .codex/**, .factory/**, .opencode/**, .kiro/**, .clinerules, .mcp.json, .trace-policy, .trace-keys)
 ```
 
+The rules also cover the lines that a merge commit adds itself, such as a conflict that an agent resolved; lines from a merged branch are judged by their own commits. `require-signed-notes` asks for no note on a merge commit, because Trace writes none.
+
 `no-share` is no condition that a change can break. It limits what [`trace evidence`](evidence.md#files-that-nobody-should-read-about) shares, and the version of the main branch counts together with the one you have checked out.
 
 Globs match repository-relative paths segment by segment; `**` matches any number of segments (`crypto/**`, `**/*.go`), and `*.md` matches only root files. The command prints each violation with its path, lines and commit, exits 2 when any rule is broken (1 on an error such as a missing or invalid policy, 0 when it passes), and writes `--json` or SARIF 2.1.0 (`--format sarif`) for code scanning. In CI, pass `--approved` when the pull request has an approving review. The [`actions/pull-request`](../actions/pull-request/README.md) GitHub Action runs [`trace verify`](#verify-a-change), which includes these rules, on pull requests.
@@ -325,7 +328,7 @@ A result counts only for the exact commit it ran on. Required checks are the `re
 | `missing` | It never ran |
 | `unverifiable` | A result exists that cannot be tied to the commit: files were modified, files changed during the run, or GitHub's answer could not be read |
 
-`readiness` is `ready`, `pending`, `blocked` (a check failed, a rule is broken or a reviewer on GitHub asked for changes), or `unverified`: no check is required, so nothing was proven. Checks that passed but are not required are listed and do not count. The exit status is 0 when ready, 2 when not, and 1 on an error.
+`readiness` is `ready`, `pending`, `blocked` (a check failed, a rule is broken or a reviewer on GitHub asked for changes), or `unverified`: no check is required, so nothing was proven. When GitHub's reviews, conversations or checks could not be read, the result is `pending`, never `ready`. Checks that passed but are not required are listed and do not count. The exit status is 0 when ready, 2 when not, and 1 on an error.
 
 Without `--github`, results come from `trace trail eval` on this machine. With it, they come from GitHub's API responses saved in a directory, as the [pull request action](../actions/pull-request/README.md) does; Trace itself makes no request. Reports hold paths, line numbers, agent and model names, turn references and results. They never hold prompts, code or review text.
 
@@ -378,7 +381,7 @@ A result counts only when its run had exactly this commit checked out, without u
 
 In CI, `--tests PATH --tests-commit COMMIT` reads the reports that a test job saved, so nothing runs twice; the [pull request action](../actions/pull-request/README.md#tests-of-the-changed-code) passes them on. The commit is what that job had checked out, because a report does not say. A merge of the change with its base counts for the change, as GitHub makes one for each pull request. A report is as trustworthy as the job that wrote it.
 
-`require-relevant-tests [GLOB]` in `.trace-policy` makes this a rule: every changed function under the path must be `passed`. Files without functions, such as documents, do not count; source files that Trace Graph skipped do. Without Trace Graph or without reports the rule is not met. Without the rule, everything but a failure is for information. The older `require-tests-on-ai-impact` only asks that some test file changed too.
+`require-relevant-tests [GLOB]` in `.trace-policy` makes this a rule: every changed function under the path must be `passed`. Files without functions, such as documents, do not count; source files that Trace Graph skipped do. Without Trace Graph or without reports the rule is not met. A changed source file in a language that Trace Graph does not support does not meet the rule either, because nothing can show its tests. Without the rule, everything but a failure is for information. The older `require-tests-on-ai-impact` only asks that some test file changed too.
 
 ## Turn intent
 

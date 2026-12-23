@@ -118,6 +118,21 @@ flags and file formats.
 - **A resolved finding opens again** when `trace trail review` of a later commit
   still reports it. It used to stay resolved, which hid a fix that did not work. A
   dismissed finding stays dismissed.
+- **Policy rules also cover the lines that a merge commit adds itself**, such as
+  a conflict resolved by an agent. Lines that come from a merged branch are still
+  judged by their own commits. `require-signed-notes` asks for no note on a merge
+  commit, because Trace writes none.
+- **`require-relevant-tests` is not met by code Trace Graph cannot read.** A
+  changed source file in an unsupported language used to pass.
+- **`trace verify` stays `pending` when GitHub's reviews, conversations or checks
+  could not be read.** It could say `ready` before.
+- **`trace worktree gc` keeps a worktree whose commit is on no branch or tag** and
+  lists it, because removing it could lose that commit.
+- **`trace notes setup` fetches into `refs/notes/remotes/REMOTE/`** and merges from
+  there, so a plain `git fetch` no longer overwrites notes that you have not
+  pushed. Run it again to replace the old setting.
+- **Costs use the Claude prices published on 23 December 2026**, and a model that
+  Trace has no price for is unpriced instead of getting a similar model's price.
 - One file that is too large or not readable no longer stops the recording of a
   turn. The turn is recorded without it, and says so.
 - `trace trail gate` says so when nothing was verified. Its result is unchanged.
@@ -156,6 +171,35 @@ flags and file formats.
   its worktree, not the end of a subagent.
 - The pull request action no longer accepts an approval from someone without a
   role in the repository. On a public repository anyone can leave one.
+- **Many more kinds of secrets are masked** before anything is stored: tokens of
+  Docker, xAI, Groq, Linear, Notion, Supabase, Databricks, Vault, age, Telegram
+  and Discord, cookies, and passwords after `--password`, `curl -u` and `mysql -p`,
+  in netrc files, XML, connection strings, URLs with `@` or `/` in the password,
+  and variables such as `DB_PASS`. Text that was recorded before stays as it is.
+- **Sync uploads history that was imported or merged later.** Rows that sorted
+  before the last uploaded one were never sent. Bundles merged by 0.0.3 or older
+  cannot be recognized; delete `.trace/sync-state.json` and sync once more to send
+  everything again. What the service already has is not stored twice. Two syncs of
+  one repository now take turns.
+- **One very long line in an agent's transcript**, such as a pasted picture, no
+  longer hides everything after it (Claude Code, Codex, Antigravity).
+- **An OpenCode part that cannot be recorded** no longer stops all sessions
+  without a word. It is tried five times, then left out, and the log says so.
+- **A missing stored version of a file** no longer stops the recording of that turn
+  and all later ones.
+- A file stored while another process ran `trace gc` could be collected at once.
+- **`trace uninstall` finds bridge scripts written by another path of the
+  `trace` program** (CrewAI, Codebuff, Aider, Hermes), and settings files that are
+  symbolic links stay links.
+- `trace notes setup` no longer writes through a hook that is a symbolic link into
+  the working tree.
+- A signed note or statement that names a field twice is refused. Readers disagree
+  on which one counts.
+- An optional check no longer hides a required check of the same name.
+- The MCP tool `get_timeline` could skip edits made in the same millisecond. It now
+  also returns `cursor_id`; pass both back for the next page. A blank history query no longer ends the MCP server.
+- `trace trail list --json` prints `[]` instead of `null` when there are none.
+- The GitLab template (`ci/gitlab-trace.yml`) is valid YAML.
 - **Undoing a rewind on Windows.** With history recorded on a Mac or Linux
   computer, `trace undo` refused because Windows cannot keep the recorded file
   permissions. It now compares only what Windows can store.

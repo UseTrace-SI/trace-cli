@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/UseTrace-SI/trace-cli/internal/repo"
@@ -76,16 +77,37 @@ type catalogEntry struct {
 	rate   Rate
 }
 
-// builtinCatalog lists well-known model prefixes (longest/most-specific first
-// within each family). Rates are USD per 1M tokens. Teams with custom or
+// builtinCatalog lists well-known models. Rates are USD per 1M tokens, and a
+// cache write is priced as one of five minutes. Teams with custom or
 // negotiated rates can override any prefix in .trace/pricing.json.
+//
+// Claude rates: https://platform.claude.com/docs/en/about-claude/pricing, read
+// on 2026-12-23. Claude Haiku 5.5 is left out: its rate depends on the length
+// of each prompt, and Trace knows only the sum of a turn.
 var builtinCatalog = []catalogEntry{
 	// Anthropic Claude
+	{"claude-fable-5-2", Rate{InputPerMillion: 8.00, OutputPerMillion: 40.00, CacheReadPerMillion: 0.20, CacheWritePerMillion: 10.00}},
+	{"claude-mythos-5-2", Rate{InputPerMillion: 8.00, OutputPerMillion: 40.00, CacheReadPerMillion: 0.20, CacheWritePerMillion: 10.00}},
+	{"claude-fable-5-1", Rate{InputPerMillion: 10.00, OutputPerMillion: 50.00, CacheReadPerMillion: 0.25, CacheWritePerMillion: 12.50}},
+	{"claude-mythos-5-1", Rate{InputPerMillion: 10.00, OutputPerMillion: 50.00, CacheReadPerMillion: 0.25, CacheWritePerMillion: 12.50}},
+	{"claude-fable-5", Rate{InputPerMillion: 10.00, OutputPerMillion: 50.00, CacheReadPerMillion: 1.00, CacheWritePerMillion: 12.50}},
+	{"claude-mythos-5", Rate{InputPerMillion: 10.00, OutputPerMillion: 50.00, CacheReadPerMillion: 1.00, CacheWritePerMillion: 12.50}},
+	{"claude-opus-5-6", Rate{InputPerMillion: 4.00, OutputPerMillion: 20.00, CacheReadPerMillion: 0.20, CacheWritePerMillion: 5.00}},
+	{"claude-opus-5-5", Rate{InputPerMillion: 4.00, OutputPerMillion: 20.00, CacheReadPerMillion: 0.20, CacheWritePerMillion: 5.00}},
+	{"claude-opus-5", Rate{InputPerMillion: 5.00, OutputPerMillion: 25.00, CacheReadPerMillion: 0.50, CacheWritePerMillion: 6.25}},
+	{"claude-opus-4-8", Rate{InputPerMillion: 5.00, OutputPerMillion: 25.00, CacheReadPerMillion: 0.50, CacheWritePerMillion: 6.25}},
+	{"claude-opus-4-7", Rate{InputPerMillion: 5.00, OutputPerMillion: 25.00, CacheReadPerMillion: 0.50, CacheWritePerMillion: 6.25}},
 	{"claude-opus-4-6", Rate{InputPerMillion: 5.00, OutputPerMillion: 25.00, CacheReadPerMillion: 0.50, CacheWritePerMillion: 6.25}},
 	{"claude-opus-4-5", Rate{InputPerMillion: 5.00, OutputPerMillion: 25.00, CacheReadPerMillion: 0.50, CacheWritePerMillion: 6.25}},
+	{"claude-opus-4-1", Rate{InputPerMillion: 15.00, OutputPerMillion: 75.00, CacheReadPerMillion: 1.50, CacheWritePerMillion: 18.75}},
+	{"claude-opus-4-0", Rate{InputPerMillion: 15.00, OutputPerMillion: 75.00, CacheReadPerMillion: 1.50, CacheWritePerMillion: 18.75}},
 	{"claude-opus-4", Rate{InputPerMillion: 15.00, OutputPerMillion: 75.00, CacheReadPerMillion: 1.50, CacheWritePerMillion: 18.75}},
+	{"claude-sonnet-5-6", Rate{InputPerMillion: 2.00, OutputPerMillion: 10.00, CacheReadPerMillion: 0.10, CacheWritePerMillion: 2.50}},
+	{"claude-sonnet-5-5", Rate{InputPerMillion: 2.00, OutputPerMillion: 10.00, CacheReadPerMillion: 0.10, CacheWritePerMillion: 2.50}},
+	{"claude-sonnet-5", Rate{InputPerMillion: 2.00, OutputPerMillion: 10.00, CacheReadPerMillion: 0.20, CacheWritePerMillion: 2.50}},
 	{"claude-sonnet-4-6", Rate{InputPerMillion: 3.00, OutputPerMillion: 15.00, CacheReadPerMillion: 0.30, CacheWritePerMillion: 3.75}},
 	{"claude-sonnet-4-5", Rate{InputPerMillion: 3.00, OutputPerMillion: 15.00, CacheReadPerMillion: 0.30, CacheWritePerMillion: 3.75}},
+	{"claude-sonnet-4-0", Rate{InputPerMillion: 3.00, OutputPerMillion: 15.00, CacheReadPerMillion: 0.30, CacheWritePerMillion: 3.75}},
 	{"claude-sonnet-4", Rate{InputPerMillion: 3.00, OutputPerMillion: 15.00, CacheReadPerMillion: 0.30, CacheWritePerMillion: 3.75}},
 	{"claude-3-7-sonnet", Rate{InputPerMillion: 3.00, OutputPerMillion: 15.00, CacheReadPerMillion: 0.30, CacheWritePerMillion: 3.75}},
 	{"claude-3-5-sonnet", Rate{InputPerMillion: 3.00, OutputPerMillion: 15.00, CacheReadPerMillion: 0.30, CacheWritePerMillion: 3.75}},
@@ -174,24 +196,20 @@ func LookupBuiltin(model string) (Rate, bool) {
 	}
 	// Also normalize dotted Claude versions like claude-sonnet-4.5 -> claude-sonnet-4-5.
 	alt := strings.ReplaceAll(norm, ".", "-")
-	var bestLen int
-	var best Rate
 	for _, entry := range builtinCatalog {
-		p := entry.prefix
 		for _, cand := range []string{norm, alt} {
-			if strings.HasPrefix(cand, p) && len(p) > bestLen {
-				if len(cand) == len(p) || cand[len(p)] == '-' || cand[len(p)] == '.' || cand[len(p)] == '@' {
-					bestLen = len(p)
-					best = entry.rate
-				}
+			if rest, ok := strings.CutPrefix(cand, entry.prefix); ok && sameModel.MatchString(rest) {
+				return entry.rate, true
 			}
 		}
 	}
-	if bestLen > 0 {
-		return best, true
-	}
 	return Rate{}, false
 }
+
+// sameModel matches what can follow a model's name without making it another
+// model: a release date, an alias, a context size or a reasoning effort. A
+// further version number or a word such as mini, pro or fast has its own price.
+var sameModel = regexp.MustCompile(`^(?:[-@](?:\d{8}|\d{4}-\d{2}-\d{2}|latest|default))?(?:-v\d+)?(?:-preview(?:-\d{2}-\d{2,4})?)?(?:-(?:thinking|minimal|low|medium|high|xhigh))?(?:\[1m\])?$`)
 
 // LoadOverrides reads optional per-repository model pricing overrides from
 // <root>/.trace/pricing.json. Missing or unreadable files return nil.
