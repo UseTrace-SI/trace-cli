@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -66,7 +68,7 @@ and only on the computer that has it.`,
 			if imported {
 				src.Notes |= attribution.Imported
 			}
-			answer, err := src.Explain(ctx, place, explain.Options{Conversation: conversation, Notes: notes, TurnURL: turnURL(root)})
+			answer, err := src.Explain(ctx, place, explain.Options{Conversation: conversation, Notes: notes, TurnURL: turnURL(ctx, root, src.Engine.DB.DB)})
 			if err != nil {
 				return err
 			}
@@ -88,13 +90,13 @@ and only on the computer that has it.`,
 
 // turnURL knows the dashboard's page for each turn that was uploaded. It asks
 // only what this checkout recorded about its uploads.
-func turnURL(root string) func(session, turn string) string {
+func turnURL(ctx context.Context, root string, db *sql.DB) func(session, turn string) string {
 	return func(session, turn string) string {
 		cfg, err := readSyncConfig(root)
 		if err != nil {
 			return ""
 		}
-		state, err := syncclient.ReadState(repo.TraceDir(root), cfg)
+		state, err := syncclient.ReadState(ctx, db, repo.TraceDir(root), cfg)
 		if err != nil {
 			return ""
 		}

@@ -181,6 +181,31 @@ func (r stepRemap) destinationStep(ctx context.Context, table, key string, id an
 	return next, err
 }
 
+// noteLate remembers an added row for the next upload, which may already be
+// past its place.
+func noteLate(late store.LateRows, table string, cols []string, values []any) error {
+	value := func(name string) any {
+		if i := slices.Index(cols, name); i >= 0 {
+			return values[i]
+		}
+		return nil
+	}
+	switch {
+	case table == "commits":
+		sha, ok := value("sha").(string)
+		at, ok2 := value("at").(int64)
+		if !ok || !ok2 {
+			return fmt.Errorf("importing commits: a commit without its hash or time")
+		}
+		late.AddCommit(at, sha)
+	case slices.Contains(store.HistoryTables, table) || table == "context_snapshots":
+		if id, ok := value("id").(string); ok {
+			late.Add(table, id)
+		}
+	}
+	return nil
+}
+
 // mergeHistory validates the source before writes, reserves the destination
 // writer and commits all rows together. Source blobs are immutable and verified
 // before publication; a failed merge may leave only harmless unreferenced blobs.
@@ -243,6 +268,7 @@ func mergeHistory(ctx context.Context, root, source string) (importReport, error
 	shared := evidence.NewReader(write, trust)
 	remap := stepRemap{tx: write, steps: map[string]map[int64]int64{}, shifted: map[string]bool{}}
 	kept := map[string]bool{}
+	late := store.LateRows{}
 	objects := &historyObjects{source: filepath.Join(filepath.Dir(source), "objects"), destination: filepath.Join(root, ".trace", "objects")}
 	for _, table := range store.ImportTables() {
 		if len(available[table]) == 0 {
@@ -359,6 +385,12 @@ func mergeHistory(ctx context.Context, root, source string) (importReport, error
 				return report, err
 			}
 			report.Imported += n
+			if n > 0 {
+				if err := noteLate(late, table, cols, values); err != nil {
+					rows.Close()
+					return report, err
+				}
+			}
 			if n == 0 {
 				existing := make([]any, len(cols))
 				pointers := make([]any, len(cols))
@@ -411,6 +443,9 @@ func mergeHistory(ctx context.Context, root, source string) (importReport, error
 		return report, err
 	}
 	if err := copyHistoryObjects(ctx, read, filepath.Join(filepath.Dir(source), "objects"), filepath.Join(root, ".trace", "objects"), kept); err != nil {
+		return report, err
+	}
+	if err := late.Record(ctx, write); err != nil {
 		return report, err
 	}
 	if err := write.Commit(); err != nil {

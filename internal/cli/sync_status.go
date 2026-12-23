@@ -13,6 +13,7 @@ import (
 
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/repo"
+	"github.com/UseTrace-SI/trace-cli/internal/store"
 	"github.com/UseTrace-SI/trace-cli/internal/syncclient"
 	"github.com/UseTrace-SI/trace-cli/internal/userstate"
 	"github.com/spf13/cobra"
@@ -76,16 +77,18 @@ func syncStatusCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 
 // pendingRows counts the rows that were not uploaded to cfg's server yet.
 func pendingRows(ctx context.Context, e *engine.Engine, cfg syncclient.Config) (pending int64, err error) {
-	state, err := syncclient.ReadState(repo.TraceDir(e.Root), cfg)
+	state, err := syncclient.ReadState(ctx, e.DB.DB, repo.TraceDir(e.Root), cfg)
 	if err != nil {
 		return 0, err
 	}
-	for _, table := range []string{"sessions", "turns", "keyframes", "ops", "commits", "messages", "comments", "trails", "sync_updates", "context_snapshots"} {
+	for _, stream := range []string{"sessions", "sessions" + store.ImportedStream, "turns", "turns" + store.ImportedStream, "keyframes", "ops", "commits",
+		"messages", "messages" + store.ImportedStream, "comments", "trails", "sync_updates", "context_snapshots"} {
+		table, part := store.StreamRange(stream)
 		if table == "context_snapshots" && cfg.Mode != "personal" {
 			continue
 		}
-		query := "SELECT count(*) FROM " + table + " WHERE id>?"
-		args := []any{state.Cursors[table]}
+		query := "SELECT count(*) FROM " + table + " WHERE id>? AND " + part
+		args := []any{state.Cursors[stream]}
 		if table == "commits" {
 			query, args = "SELECT count(*) FROM commits", nil
 			if cursor := state.Cursors[table]; cursor != "" {
