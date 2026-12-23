@@ -141,7 +141,7 @@ func Build(db Querier, red redact.Redactor, now time.Time, x Extras) (string, er
 		b.WriteString("\n## Recent turns\n\n")
 	}
 	for _, t := range turns {
-		files, err := turnFiles(db, t.id)
+		files, err := turnFiles(db, red, t.id)
 		if err != nil {
 			return "", err
 		}
@@ -271,7 +271,7 @@ func QueryWords(paths []string) string {
 	return strings.Join(words, " ")
 }
 
-func turnFiles(db Querier, turnID string) ([]string, error) {
+func turnFiles(db Querier, red redact.Redactor, turnID string) ([]string, error) {
 	rows, err := db.Query(`SELECT DISTINCT path FROM ops WHERE turn_id=? AND path<>'' ORDER BY path LIMIT 20`, turnID)
 	if err != nil {
 		return nil, err
@@ -284,7 +284,7 @@ func turnFiles(db Querier, turnID string) ([]string, error) {
 			return nil, err
 		}
 		if !manifest.Excluded(p) && len(out) < 4 {
-			out = append(out, p)
+			out = append(out, clean(red, p, 100))
 		}
 	}
 	return out, errors.Join(rows.Err(), rows.Close())

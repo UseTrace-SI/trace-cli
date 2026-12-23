@@ -661,7 +661,7 @@ func (s *cliTUIService) SearchUnified(ctx context.Context, query, filePath strin
 			Title:  title,
 			Path:   r.Path,
 			Line:   r.Line,
-			Symbol: r.Text,
+			Symbol: tui.NonEmpty(r.ID, r.Text), // the text can be a whole signature
 		})
 	}
 	results = redactResults(results)

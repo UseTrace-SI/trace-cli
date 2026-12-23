@@ -2,7 +2,10 @@ package tui
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
+
+	"github.com/UseTrace-SI/trace-cli/internal/companions"
 )
 
 // OmnibarMode classifies the live grammar prefix currently being typed.
@@ -150,7 +153,7 @@ func (a *App) DropdownItems() []OmnibarItem {
 	case OmniFile:
 		needle := strings.ToLower(strings.TrimSpace(q))
 		var out []OmnibarItem
-		for _, f := range a.RepoFiles {
+		for _, f := range exactFirst(a.RepoFiles, func(f string) bool { return strings.ToLower(f) == needle }) {
 			if needle == "" || strings.Contains(strings.ToLower(f), needle) || fuzzySubseq(needle, strings.ToLower(f)) {
 				out = append(out, OmnibarItem{
 					Mode:     OmniFile,
@@ -169,7 +172,7 @@ func (a *App) DropdownItems() []OmnibarItem {
 	case OmniStep:
 		needle := strings.ToLower(strings.TrimSpace(q))
 		var out []OmnibarItem
-		for _, st := range a.Steps {
+		for _, st := range exactFirst(a.Steps, func(st Step) bool { return strconv.FormatInt(st.Seq, 10) == needle }) {
 			seqStr := fmt.Sprintf("%d", st.Seq)
 			if needle == "" || strings.HasPrefix(seqStr, needle) ||
 				strings.Contains(strings.ToLower(st.Prompt), needle) ||
@@ -191,7 +194,7 @@ func (a *App) DropdownItems() []OmnibarItem {
 	case OmniSymbol:
 		needle := strings.ToLower(strings.TrimSpace(q))
 		var out []OmnibarItem
-		for _, sym := range a.GraphCtx.Symbols {
+		for _, sym := range exactFirst(a.GraphCtx.Symbols, func(sym companions.Symbol) bool { return strings.ToLower(sym.Name) == needle }) {
 			if needle == "" || strings.Contains(strings.ToLower(sym.Name), needle) ||
 				strings.Contains(strings.ToLower(sym.File), needle) ||
 				fuzzySubseq(needle, strings.ToLower(sym.Name)) {
@@ -357,4 +360,18 @@ func renderOmnibarDropdownBounded(items []OmnibarItem, cursor int, query string,
 		pb.WriteString(th.Subtle.Render(Truncate(footer, contentW)))
 	}
 	return strings.TrimRight(pb.String(), "\n") + "\n"
+}
+
+// exactFirst puts the entries that are exactly what was typed before the ones
+// that only contain it: Enter takes the first.
+func exactFirst[T any](items []T, exact func(T) bool) []T {
+	var first, rest []T
+	for _, item := range items {
+		if exact(item) {
+			first = append(first, item)
+		} else {
+			rest = append(rest, item)
+		}
+	}
+	return append(first, rest...)
 }

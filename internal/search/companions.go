@@ -103,12 +103,11 @@ func runCompanion(ctx context.Context, root, name, exe string, args ...string) (
 	}
 	cmd.WaitDelay = time.Second
 	stdout := &cappedBuffer{limit: maxCompanionOutput}
-	stderr := &cappedBuffer{limit: 4096}
-	cmd.Stdout, cmd.Stderr = stdout, stderr
+	cmd.Stdout = stdout // stderr is not read
 	if err := group.Run(); err != nil {
 		failure := Error(name + " failed")
 		switch {
-		case stdout.exceeded || stderr.exceeded:
+		case stdout.exceeded:
 			failure = Error(name + " output exceeds limit")
 		case parent.Err() != nil:
 			failure = Error(name + " cancelled")

@@ -321,3 +321,9 @@ func TestCompactLinePrefersIntent(t *testing.T) {
 		t.Fatalf("CompactLine without intent = %q", got)
 	}
 }
+
+func TestCompactLineHasNoControlSequences(t *testing.T) {
+	if got := CompactLine(History, Result{Kind: "turn", Step: 1, Text: "a\x1b[2Jb"}); got != "history  step 1  turn  ab" {
+		t.Errorf("%q", got)
+	}
+}

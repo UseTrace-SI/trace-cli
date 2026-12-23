@@ -219,7 +219,7 @@ func CompactLine(source string, result Result) string {
 		text = result.Intent
 	}
 	text = textutil.Truncate(text, CompactTextLimit)
-	return fmt.Sprintf("%s  %s  %s  %s", source, location, kind, text)
+	return textutil.Printable(fmt.Sprintf("%s  %s  %s  %s", source, location, kind, text))
 }
 
 // CompactLines renders every result of the requested sources in source order.

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/charmbracelet/lipgloss"
@@ -17,9 +18,45 @@ func NonEmpty(v, fallback string) string {
 	return v
 }
 
+// expandTabs makes the width of a line known: a tab measures nothing, and
+// lipgloss turns it into four spaces later.
+func expandTabs(s string) string { return strings.ReplaceAll(s, "\t", "    ") }
+
+// nextCluster measures the first character of s as the terminal shows it: a
+// rune with the marks, variation selectors and joined runes that follow it.
+// Some of these, such as U+FE0F in an emoji, make it wider than its runes.
+func nextCluster(s string) (size, width int) {
+	r, size := utf8.DecodeRuneInString(s)
+	if size == len(s) || r < utf8.RuneSelf && s[size] < utf8.RuneSelf {
+		if r >= ' ' && r < 0x7f {
+			return size, 1
+		}
+		return size, lipgloss.Width(s[:size])
+	}
+	flag := isRegionalIndicator(r)
+	for size < len(s) {
+		next, n := utf8.DecodeRuneInString(s[size:])
+		switch {
+		case r == zeroWidthJoiner && next > unicode.MaxLatin1, next == zeroWidthJoiner, unicode.Is(unicode.M, next),
+			next >= 0x1f3fb && next <= 0x1f3ff: // skin tones
+		case flag && isRegionalIndicator(next):
+			flag = false
+		default:
+			return size, lipgloss.Width(s[:size])
+		}
+		r, size = next, size+n
+	}
+	return size, lipgloss.Width(s[:size])
+}
+
+const zeroWidthJoiner = '\u200d'
+
+func isRegionalIndicator(r rune) bool { return r >= 0x1f1e6 && r <= 0x1f1ff }
+
 // Truncate clips s to at most maxCols display columns (adding an ellipsis when clipped)
 // on plain unstyled text BEFORE applying ANSI styles so escape sequences are never sliced.
 func Truncate(s string, maxCols int) string {
+	s = expandTabs(s)
 	if maxCols <= 0 {
 		return ""
 	}
@@ -32,23 +69,21 @@ func Truncate(s string, maxCols int) string {
 	if lipgloss.Width(s) <= maxCols {
 		return s
 	}
-	var b strings.Builder
 	w := 0
-	for _, r := range s {
-		rw := lipgloss.Width(string(r))
-		if w+rw > maxCols-1 {
-			break
+	for i := 0; i < len(s); {
+		size, cw := nextCluster(s[i:])
+		if w+cw > maxCols-1 {
+			return s[:i] + "…"
 		}
-		b.WriteRune(r)
-		w += rw
+		i, w = i+size, w+cw
 	}
-	b.WriteRune('…')
-	return b.String()
+	return s
 }
 
 // TruncateANSI clips text that may contain ANSI SGR escape sequences to at most
 // maxCols display columns without slicing escape codes or leaking open styles.
 func TruncateANSI(s string, maxCols int) string {
+	s = expandTabs(s)
 	if maxCols <= 0 {
 		return ""
 	}
@@ -78,13 +113,12 @@ func TruncateANSI(s string, maxCols int) string {
 				continue
 			}
 		}
-		r, size := utf8.DecodeRuneInString(s[i:])
-		rw := lipgloss.Width(string(r))
-		if col+rw > limit {
+		size, cw := nextCluster(s[i:])
+		if col+cw > limit {
 			break
 		}
-		out.WriteRune(r)
-		col += rw
+		out.WriteString(s[i : i+size])
+		col += cw
 		i += size
 	}
 	out.WriteRune('…')
@@ -113,6 +147,7 @@ func PadRight(s string, width int) string {
 // borders. ANSI-styled lines are clipped safely if they contain escape codes;
 // plain lines are word-wrapped cleanly.
 func WrapLine(line string, width int) []string {
+	line = expandTabs(line)
 	if width < 4 {
 		width = 4
 	}
@@ -128,42 +163,36 @@ func WrapLine(line string, width int) []string {
 		return wrapANSILine(line, width)
 	}
 	var out []string
-	rem := line
-	for lipgloss.Width(rem) > width {
+	for rem := line; rem != ""; {
 		cut := findWrapCut(rem, width)
+		if cut == len(rem) {
+			return append(out, rem)
+		}
 		out = append(out, strings.TrimRight(rem[:cut], " "))
 		rem = strings.TrimLeft(rem[cut:], " ")
-		if rem == "" {
-			break
-		}
-	}
-	if rem != "" || len(out) == 0 {
-		out = append(out, rem)
 	}
 	return out
 }
 
+// findWrapCut returns the length of the first line of s when it is wrapped,
+// or len(s) when all of it fits. It reads no further than that line.
 func findWrapCut(s string, width int) int {
 	w := 0
-	lastSpace := -1
-	lastFit := 0
-	for i, r := range s {
-		rw := lipgloss.Width(string(r))
-		if w+rw > width {
-			if lastSpace > 0 {
+	lastSpace := 0
+	for i := 0; i < len(s); {
+		size, cw := nextCluster(s[i:])
+		if w+cw > width {
+			switch {
+			case lastSpace > 0:
 				return lastSpace
+			case i > 0:
+				return i
 			}
-			if lastFit > 0 {
-				return lastFit
-			}
-			_, size := utf8.DecodeRuneInString(s[i:])
-			return i + size
+			return size
 		}
-		w += rw
-		_, size := utf8.DecodeRuneInString(s[i:])
-		lastFit = i + size
-		if r == ' ' || r == '\t' {
-			lastSpace = i + size
+		i, w = i+size, w+cw
+		if s[i-1] == ' ' {
+			lastSpace = i
 		}
 	}
 	return len(s)
@@ -195,9 +224,8 @@ func wrapANSILine(s string, width int) []string {
 				continue
 			}
 		}
-		r, size := utf8.DecodeRuneInString(s[i:])
-		rw := lipgloss.Width(string(r))
-		if col+rw > width && col > 0 {
+		size, cw := nextCluster(s[i:])
+		if col+cw > width && col > 0 {
 			if activeSGR != "" {
 				cur.WriteString("\x1b[0m")
 			}
@@ -208,8 +236,8 @@ func wrapANSILine(s string, width int) []string {
 			}
 			col = 0
 		}
-		cur.WriteRune(r)
-		col += rw
+		cur.WriteString(s[i : i+size])
+		col += cw
 		i += size
 	}
 	if cur.Len() > 0 || len(out) == 0 {

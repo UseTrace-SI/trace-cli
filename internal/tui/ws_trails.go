@@ -189,7 +189,7 @@ func (a *App) renderTrailsEvals(width, height int) string {
 	} else {
 		for _, ev := range a.Evals {
 			icon := th.Ok.Render("✓")
-			if ev.Status != "pass" && ev.ExitCode != 0 {
+			if ev.Status != "pass" {
 				icon = th.Err.Render("✗")
 			}
 			req := "optional"

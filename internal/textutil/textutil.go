@@ -94,3 +94,14 @@ var terminalControl = regexp.MustCompile("\x1b\\[[0-?]*[ -/]*[@-~]|\x1b\\][^\x07
 func Printable(s string) string {
 	return terminalControl.ReplaceAllString(s, "")
 }
+
+// Styled is Printable for text that Trace has colored: color and style
+// sequences stay, every other control sequence goes.
+func Styled(s string) string {
+	return terminalControl.ReplaceAllStringFunc(s, func(seq string) string {
+		if strings.HasPrefix(seq, "\x1b[") && strings.HasSuffix(seq, "m") {
+			return seq
+		}
+		return ""
+	})
+}

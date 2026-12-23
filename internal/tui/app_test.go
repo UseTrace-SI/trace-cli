@@ -734,7 +734,7 @@ func TestRegressionGraphSubcommandsAndReportFormat(t *testing.T) {
 		if cmd == nil {
 			t.Fatalf("%s returned nil cmd", tc.slash)
 		}
-		cmd()
+		app.Update(cmd())
 		call, ok := svc.runner.lastCall()
 		if !ok || call.Binary != "trace-graph" || !strings.HasSuffix(strings.Join(call.Args, " "), tc.wantTail) {
 			t.Fatalf("%s invoked %+v, want tail %q", tc.slash, call, tc.wantTail)
@@ -777,31 +777,31 @@ func TestRegressionBrainThreeWordCommandsAndConsolidateForm(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("/brain consolidate scan returned nil cmd")
 	}
-	cmd()
+	app.Update(cmd())
 	if call, _ := svc.runner.lastCall(); call.Binary != "trace-brain" || !strings.HasSuffix(strings.Join(call.Args, " "), "consolidate scan") {
 		t.Fatalf("/brain consolidate scan invoked %+v", call)
 	}
 
 	// 2. 3-word `/brain documents list` supplies --root <repo>, and honors explicit --root override without duplicating.
 	_, cmd = app.ExecuteSlashCommand("/brain documents list")
-	cmd()
+	app.Update(cmd())
 	if call, _ := svc.runner.lastCall(); call.Binary != "trace-brain" || !strings.HasSuffix(strings.Join(call.Args, " "), "documents list --root "+svc.root) {
 		t.Fatalf("/brain documents list invoked %+v", call)
 	}
 	_, cmd = app.ExecuteSlashCommand("/brain documents list --root /custom/docs")
-	cmd()
+	app.Update(cmd())
 	if call, _ := svc.runner.lastCall(); strings.Count(strings.Join(call.Args, " "), "--root") != 1 || !strings.Contains(strings.Join(call.Args, " "), "--root /custom/docs") {
 		t.Fatalf("/brain documents list override invoked %+v", call)
 	}
 
 	// 3. `/brain consolidate` defaults to review, while `/brain consolidate apply p1` forwards args.
 	_, cmd = app.ExecuteSlashCommand("/brain consolidate")
-	cmd()
+	app.Update(cmd())
 	if call, _ := svc.runner.lastCall(); !strings.HasSuffix(strings.Join(call.Args, " "), "consolidate review") {
 		t.Fatalf("/brain consolidate invoked %+v", call)
 	}
 	_, cmd = app.ExecuteSlashCommand("/brain consolidate apply p1")
-	cmd()
+	app.Update(cmd())
 	if call, _ := svc.runner.lastCall(); !strings.HasSuffix(strings.Join(call.Args, " "), "consolidate apply p1") {
 		t.Fatalf("/brain consolidate apply p1 invoked %+v", call)
 	}
@@ -840,7 +840,7 @@ func TestRegressionBrainThreeWordCommandsAndConsolidateForm(t *testing.T) {
 		if cmd == nil {
 			t.Fatalf("submitting consolidate %s form returned nil cmd", tc.action)
 		}
-		cmd()
+		app.Update(cmd())
 		if call, _ := svc.runner.lastCall(); call.Binary != "trace-brain" || !strings.HasSuffix(strings.Join(call.Args, " "), "consolidate "+tc.action+" -- prop-7") {
 			t.Fatalf("consolidate %s submit invoked %+v", tc.action, call)
 		}

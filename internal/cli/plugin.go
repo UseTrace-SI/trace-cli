@@ -168,7 +168,7 @@ func pathPluginCommand(root *cobra.Command, name, bin string, refused error) *co
 				cmd.Dir = dir
 			}
 			cmd.Stdin = c.InOrStdin()
-			cmd.Stdout = c.OutOrStdout()
+			cmd.Stdout = childOutput(c.OutOrStdout())
 			cmd.Stderr = c.ErrOrStderr()
 			if err := cmd.Run(); err != nil {
 				return fmt.Errorf("plugin %s: %w", name, err)

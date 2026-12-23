@@ -119,7 +119,7 @@ func trailEvalCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				// still reaches the user on stderr.
 				process.Stdout = watch.stdout(c.ErrOrStderr())
 			} else {
-				process.Stdout = watch.stdout(c.OutOrStdout())
+				process.Stdout = watch.stdout(childOutput(c.OutOrStdout()))
 			}
 			process.Stderr = c.ErrOrStderr()
 			if watch.output != nil {

@@ -96,7 +96,7 @@ func (a *App) renderTimelineSteps(width, height int) string {
 		for i := start; i < end; i++ {
 			s := visible[i]
 			prefix := "  "
-			if i == a.StepCursor {
+			if i == a.StepCursor && a.pinnedStep == 0 {
 				prefix = "› "
 			}
 			line := fmt.Sprintf("%s#%-3d %-8s %-4s %s",
@@ -106,7 +106,7 @@ func (a *App) renderTimelineSteps(width, height int) string {
 				ShortAge(s.CreatedAt),
 				Truncate(strings.ReplaceAll(s.Prompt, "\n", " "), promptW),
 			)
-			if i == a.StepCursor {
+			if i == a.StepCursor && a.pinnedStep == 0 {
 				line = th.Select.Width(leftInner).Render(Truncate(line, leftInner))
 			} else {
 				line = Truncate(line, leftInner)

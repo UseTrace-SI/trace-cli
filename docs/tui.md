@@ -138,8 +138,8 @@ workspace. Press `[` / `]` (or click sub-tab labels) to switch sub-tabs.
 | `PgUp` / `PgDn` | Fast scroll (`n` / `N` jumps diff hunks in Full Diff) |
 | `Y` or `/copy` | Copy active Hub card, step, diff, memory, symbol, finding, or output via OSC-52 |
 | `t` / `Ctrl+T` | Cycle color theme (`dark`, `light`, `mono`) |
-| `Esc` | Cancel an in-flight command, close the prompt or panel, or clear filter/toast |
-| `?` / `q` / `Ctrl+C` | Help overlay / Quit |
+| `Esc` | Cancel an in-flight command, close the prompt or panel, or clear filter/toast. A command that changes files or history, such as a rewind, always runs to its end |
+| `?` / `q` / `Ctrl+C` | Help overlay / Quit. While a command changes files or history, press it twice; the command finishes by itself |
 
 All rewind operations preview a dry-run plan first and confirm with an explicit
 `--expect-plan <plan_id>` token. All subprocess and `!shell` output is capped

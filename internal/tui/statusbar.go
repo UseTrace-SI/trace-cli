@@ -38,7 +38,7 @@ func RenderStatusBar(app *App) string {
 		return th.Footer.Render(Truncate(plain, w))
 	}
 
-	if app.Busy && app.cancelCmd != nil {
+	if app.Busy && app.cancellable() {
 		sp := SpinnerFrames[app.SpinFrame%len(SpinnerFrames)]
 		line := th.Accent.Render(" "+sp+" "+app.BusyLabel) + th.Footer.Render("   ·   Esc cancel running command")
 		return TruncateANSI(line, w)

@@ -138,7 +138,7 @@ func pluginManagerCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			process.Dir = root
 		}
 		process.Stdin = cmd.InOrStdin()
-		process.Stdout = cmd.OutOrStdout()
+		process.Stdout = childOutput(cmd.OutOrStdout())
 		process.Stderr = cmd.ErrOrStderr()
 		if err := process.Run(); err != nil {
 			return fmt.Errorf("managed plugin failed: %w", err)

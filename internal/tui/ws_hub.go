@@ -212,7 +212,7 @@ func (a *App) renderPromptStatus(width int) string {
 		return TruncateANSI(left, width)
 	}
 	left = TruncateANSI(left, room)
-	return left + strings.Repeat(" ", width-lipgloss.Width(left)-lipgloss.Width(r)) + r
+	return left + strings.Repeat(" ", max(0, width-lipgloss.Width(left)-lipgloss.Width(r))) + r
 }
 
 func (a *App) renderHubSidebar(innerW, maxLines int) string {

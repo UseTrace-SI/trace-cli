@@ -141,6 +141,30 @@ flags and file formats.
 
 ### Fixed
 
+- **Every command waited five seconds in a terminal that does not answer
+  questions about its colors**, such as one made by a script. Trace no longer
+  asks.
+- **The terminal UI killed running commands.** Any other command key, Esc,
+  quitting and a limit of 30 seconds ended a rewind in the middle, with some
+  files restored and others not. A command that changes files or history now
+  runs to its end, and reviews, uploads and refreshes have up to 30 minutes.
+- **A cancelled rewind preview could come back** while you typed, and the next
+  `y` applied it. A result that arrives late no longer replaces a form either.
+- **Recorded text could control the terminal.** A prompt, diff or file name with
+  escape sequences could write to the clipboard or clear the screen. They are
+  removed in the terminal UI and wherever `trace` prints to a terminal.
+- **The terminal UI acted on another step than the one it showed**: after a
+  jump to an older step, when a new step was recorded, and after a filter.
+  `#12` could open step 129, and `@main.go` another file of that name.
+- **The terminal UI crashed on some emoji**, froze on very long lines, lost its
+  header to diffs with tabs, and selected the wrong row with the mouse in
+  System. Opening a code search result always failed.
+- **File names in the session brief** are cleaned and redacted like its other
+  text. One with line breaks could add instructions for the next agent.
+- **Errors that say what to do.** A step that does not exist, a directory
+  outside a Git repository and a repository without Trace were reported as
+  `sql: no rows in result set`, `exit status 128` and a failed `stat`. When Git
+  refuses a repository, such as one of another owner, its reason is shown.
 - **An interrupted prompt no longer swallows the next one.** After you stopped an
   agent such as Claude Code mid-turn, the next prompt was not recorded and its
   edits were credited to the first. The unfinished turn is now saved as

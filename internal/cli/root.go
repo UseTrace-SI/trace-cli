@@ -19,6 +19,9 @@ func Execute(version, commit, date string) int {
 	var repoPath string
 	root := newRootCommand(&repoPath, &jsonOutput, version, commit, date)
 	addPathPlugin(root, os.Args[1:])
+	if isCharDevice(os.Stdout) {
+		root.SetOut(terminalOutput{os.Stdout})
+	}
 	executed, err := root.ExecuteC()
 	if err == nil {
 		printUpdateNotice(executed, jsonOutput, version, os.Stderr, time.Now())

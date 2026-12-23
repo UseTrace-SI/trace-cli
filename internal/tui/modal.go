@@ -153,7 +153,7 @@ func (a *App) RenderOverlay(width, height int) string {
 
 	case OverlayCmdOutput:
 		title := "$ " + a.CmdTitle
-		if a.Busy && a.cancelCmd != nil {
+		if a.Busy && a.cancellable() {
 			sp := SpinnerFrames[a.SpinFrame%len(SpinnerFrames)]
 			title = sp + " " + title + "  (Esc to cancel)"
 		}

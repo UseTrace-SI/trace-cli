@@ -24,11 +24,68 @@ const (
 	MaxShellOutputBytes = 64 * 1024
 	// DefaultCommandTimeout bounds CLI / companion invocations.
 	DefaultCommandTimeout = 30 * time.Second
+	// SlowCommandTimeout bounds commands that wait for reviewers, a network or
+	// a large repository. Esc cancels them earlier.
+	SlowCommandTimeout = 30 * time.Minute
+	// WholeCommandTimeout only ends a command that hangs: killing one that
+	// changes files leaves the change half made.
+	WholeCommandTimeout = 6 * time.Hour
 	// DefaultShellTimeout bounds !shell invocations.
 	DefaultShellTimeout = 20 * time.Second
 	// DefaultProbeTimeout bounds lazy companion capability probes.
 	DefaultProbeTimeout = 2 * time.Second
 )
+
+// commandClass says how a running command may be ended.
+type commandClass int
+
+const (
+	commandQuick commandClass = iota // the next command replaces it
+	commandSlow                      // only Esc ends it
+	commandWhole                     // nothing ends it: it changes files or history
+)
+
+var commandClasses = map[string]commandClass{
+	"rewind": commandWhole, "undo": commandWhole, "gc": commandWhole, "op": commandWhole,
+	"revert": commandWhole, "resume": commandWhole, "fork": commandWhole, "checkpoint": commandWhole,
+	"worktree": commandWhole, "init": commandWhole, "setup": commandWhole, "uninstall": commandWhole,
+	"enable": commandWhole, "disable": commandWhole, "agent": commandWhole, "upgrade": commandWhole,
+	"import": commandWhole, "forget": commandWhole, "bundle": commandWhole, "git-native": commandWhole,
+
+	"review": commandSlow, "sync": commandSlow, "companions": commandSlow, "trail": commandSlow,
+	"notes": commandSlow, "run": commandSlow, "verify": commandSlow, "evidence": commandSlow,
+	"session": commandSlow, "report": commandSlow, "brain": commandSlow, "graph": commandSlow,
+}
+
+var companionClasses = map[string]commandClass{
+	"refresh": commandSlow, "analyze": commandSlow, "report": commandSlow, "consolidate": commandSlow,
+	"import": commandSlow, "documents": commandSlow, "embed": commandSlow,
+}
+
+// commandClassOf classifies a command by its name. A preview changes nothing.
+func commandClassOf(binary string, args []string) commandClass {
+	if hasFlagArg(args, "--dry-run") {
+		return commandQuick
+	}
+	switch binary {
+	case "", "trace":
+		if len(args) > 0 {
+			if args[0] == "doctor" && hasFlagArg(args, "--fix") {
+				return commandWhole
+			}
+			return commandClasses[args[0]]
+		}
+	case "trace-brain", "trace-graph":
+		for i := 0; i < len(args); i++ {
+			if args[i] == "--db" || args[i] == "--repo" {
+				i++ // its value
+				continue
+			}
+			return companionClasses[args[i]]
+		}
+	}
+	return commandQuick
+}
 
 // CappedBuffer captures subprocess output up to Limit bytes without failing writes,
 // preventing OOM and pipe deadlocks while recording truncation.
@@ -237,7 +294,14 @@ func (r *SafeRunner) RunBinary(ctx context.Context, root, binary string, fields 
 	args = append(args, fields...)
 	title := (redact.Redactor{}).Text(titlePrefix + " " + strings.Join(fields, " "))
 
-	runCtx, cancel := context.WithTimeout(ctx, r.cmdTimeout())
+	timeout := r.cmdTimeout()
+	switch commandClassOf(binary, fields) {
+	case commandSlow:
+		timeout = max(timeout, SlowCommandTimeout)
+	case commandWhole:
+		timeout = max(timeout, WholeCommandTimeout)
+	}
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	cmd := exec.CommandContext(runCtx, exe, args...)
