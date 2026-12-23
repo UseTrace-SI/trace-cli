@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -709,7 +710,7 @@ func TestSharingOptions(t *testing.T) {
 			t.Errorf("statement: %s", s.Line)
 		}
 	}
-	if info, err := os.Stat(file); err != nil || info.Mode().Perm() != 0600 {
+	if info, err := os.Stat(file); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
 		t.Errorf("mode of the file: %v, %v", info.Mode(), err)
 	}
 
@@ -872,6 +873,9 @@ func TestAPushThatFailsSharesNothing(t *testing.T) {
 	wantText(t, ada.must("op", "log"), "evidence push", "2 statements sent to origin")
 
 	// A clone that never ran `trace init` can read, and cannot write.
+	if err := ben.e.Close(); err != nil { // Windows keeps files that are open
+		t.Fatal(err)
+	}
 	if err := os.RemoveAll(filepath.Join(ben.root, ".trace")); err != nil {
 		t.Fatal(err)
 	}

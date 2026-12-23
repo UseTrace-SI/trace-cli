@@ -59,6 +59,7 @@ type fileChange struct {
 	undated       bool // it happened during the turn, but not known when
 	turn, source  string
 	contested     bool // as recorded so far
+	early         bool // dated just before the turn, by the clock of files
 	fresh         bool // written by the transaction that ends the turn
 	named, nearby []claim
 }
@@ -137,7 +138,7 @@ func (e *Engine) creditChanges(tx *sql.Tx, ending turnEnding) (map[string]bool, 
 		case len(ch.nearby) > 0:
 			turn, source = ch.nearby[0].turn, attribution.SourceCommand
 			contested = !oneFamily(ch.nearby)
-		case ending.running, ch.turn != "" && ch.turn != ending.id, ch.source == attribution.SourceUnwatched:
+		case ch.early, ending.running, ch.turn != "" && ch.turn != ending.id, ch.source == attribution.SourceUnwatched:
 			continue // not settled yet, another turn's, or nobody's
 		case complete && !(ending.cutShort && (ch.undated || ch.at >= lastReport)),
 			!ch.undated && turnWindow{heard: heardBy(ch.at)}.silentAt(ch.at):
@@ -154,6 +155,11 @@ func (e *Engine) creditChanges(tx *sql.Tx, ending turnEnding) (map[string]bool, 
 				WHERE id=?7`,
 				turn.id, turn.session, turn.agent, source, contested, attribution.KindContested, op); err != nil {
 				return nil, fmt.Errorf("crediting a file change: %w", err)
+			}
+			if ch.early {
+				if _, err := tx.Exec("UPDATE ops SET at=? WHERE id=?", ch.at, op); err != nil {
+					return nil, fmt.Errorf("dating a file change: %w", err)
+				}
 			}
 			if ch.fresh {
 				continue // written by this transaction
@@ -236,7 +242,8 @@ func turnList(windows []*turnWindow) (marks string, args []any) {
 }
 
 // recordedChanges returns the changes made during the ending turn that no tool
-// call is known to have named, oldest first.
+// call is known to have named, oldest first. One made before the turn began was
+// possibly made in it when the clock of files can explain that.
 func recordedChanges(tx *sql.Tx, windows []*turnWindow, ending turnEnding) ([]*fileChange, error) {
 	marks, args := turnList(windows)
 	// The unary plus makes SQLite use the index on at: most changes ever
@@ -244,7 +251,7 @@ func recordedChanges(tx *sql.Tx, windows []*turnWindow, ending turnEnding) ([]*f
 	rows, err := tx.Query(`SELECT id,path,COALESCE(before_hash,''),COALESCE(after_hash,''),at,COALESCE(turn_id,''),source,kind FROM ops
 		WHERE at>=? AND at<=? AND (+turn_id IS NULL OR +turn_id IN (`+marks+`)) AND source NOT IN ('`+attribution.SourceTool+`','`+attribution.SourceUnrecorded+`')
 		AND (before_hash IS NOT NULL OR after_hash IS NOT NULL) ORDER BY at,rowid`,
-		append([]any{ending.start, ending.end}, args...)...)
+		append([]any{ending.start - fileClockLag, ending.end}, args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("reading file changes: %w", err)
 	}
@@ -260,6 +267,12 @@ func recordedChanges(tx *sql.Tx, windows []*turnWindow, ending turnEnding) ([]*f
 		var ch fileChange
 		if err := rows.Scan(&op, &ch.path, &ch.before, &ch.after, &ch.at, &ch.turn, &ch.source, &kind); err != nil {
 			return nil, fmt.Errorf("reading file changes: %w", err)
+		}
+		if ch.at < ending.start {
+			if ch.turn != "" {
+				continue // of a turn that began earlier
+			}
+			ch.at, ch.early = ending.start, true
 		}
 		k := key{ch.path, ch.before, ch.after, ch.turn, ch.at}
 		known := seen[k]

@@ -100,10 +100,12 @@ func TestTrailEvalReadsTheCommandsOutput(t *testing.T) {
 	secret := "ghp_" + strings.Repeat("a1B2", 9)
 	file := filepath.Join(r.root, "a.test.js")
 	jest := `{"testResults":[{"name":` + mustJSON(t, file) + `,"status":"failed","assertionResults":[{"ancestorTitles":["pay"],"title":"with ` + secret + `","status":"failed","failureMessages":["expected 1 to be 2"]}]}]}`
-	if err := os.WriteFile(filepath.Join(t.TempDir(), "x"), nil, 0o600); err != nil {
+	// The shell of Windows changes backslashes in arguments, but not in a file.
+	printed := filepath.Join(t.TempDir(), "jest.json")
+	if err := os.WriteFile(printed, []byte(jest+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := runTrail(t, r.root, true, "eval", trailID, "--name", "unit", "--report", "-", "--", "sh", "-c", "printf '%s\\n' \"$1\"; exit 1", "sh", jest)
+	out, err := runTrail(t, r.root, true, "eval", trailID, "--name", "unit", "--report", "-", "--", "sh", "-c", "cat \"$1\"; exit 1", "sh", filepath.ToSlash(printed))
 	if err == nil {
 		t.Fatal("the command's failure must be returned")
 	}
