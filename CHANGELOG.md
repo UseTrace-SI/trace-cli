@@ -141,6 +141,8 @@ flags and file formats.
 
 ### Fixed
 
+- **A file written within milliseconds of a prompt** could be recorded as a
+  person's change, because Linux dates files by a clock that is slightly behind.
 - **Test results kept the local path of a test file** when the repository was
   opened through a symbolic link, so the file was not recognized as its own.
 - **Codex sessions on Windows were recorded late or not at all** while Codex had

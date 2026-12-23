@@ -321,11 +321,12 @@ func (e *Engine) writeSeenChanges(tx *sql.Tx, changes []preparedFileChange, outs
 		var turn turnWindow
 		source := outside
 		for _, w := range open {
-			if w.start > changes[i].at {
+			at := notBefore(changes[i].at, w.start)
+			if w.start > at {
 				continue
 			}
-			if !w.silentAt(changes[i].at) {
-				turn = w
+			if !w.silentAt(at) {
+				turn, changes[i].at = w, at
 				break
 			}
 			source = attribution.SourceUnreported

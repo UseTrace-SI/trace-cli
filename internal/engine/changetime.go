@@ -5,6 +5,20 @@ import (
 	"path/filepath"
 )
 
+// fileClockLag is how many milliseconds the time of a file can be behind the
+// clock when it is written. Linux takes it from the last timer tick, which is
+// up to 10 ms old, and one more is lost to rounding.
+const fileClockLag = 11
+
+// notBefore corrects the time of a change that seems to have been made just
+// before start, but by less than the clock of files can be behind.
+func notBefore(at, start int64) int64 {
+	if at < start && at >= start-fileClockLag {
+		return start
+	}
+	return at
+}
+
 // dateChanges works out when the files a scan found changed got their present
 // content. It returns those that certainly did before after or later than until
 // apart from the others. A later one can hide an earlier change of the same
@@ -14,7 +28,7 @@ func (e *Engine) dateChanges(changes []preparedFileChange, after, until int64) (
 		ch.at, ch.undated = until, true // a deleted file has no time
 		if ch.newHash != "" || ch.unstored != "" {
 			p := filepath.Join(e.Root, filepath.FromSlash(ch.path))
-			switch at := lastChanged(p); {
+			switch at := notBefore(lastChanged(p), after); {
 			case at >= after && at <= until:
 				ch.at, ch.undated = at, false
 			case at < after && e.stayedInPlace(p, after):
