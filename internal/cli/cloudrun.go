@@ -317,7 +317,7 @@ func cloudRunCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}
 		cfg, err := readSyncConfig(root)
 		if err != nil {
-			return err
+			return syncLoginError(err)
 		}
 		if err := validateCloudConfig(cfg); err != nil {
 			return err
@@ -365,7 +365,7 @@ func cloudRunCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			}
 			cfg, err := readSyncConfig(root)
 			if err != nil {
-				return err
+				return syncLoginError(err)
 			}
 			if err := validateCloudConfig(cfg); err != nil {
 				return err

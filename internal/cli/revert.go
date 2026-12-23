@@ -126,7 +126,7 @@ func runRevert(c *cobra.Command, repoPath string, jsonOutput bool, o revertOptio
 	}
 	var turnID string
 	if err := e.DB.QueryRowContext(ctx, "SELECT COALESCE(turn_id,'') FROM keyframes WHERE seq=?", step).Scan(&turnID); err != nil {
-		return fmt.Errorf("finding step %d: %w", step, err)
+		return engine.StepError(step, err)
 	}
 	if turnID == "" {
 		return fmt.Errorf("step %d was not recorded by an agent turn", step)

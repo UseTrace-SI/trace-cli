@@ -200,7 +200,7 @@ func showCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			FROM keyframes k LEFT JOIN turns t ON t.id=k.turn_id LEFT JOIN sessions s ON s.id=t.session_id WHERE k.seq=?`, seq).
 			Scan(&prompt, &reasoning, &tools, &agent, &tokensIn, &tokensOut, &cacheRead, &cacheWrite, &reasoningTokens, &costUSD, &pricingSource, &tag, &model, &sessionID, &turnID)
 		if err != nil {
-			return fmt.Errorf("finding step: %w", err)
+			return engine.StepError(seq, err)
 		}
 		symbolRows, err := e.DB.Query(`SELECT DISTINCT detail FROM ops WHERE turn_id=(SELECT turn_id FROM keyframes WHERE seq=?)
 			AND detail IS NOT NULL AND detail!='' ORDER BY detail`, seq)

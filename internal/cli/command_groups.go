@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	"github.com/spf13/cobra"
+
+	"github.com/UseTrace-SI/trace-cli/internal/engine"
 )
 
 // commandGroups orders `trace --help` by what a person wants to do. A command
@@ -98,7 +100,7 @@ func checkpointTokensCommand(repoPath *string, jsonOutput *bool) *cobra.Command 
 				COALESCE(t.cache_read_tokens,0),COALESCE(t.cache_write_tokens,0),COALESCE(t.cost_usd,0)
 				FROM keyframes k LEFT JOIN turns t ON t.id=k.turn_id LEFT JOIN sessions s ON s.id=t.session_id WHERE k.seq=?`, step).
 				Scan(&agent, &model, &d.TokensIn, &d.TokensOut, &d.CacheReadTokens, &d.CacheWriteTokens, &d.CostUSD); err != nil {
-				return fmt.Errorf("finding step %d: %w", step, err)
+				return engine.StepError(step, err)
 			}
 			if *jsonOutput {
 				return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"step": step, "agent": agent, "model": model,

@@ -92,8 +92,8 @@ func Open(ctx context.Context, root string, trust notesig.Trust, warn io.Writer,
 	} else {
 		has, err := gitx.HasNotes(root)
 		if !allowEmpty && (err != nil || !has) {
-			return nil, fmt.Errorf("trace is not initialized: %w (run `trace init`, or fetch Trace notes: git fetch origin %s:%s)",
-				statErr, gitx.NotesRef, gitx.NotesRef)
+			return nil, fmt.Errorf("trace is not initialized in %s; run `trace init` there, or fetch Trace notes: git fetch origin %s:%s",
+				root, gitx.NotesRef, gitx.NotesRef)
 		}
 		if err := s.openNotesOnly(); err != nil {
 			return nil, err

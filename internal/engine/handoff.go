@@ -252,10 +252,7 @@ func (e *Engine) HandoffFrom(from ResumePoint, o HandoffOptions) (Handoff, error
 	if err := e.DB.QueryRow(`SELECT COALESCE(k.git_head,''),COALESCE(t.session_id,''),COALESCE(s.agent,''),COALESCE(k.tag,'')='interrupted'
 		FROM keyframes k LEFT JOIN turns t ON t.id=k.turn_id LEFT JOIN sessions s ON s.id=t.session_id WHERE k.seq=?`, step).
 		Scan(&h.GitHead, &h.SessionID, &h.Agent, &h.Interrupted); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return h, fmt.Errorf("step %d not found", step)
-		}
-		return h, fmt.Errorf("finding step: %w", err)
+		return h, StepError(step, err)
 	}
 	if from.Session != "" {
 		own := h.SessionID == from.Session

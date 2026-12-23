@@ -95,7 +95,7 @@ After upgrading Trace, restart the daemon (`trace daemon stop`, then
 
 | Message | Cause and fix |
 | --- | --- |
-| `finding step: sql: no rows in result set` | The step number does not exist; list steps with `trace log` |
+| ``step N not found; list steps with `trace log` `` | The step number does not exist. 0.0.3 and older say `sql: no rows in result set` |
 | `expected file:line` | `trace why` needs a line, as in `trace why main.go:12` |
 | `reading file: ... no such file or directory` | The path is relative to the repository root and must exist in the working tree. Use `--rev COMMIT` for a file at a commit |
 | `origin uncertain after a large edit` | A very large edit made the line's origin ambiguous; Trace does not guess |
@@ -136,7 +136,7 @@ After upgrading Trace, restart the daemon (`trace daemon stop`, then
 
 | Message | Cause and fix |
 | --- | --- |
-| `sync is off; run trace login` or `reading sync login; run trace login first` | Sync is optional and off until you sign in |
+| `sync is off` | Sync is optional and off until you sign in |
 | `Not logged in. Run trace login to connect this computer.` | Shown by `trace whoami`; local recording does not need a login |
 | `run trace login again` | The saved login was replaced or was saved by an older version; sign in again in this checkout |
 | Sync fails on Linux with a credential-store error | Hosted sync needs `secret-tool`, an unlocked Secret Service and its D-Bus session, also for the background daemon |

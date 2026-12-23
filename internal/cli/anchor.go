@@ -79,7 +79,7 @@ func anchorCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				FROM keyframes k LEFT JOIN turns t ON t.id=k.turn_id WHERE k.seq=?`, seq).
 				Scan(&sessionID, &turnID)
 			if err != nil {
-				return fmt.Errorf("finding step: %w", err)
+				return engine.StepError(seq, err)
 			}
 			anchor := turnAnchor(sessionID, turnID, seq)
 			if anchor == "" {

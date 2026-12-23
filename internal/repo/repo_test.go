@@ -1,6 +1,7 @@
 package repo
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -118,5 +119,18 @@ func TestRelativePathResolvesAliasesAndMissingFiles(t *testing.T) {
 				t.Fatalf("RelativePath(%q) = %q, %v; want %q, error %t", tc.path, got, err, tc.want, tc.wantError)
 			}
 		})
+	}
+}
+
+func TestFindRootExplainsFailures(t *testing.T) {
+	if _, err := FindRoot(t.TempDir()); err == nil || err.Error() != "not inside a git repository; run this in one, or pass --repo PATH" {
+		t.Errorf("outside a repository: %v", err)
+	}
+	refused := &exec.ExitError{Stderr: []byte("fatal: detected dubious ownership in repository at '/srv/x'\nTo add an exception ...\n")}
+	if err := rootError(refused); err.Error() != "git cannot open the repository: detected dubious ownership in repository at '/srv/x'" {
+		t.Errorf("refused by Git: %v", err)
+	}
+	if err := rootError(exec.ErrNotFound); !errors.Is(err, exec.ErrNotFound) {
+		t.Errorf("no Git: %v", err)
 	}
 }

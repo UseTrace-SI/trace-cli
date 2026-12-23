@@ -3872,7 +3872,7 @@
       "openhands"
     ],
     "stdout": "",
-    "stderr": "trace is not initialized: stat {{BASE}}/repo/.trace/trace.db: no such file or directory\n",
+    "stderr": "trace is not initialized in {{BASE}}/repo; run `trace init` there\n",
     "exit": 1
   },
   "clean/openhands/03 --json agent remove openhands": {
@@ -3883,7 +3883,7 @@
       "openhands"
     ],
     "stdout": "",
-    "stderr": "trace is not initialized: stat {{BASE}}/repo/.trace/trace.db: no such file or directory\n",
+    "stderr": "trace is not initialized in {{BASE}}/repo; run `trace init` there\n",
     "exit": 1
   },
   "clean/openhands/04 agent add openhands": {
@@ -3893,7 +3893,7 @@
       "openhands"
     ],
     "stdout": "",
-    "stderr": "trace is not initialized: stat {{BASE}}/repo/.trace/trace.db: no such file or directory\n",
+    "stderr": "trace is not initialized in {{BASE}}/repo; run `trace init` there\n",
     "exit": 1
   },
   "clean/openhands/05 --json agent add openhands": {
@@ -3904,7 +3904,7 @@
       "openhands"
     ],
     "stdout": "",
-    "stderr": "trace is not initialized: stat {{BASE}}/repo/.trace/trace.db: no such file or directory\n",
+    "stderr": "trace is not initialized in {{BASE}}/repo; run `trace init` there\n",
     "exit": 1
   },
   "clean/openhands/06 uninstall": {
@@ -3922,7 +3922,7 @@
       "openhands"
     ],
     "stdout": "",
-    "stderr": "trace is not initialized: stat {{BASE}}/repo/.trace/trace.db: no such file or directory\n",
+    "stderr": "trace is not initialized in {{BASE}}/repo; run `trace init` there\n",
     "exit": 1
   },
   "clean/openhands/08 --json uninstall": {
@@ -4478,7 +4478,7 @@
       "cursor"
     ],
     "stdout": "",
-    "stderr": "trace is not initialized: stat {{BASE}}/repo/.trace/trace.db: no such file or directory\n",
+    "stderr": "trace is not initialized in {{BASE}}/repo; run `trace init` there\n",
     "exit": 1,
     "files": {
       "root/.git/hooks/": "[0775] dir",
@@ -4496,7 +4496,7 @@
       "cursor"
     ],
     "stdout": "",
-    "stderr": "trace is not initialized: stat {{BASE}}/repo/.trace/trace.db: no such file or directory\n",
+    "stderr": "trace is not initialized in {{BASE}}/repo; run `trace init` there\n",
     "exit": 1
   },
   "errors/02 init --agent nope": {
@@ -7028,7 +7028,7 @@
       "openhands"
     ],
     "stdout": "",
-    "stderr": "trace is not initialized: stat {{BASE}}/repo/.trace/trace.db: no such file or directory\n",
+    "stderr": "trace is not initialized in {{BASE}}/repo; run `trace init` there\n",
     "exit": 1
   },
   "seeded/openhands/03 --json agent remove openhands": {
@@ -7039,7 +7039,7 @@
       "openhands"
     ],
     "stdout": "",
-    "stderr": "trace is not initialized: stat {{BASE}}/repo/.trace/trace.db: no such file or directory\n",
+    "stderr": "trace is not initialized in {{BASE}}/repo; run `trace init` there\n",
     "exit": 1
   },
   "seeded/openhands/04 agent add openhands": {
@@ -7049,7 +7049,7 @@
       "openhands"
     ],
     "stdout": "",
-    "stderr": "trace is not initialized: stat {{BASE}}/repo/.trace/trace.db: no such file or directory\n",
+    "stderr": "trace is not initialized in {{BASE}}/repo; run `trace init` there\n",
     "exit": 1
   },
   "seeded/openhands/05 --json agent add openhands": {
@@ -7060,7 +7060,7 @@
       "openhands"
     ],
     "stdout": "",
-    "stderr": "trace is not initialized: stat {{BASE}}/repo/.trace/trace.db: no such file or directory\n",
+    "stderr": "trace is not initialized in {{BASE}}/repo; run `trace init` there\n",
     "exit": 1
   },
   "seeded/openhands/06 uninstall": {
@@ -7078,7 +7078,7 @@
       "openhands"
     ],
     "stdout": "",
-    "stderr": "trace is not initialized: stat {{BASE}}/repo/.trace/trace.db: no such file or directory\n",
+    "stderr": "trace is not initialized in {{BASE}}/repo; run `trace init` there\n",
     "exit": 1
   },
   "seeded/openhands/08 --json uninstall": {

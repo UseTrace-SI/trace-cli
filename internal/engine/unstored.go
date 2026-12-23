@@ -61,7 +61,7 @@ func (e *Engine) UnstoredAt(step int64) ([]Unstored, error) {
 func (e *Engine) stepTime(step int64) (int64, error) {
 	var at int64
 	if err := e.DB.QueryRow("SELECT created_at FROM keyframes WHERE seq=?", step).Scan(&at); err != nil {
-		return 0, fmt.Errorf("finding step %d: %w", step, err)
+		return 0, StepError(step, err)
 	}
 	return at, nil
 }

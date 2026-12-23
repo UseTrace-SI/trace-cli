@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -554,7 +555,7 @@ func syncCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}
 		cfg, err := readSyncConfig(root)
 		if err != nil {
-			return fmt.Errorf("reading sync login; run trace login first: %w", err)
+			return syncLoginError(err)
 		}
 		tokenProvider, err := syncTokenProvider(cfg)
 		if err != nil {
@@ -670,7 +671,7 @@ func syncPushCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			}
 			cfg, err := readSyncConfig(root)
 			if err != nil {
-				return fmt.Errorf("reading sync login; run trace login first: %w", err)
+				return syncLoginError(err)
 			}
 			tokenProvider, err := syncTokenProvider(cfg)
 			if err != nil {
@@ -731,7 +732,7 @@ func pullCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}
 		cfg, err := readSyncConfig(root)
 		if err != nil {
-			return fmt.Errorf("reading sync login: %w", err)
+			return syncLoginError(err)
 		}
 		tokenProvider, err := syncTokenProvider(cfg)
 		if err != nil {
@@ -783,4 +784,13 @@ func pullCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	}}
 	cmd.Flags().StringVar(&into, "into", "", "fresh Git checkout to receive downloaded history")
 	return cmd
+}
+
+// syncLoginError explains why the login could not be read. Without one, the
+// name of the missing file helps nobody.
+func syncLoginError(err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		return errors.New("sync is off: this computer is not logged in; run `trace login` first")
+	}
+	return fmt.Errorf("reading sync login; run `trace login` again if it is damaged: %w", err)
 }

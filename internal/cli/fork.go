@@ -153,7 +153,7 @@ func prepareFork(e *engine.Engine, root, label string, step int64, tree *engine.
 	var origin string
 	if err := e.DB.QueryRow(`SELECT COALESCE(k.git_head,''),COALESCE(t.session_id,'')
 			FROM keyframes k LEFT JOIN turns t ON t.id=k.turn_id WHERE k.seq=?`, step).Scan(&head, &origin); err != nil {
-		return "", nil, nil, fmt.Errorf("finding fork step: %w", err)
+		return "", nil, nil, engine.StepError(step, err)
 	}
 	if tree != nil {
 		head = "HEAD"

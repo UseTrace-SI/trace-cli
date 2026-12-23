@@ -12,7 +12,7 @@ import (
 func (e *Engine) Context(step int64) (string, error) {
 	var head string
 	if err := e.DB.QueryRow("SELECT COALESCE(git_head,'') FROM keyframes WHERE seq=?", step).Scan(&head); err != nil {
-		return "", fmt.Errorf("finding step: %w", err)
+		return "", StepError(step, err)
 	}
 	rows, err := e.DB.Query(`SELECT k.seq,COALESCE(t.prompt,''),COALESCE(t.reasoning,'') FROM keyframes k
 		JOIN turns t ON t.id=k.turn_id WHERE k.seq<=? ORDER BY k.seq DESC LIMIT 5`, step)

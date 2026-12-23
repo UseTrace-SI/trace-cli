@@ -1250,7 +1250,7 @@ func (e *Engine) gitRewrite(ev event.Event) error {
 func (e *Engine) ManifestAt(seq int64) (manifest.Manifest, error) {
 	var h string
 	if err := e.DB.QueryRow("SELECT manifest_hash FROM keyframes WHERE seq=?", seq).Scan(&h); err != nil {
-		return nil, fmt.Errorf("finding keyframe %d: %w", seq, err)
+		return nil, StepError(seq, err)
 	}
 	return manifest.Load(blob.Hash(h), e.Blobs)
 }
