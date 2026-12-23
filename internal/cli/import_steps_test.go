@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/UseTrace-SI/trace-cli/internal/checks"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/store"
 	"github.com/UseTrace-SI/trace-cli/internal/testreport"
@@ -353,7 +354,7 @@ func TestImportRedactsTrailText(t *testing.T) {
 		"INSERT INTO trails(id,title,kind,base_step,head_step,created_at,goal) VALUES('t','x','feature',0,0,1,'use "+token+"')",
 		"INSERT INTO trail_findings(trail_id,finding_id,severity,summary,status) VALUES('t','f','high','leaks "+token+"','open')")
 	for id, results := range map[string]string{"clean": clean, "secret": pack("TestToken_" + token), "damaged": "not a report"} {
-		if _, err := e.DB.Exec("INSERT INTO trail_evals("+trailEvalColumns+") VALUES(?,'t',?,'pass',0,1,?,'',0,1,1,'clean',?)", id, id+" "+token, "run "+token, results); err != nil {
+		if _, err := e.DB.Exec("INSERT INTO trail_evals("+checks.Columns+") VALUES(?,'t',?,'pass',0,1,?,'',0,1,1,'clean',?)", id, id+" "+token, "run "+token, results); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -372,7 +373,7 @@ func TestImportRedactsTrailText(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer e.Close()
-	evals, err := queryTrailEvals(e.DB.DB, "t")
+	evals, err := checks.List(t.Context(), e.DB, "t")
 	if err != nil || len(evals) != 3 {
 		t.Fatalf("%d evals, %v", len(evals), err)
 	}
@@ -382,18 +383,18 @@ func TestImportRedactsTrailText(t *testing.T) {
 	}
 	text := goal + summary
 	for _, ev := range evals {
-		reports, err := testreport.Unpack(ev.results)
+		reports, err := testreport.Unpack(ev.Results)
 		if err != nil {
 			t.Fatal(err)
 		}
 		switch ev.ID {
 		case "clean":
-			if ev.results != clean {
+			if ev.Results != clean {
 				t.Error("results without a secret were rewritten")
 			}
 		case "damaged":
-			if ev.results != "" {
-				t.Errorf("damaged results were kept: %q", ev.results)
+			if ev.Results != "" {
+				t.Errorf("damaged results were kept: %q", ev.Results)
 			}
 		case "secret":
 			if len(reports) != 1 || len(reports[0].Cases) != 1 || !strings.HasPrefix(reports[0].Cases[0].Name, "TestToken_") {

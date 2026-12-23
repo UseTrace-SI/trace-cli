@@ -152,7 +152,7 @@ func testReason(name, scope, file string, line int, how, evidence string) string
 	if scope != "file" {
 		name += fmt.Sprintf(" (%s:%d)", file, line)
 	}
-	return name + " " + how + "; " + evidenceNames[evidence]
+	return name + " " + how + "; " + companions.Certainty(evidence)
 }
 
 // firstNames shortens a list for people.

@@ -17,9 +17,6 @@ import (
 )
 
 const (
-	// maxOlderRuns bounds how many runs of other commits are read, to say
-	// where a test last passed.
-	maxOlderRuns = 20
 	// maxTestActions bounds the tests named under "next".
 	maxTestActions = 3
 )
@@ -48,29 +45,6 @@ func changeTests(ctx context.Context, root, base, head string, runs []relevant.R
 		return nil, "", err
 	}
 	return relevant.Judge(plan, runs, head, files), "", nil
-}
-
-// evalTestRuns lists the evals that left test reports, oldest first, and
-// those that failed without one. Of other commits it reads only the newest.
-func evalTestRuns(evals []trailEval, head string) ([]relevant.Run, error) {
-	var runs []relevant.Run
-	older := 0
-	for _, ev := range slices.Backward(evals) {
-		if ev.Head != head {
-			if older++; ev.results == "" || older > maxOlderRuns {
-				continue
-			}
-		} else if ev.results == "" && ev.Status != "fail" {
-			continue
-		}
-		reports, err := testreport.Unpack(ev.results)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", ev.Name, err)
-		}
-		runs = append(runs, relevant.Run{Name: ev.Name, Revision: ev.Head, Input: verify.Input(ev.InputState), At: ev.CreatedAt, Reports: reports})
-	}
-	slices.Reverse(runs)
-	return runs, nil
 }
 
 // concern reports that a run tested the change or an earlier state of it.
@@ -152,17 +126,11 @@ func testedCommit(root, base, head, rev string) (tested, merged string, err erro
 	return sha, "", nil
 }
 
-// stateNames are the words people read.
-var stateNames = map[relevant.State]string{
-	relevant.Failed: "failed", relevant.NotRun: "not run", relevant.NoTest: "no test", relevant.Possible: "unsure",
-	relevant.Unknown: "unknown", relevant.Passed: "passed", relevant.NoCode: "nothing to run",
-}
-
 func testCounts(r *relevant.Report) string {
 	var parts []string
 	for _, state := range relevant.States {
 		if n := r.Counts[state]; n > 0 {
-			parts = append(parts, fmt.Sprintf("%d %s", n, stateNames[state]))
+			parts = append(parts, fmt.Sprintf("%d %s", n, state.Words()))
 		}
 	}
 	if len(parts) == 0 {
@@ -199,12 +167,6 @@ func whyTest(c relevant.Code) string {
 	}
 	t := c.Tests[0]
 	return testReason(t.Name, t.Scope, t.File, t.Line, t.How, t.Evidence)
-}
-
-// evidenceNames say how sure the link from a test to the code is.
-var evidenceNames = map[string]string{
-	"typed": "known from types", "scip": "known from a compiler's index", "import": "known from imports", "lexical": "read from the code's text",
-	"dynamic": "a possible target", "naming": "a guess from file names", "unknown": "a guess from the name",
 }
 
 // runLines say which runs count, and why others do not.

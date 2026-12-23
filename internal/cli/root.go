@@ -79,7 +79,7 @@ func newRootCommand(repoPath *string, jsonOutput *bool, version, commit, date st
 	root.AddCommand(statusCommand(repoPath, jsonOutput))
 	root.AddCommand(tuiCommand(repoPath, jsonOutput))
 	root.AddCommand(doctorCommand(repoPath, jsonOutput))
-	root.AddCommand(whyCommand(repoPath, jsonOutput))
+	root.AddCommand(whyCommand(repoPath, jsonOutput), explainCommand(repoPath, jsonOutput))
 	root.AddCommand(blameCommand(repoPath, jsonOutput))
 	root.AddCommand(diffCommand(repoPath, jsonOutput))
 	root.AddCommand(messagesCommand(repoPath, jsonOutput))

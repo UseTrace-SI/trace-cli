@@ -2,21 +2,13 @@ package cli
 
 import (
 	"cmp"
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
-	"strconv"
-	"strings"
-	"unicode/utf8"
 
 	"github.com/UseTrace-SI/trace-cli/internal/attribution"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
-	"github.com/UseTrace-SI/trace-cli/internal/gitx"
-	"github.com/UseTrace-SI/trace-cli/internal/manifest"
-	"github.com/UseTrace-SI/trace-cli/internal/repo"
+	"github.com/UseTrace-SI/trace-cli/internal/explain"
 	"github.com/spf13/cobra"
 )
 
@@ -72,13 +64,12 @@ func whyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var imported bool
 	var revisionRef string
 	cmd := &cobra.Command{Use: "why <file>:<line>", Short: "Show which prompt, agent and step wrote a line", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
-		pos := strings.LastIndex(args[0], ":")
-		if pos < 0 {
-			return fmt.Errorf("expected file:line")
+		target, err := explain.ParseTarget(args[0])
+		if err != nil {
+			return err
 		}
-		line, err := strconv.Atoi(args[0][pos+1:])
-		if err != nil || line < 1 {
-			return fmt.Errorf("invalid line number")
+		if target.Link != nil {
+			return fmt.Errorf("why takes FILE:LINE; `trace explain` also reads the address of a line on GitHub")
 		}
 		if c.Flags().Changed("rev") && (revisionRef == "" || all) {
 			return fmt.Errorf("--rev requires a commit and cannot be combined with --all")
@@ -88,38 +79,22 @@ func whyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return err
 		}
 		defer src.Close()
-		root, e := src.root, src.engine
-		file, revision, current, err := whyLineSource(c.Context(), root, revisionRef, args[0][:pos])
+		target.Rev = revisionRef
+		place, err := explain.Find(c.Context(), src.Root, currentDir(), target)
 		if err != nil {
 			return err
 		}
-		if line > strings.Count(strings.TrimSuffix(current, "\n"), "\n")+1 || (revision != "" && current == "") {
-			return fmt.Errorf("line is outside the file")
-		}
-
-		notes := src.notes
 		if imported {
-			notes |= attribution.Imported
+			src.Notes |= attribution.Imported
 		}
-		var origins []attribution.Origin
-		if revision != "" {
-			origins, err = attribution.ExplainCommitLinesFrom(e.DB, e.Blobs, root, revision, file, []int{line}, notes)
-		} else if notes != 0 {
-			var resolved [][]attribution.Origin
-			resolved, err = attribution.ExplainLinesFrom(e.DB, e.Blobs, root, file, current, []int{line}, all, notes)
-			if err == nil {
-				origins = resolved[0]
-			}
-		} else {
-			origins, err = attribution.ExplainCommitted(e.DB, e.Blobs, root, file, current, line, all)
-		}
+		origins, err := src.At(place, all)
 		if err != nil {
 			return err
 		}
 		results := make([]whyResult, 0, len(origins))
 		for _, origin := range origins {
-			result := newWhyResult(src.origin(origin))
-			result.Revision = revision
+			result := newWhyResult(origin)
+			result.Revision = place.Revision
 			results = append(results, result)
 		}
 		if messages {
@@ -128,7 +103,7 @@ func whyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 					continue
 				}
 				var err error
-				results[i].Messages, results[i].MoreMessages, err = whyMessages(e, results[i].Step)
+				results[i].Messages, results[i].MoreMessages, err = whyMessages(src.Engine, results[i].Step)
 				if err != nil {
 					return err
 				}
@@ -137,8 +112,8 @@ func whyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if *jsonOutput {
 			return json.NewEncoder(c.OutOrStdout()).Encode(results)
 		}
-		if revision != "" {
-			if _, err := fmt.Fprintf(c.OutOrStdout(), "Revision: %s\n", revision); err != nil {
+		if place.Revision != "" {
+			if _, err := fmt.Fprintf(c.OutOrStdout(), "Revision: %s\n", place.Revision); err != nil {
 				return err
 			}
 		}
@@ -152,8 +127,8 @@ func whyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				return err
 			}
 			if h := r.Imported; h != nil {
-				name := importedSourceName(h.Source)
-				if sig := signatureLabel(h); sig != "" {
+				name := explain.SourceName(h.Source)
+				if sig := explain.Signature(h); sig != "" {
 					name += " (" + sig + ")"
 				}
 				if h.CarriedFrom != "" {
@@ -204,59 +179,6 @@ func whyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	cmd.Flags().BoolVar(&imported, "with-imported", false, "show matching authorship from imported Git AI notes and Agent Trace records")
 	cmd.Flags().StringVar(&revisionRef, "rev", "", "explain the exact line in a local Git commit")
 	return cmd
-}
-
-func whyLineSource(ctx context.Context, root, ref, path string) (file, revision, text string, err error) {
-	if ref != "" {
-		return committedWhySource(ctx, root, ref, path)
-	}
-	file, err = repo.RelativePath(root, path)
-	if err != nil || manifest.Excluded(file) {
-		return "", "", "", fmt.Errorf("unsafe file path")
-	}
-	excluded, err := manifest.CaptureExcluded(root, file)
-	if err != nil {
-		return "", "", "", fmt.Errorf("reading path exclusions: %w", err)
-	}
-	if excluded {
-		return "", "", "", fmt.Errorf("file is excluded from Trace")
-	}
-	current, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file)))
-	if err != nil {
-		return "", "", "", fmt.Errorf("reading file: %w", err)
-	}
-	return file, "", string(current), nil
-}
-
-func committedWhySource(ctx context.Context, root, ref, path string) (string, string, string, error) {
-	if !filepath.IsLocal(path) || filepath.Clean(path) == "." {
-		return "", "", "", fmt.Errorf("--rev requires a repository-relative file")
-	}
-	file := filepath.ToSlash(filepath.Clean(path))
-	revision, err := resolveReviewCommit(ctx, root, ref)
-	if err != nil {
-		return "", "", "", err
-	}
-	ignore, err := gitx.CommittedPathPolicy(ctx, root, revision)
-	if err != nil {
-		return "", "", "", fmt.Errorf("reading committed path exclusions: %w", err)
-	}
-	excluded, err := manifest.PathExclusions(root, ignore)
-	if err != nil {
-		return "", "", "", fmt.Errorf("reading path exclusions: %w", err)
-	}
-	if excluded(file) {
-		return "", "", "", fmt.Errorf("file is excluded from Trace")
-	}
-	blob, err := committedRegularBlob(ctx, root, revision, file)
-	if err != nil {
-		return "", "", "", err
-	}
-	content, err := gitBlobLimitedContext(ctx, root, blob, attribution.MaxTextBytes)
-	if err != nil || strings.ContainsRune(content, 0) || !utf8.ValidString(content) {
-		return "", "", "", fmt.Errorf("the committed file is not readable text within the attribution size limit")
-	}
-	return file, revision, content, nil
 }
 
 func whyMessages(e *engine.Engine, step int64) ([]whyMessage, bool, error) {

@@ -8,7 +8,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/UseTrace-SI/trace-cli/internal/attribution"
+	"github.com/UseTrace-SI/trace-cli/internal/checks"
+	"github.com/UseTrace-SI/trace-cli/internal/explain"
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
 	"github.com/UseTrace-SI/trace-cli/internal/notesig"
 	"github.com/UseTrace-SI/trace-cli/internal/policy"
@@ -94,14 +95,14 @@ func policyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			}
 			defer src.Close()
 			in := policy.Input{Approved: approved, TrustReviewTrailers: trustReviewTrailers}
-			evals, err := allEvals(c.Context(), src)
+			evals, err := checks.List(c.Context(), src.Engine.DB, "")
 			if err != nil {
 				return err
 			}
-			in.Checks, in.ChecksLoaded, in.CheckOptions = evalRuns(evals), true, verify.Options{CleanInput: true}
+			in.Checks, in.ChecksLoaded, in.CheckOptions = checks.Runs(evals), true, verify.Options{CleanInput: true}
 			if policy.Has(rules, policy.RequireRelevantTests) {
 				head := rangeHead(reportRev)
-				if runs, err := evalTestRuns(evals, head); err != nil {
+				if runs, err := checks.TestRuns(evals, head); err != nil {
 					in.TestsProblem = err.Error()
 				} else if in.Tests, in.TestsProblem, err = changeTests(c.Context(), root, base, head, runs); err != nil {
 					return err
@@ -173,16 +174,9 @@ func rangeHead(reportRev string) string {
 }
 
 // runPolicy attributes the lines reportRev added and checks them.
-func runPolicy(ctx context.Context, src *attributionSource, rules []policy.Rule, reportRev, graphImpactFile string, in policy.Input) (policy.Result, error) {
-	root, e := src.root, src.engine
-	explain := func(sha, file string, ls []int) ([]attribution.Origin, error) {
-		origins, err := attribution.ExplainCommitLinesFrom(e.DB, e.Blobs, root, sha, file, ls, src.notes)
-		for i := range origins {
-			origins[i] = src.origin(origins[i])
-		}
-		return origins, err
-	}
-	r, err := report.Build(root, explain, report.Options{Rev: reportRev, NoDurability: true, Visit: func(l report.Line) { in.Lines = append(in.Lines, l) }})
+func runPolicy(ctx context.Context, src *explain.Source, rules []policy.Rule, reportRev, graphImpactFile string, in policy.Input) (policy.Result, error) {
+	root := src.Root
+	r, err := report.Build(root, src.Commit, report.Options{Rev: reportRev, NoDurability: true, Visit: func(l report.Line) { in.Lines = append(in.Lines, l) }})
 	if err != nil {
 		return policy.Result{}, err
 	}
@@ -200,7 +194,7 @@ func runPolicy(ctx context.Context, src *attributionSource, rules []policy.Rule,
 	} else if policyNeedsGraph(rules) {
 		in.GraphImpact, in.GraphImpactLoaded = collectCompanionGraphImpact(ctx, root, in.Lines)
 	}
-	in.Root, in.Trust, in.Tip = root, src.trust, r.Range.Tip
+	in.Root, in.Trust, in.Tip = root, src.Trust, r.Range.Tip
 	return policy.Check(rules, in)
 }
 

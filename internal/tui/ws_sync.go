@@ -32,7 +32,11 @@ func (a *App) renderSync(width, height int) string {
 		fmt.Fprintf(&b, "  Endpoint     %s\n", a.SyncInfo.Endpoint)
 		fmt.Fprintf(&b, "  Project      %s (%s · %s)\n", NonEmpty(a.SyncInfo.Remote, "-"), NonEmpty(a.SyncInfo.Mode, "personal"), scope)
 		fmt.Fprintf(&b, "  Auto-sync    %t\n", a.SyncInfo.AutoSync)
-		fmt.Fprintf(&b, "  Pending      %d rows\n", a.SyncInfo.Pending)
+		if a.SyncInfo.PendingErr != "" {
+			fmt.Fprintf(&b, "  Pending      not known: %s\n", a.SyncInfo.PendingErr)
+		} else {
+			fmt.Fprintf(&b, "  Pending      %d rows\n", a.SyncInfo.Pending)
+		}
 		fmt.Fprintf(&b, "  Expires      %s\n", formatMillis(a.SyncInfo.ExpiresAt))
 		fmt.Fprintf(&b, "  Last sync    %s\n", formatMillis(a.SyncInfo.Health.LastSuccess))
 		if a.SyncInfo.Health.LastError != "" {

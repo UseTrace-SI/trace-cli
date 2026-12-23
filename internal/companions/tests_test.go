@@ -126,15 +126,19 @@ func TestTestsSayWhyTheyAreNotKnown(t *testing.T) {
 		_, err := TestsForLines(t.Context(), root, "", CodePlace{"a.go", CodeLines{1, 1}})
 		return err
 	}
-	for want, body := range map[string]string{
-		"too_old":              `echo 'Error: unknown command "tests" for "trace-graph"' >&2; exit 1`,
-		"missing_index":        `echo 'Error: index unavailable: run trace-graph index' >&2; exit 1`,
-		"changed_file":         `echo 'Error: a.go changed since it was indexed' >&2; exit 1`,
-		"failed":               `echo 'Error: disk full at /private/path' >&2; exit 1`,
-		"invalid_response":     `echo 'hello'`,
-		"unsupported_protocol": `echo '{"protocol":9}'`,
+	// The messages are those of trace-graph.
+	for _, answer := range [][2]string{
+		{"too_old", `echo 'Error: unknown command "tests" for "trace-graph"' >&2; exit 1`},
+		{"missing_index", `echo 'Error: read index (run trace-graph refresh first): stat /private/path/graph.db: no such file or directory' >&2; exit 1`},
+		{"missing_index", `echo 'Error: index unavailable; run trace-graph refresh: database disk image is malformed' >&2; exit 1`},
+		{"missing_index", `echo 'Error: a.go is not in the index; run trace-graph refresh' >&2; exit 1`},
+		{"changed_file", `echo 'Error: a.go changed since it was indexed; run trace-graph refresh' >&2; exit 1`},
+		{"failed", `echo 'Error: disk full at /private/path' >&2; exit 1`},
+		{"invalid_response", `echo 'hello'`},
+		{"unsupported_protocol", `echo '{"protocol":9}'`},
 	} {
-		graphScript(t, body)
+		want := answer[0]
+		graphScript(t, answer[1])
 		err := ask()
 		if graphStatus(err) != want {
 			t.Errorf("%s: got %v", want, err)

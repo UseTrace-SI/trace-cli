@@ -110,9 +110,47 @@ func (cfg Config) legacyCredentialKey() string {
 	return "personal|" + strings.TrimRight(cfg.Endpoint, "/") + "|" + cfg.Remote
 }
 
+// target names the place that history goes to. Protocol 2 stores history under
+// immutable GitHub repository identities.
+func (cfg Config) target() string {
+	target := cfg.Endpoint + "|" + cfg.Remote + "|" + cfg.Mode + "|v2"
+	if cfg.Mode == "personal" {
+		target += "|" + cfg.ConnectionID
+	}
+	return target
+}
+
+// State says how far the upload got: the last row of each table that the
+// server confirmed.
 type State struct {
 	Target  string            `json:"target"`
 	Cursors map[string]string `json:"cursors"`
+}
+
+// ReadState returns how far the upload to cfg's server got, which is nowhere
+// when the last upload went to another place.
+func ReadState(traceDir string, cfg Config) (State, error) {
+	state, err := loadState(filepath.Join(traceDir, "sync-state.json"))
+	if err != nil {
+		return State{}, err
+	}
+	if state.Target != cfg.target() {
+		state = State{Target: cfg.target(), Cursors: map[string]string{}}
+	}
+	return state, nil
+}
+
+// TurnURL is the dashboard's page for one turn. It is empty when the turn was
+// not uploaded, and for pro history, which only this computer can decrypt.
+func (s State) TurnURL(cfg Config, session, turn string) string {
+	if cfg.Mode == "pro" || session == "" || turn == "" || session > s.Cursors["sessions"] || turn > s.Cursors["turns"] {
+		return ""
+	}
+	query := url.Values{"repo": {cfg.Remote}, "turn": {turn}}
+	if cfg.Mode != "personal" {
+		query.Set("mode", cfg.Mode)
+	}
+	return strings.TrimRight(cfg.Endpoint, "/") + "/workspace?" + query.Encode()
 }
 
 type Row struct {
@@ -253,19 +291,9 @@ func (c *Client) Sync(ctx context.Context) (blobTotal int, rowTotal int, resultE
 	if err := c.validate(); err != nil {
 		return 0, 0, err
 	}
-	statePath := filepath.Join(c.TraceDir, "sync-state.json")
-	state, err := loadState(statePath)
+	state, err := ReadState(c.TraceDir, c.Config)
 	if err != nil {
 		return 0, 0, err
-	}
-	// Protocol 2 stores history under immutable GitHub repository identities.
-	// Re-upload rows once so an old name-keyed cursor cannot hide them.
-	target := c.Config.Endpoint + "|" + c.Config.Remote + "|" + c.Config.Mode + "|v2"
-	if c.Config.Mode == "personal" {
-		target += "|" + c.Config.ConnectionID
-	}
-	if state.Target != target {
-		state = State{Target: target, Cursors: map[string]string{}}
 	}
 	limits := &serverLimits{rowRequestBytes: maxRowRequestBytes, blobBytes: 8 << 20}
 	blobs, err := c.syncBlobsWithLimits(ctx, limits)
@@ -345,7 +373,7 @@ func (c *Client) Sync(ctx context.Context) (blobTotal int, rowTotal int, resultE
 					rows[start] = shrunk
 				}
 				state.Cursors[table] = cursors[end-1]
-				if err := saveState(statePath, state); err != nil {
+				if err := saveState(filepath.Join(c.TraceDir, "sync-state.json"), state); err != nil {
 					return blobs, rowCount, err
 				}
 				rowCount += end - start

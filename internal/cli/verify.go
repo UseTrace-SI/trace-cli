@@ -13,10 +13,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/UseTrace-SI/trace-cli/internal/attribution"
+	"github.com/UseTrace-SI/trace-cli/internal/checks"
+	"github.com/UseTrace-SI/trace-cli/internal/explain"
 	"github.com/UseTrace-SI/trace-cli/internal/export"
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
-	"github.com/UseTrace-SI/trace-cli/internal/interop"
 	"github.com/UseTrace-SI/trace-cli/internal/notesig"
 	"github.com/UseTrace-SI/trace-cli/internal/policy"
 	"github.com/UseTrace-SI/trace-cli/internal/relevant"
@@ -68,7 +68,7 @@ type verifyReport struct {
 	TestsProblem string            `json:"tests_problem,omitempty"`
 	Approval     verify.Approval   `json:"approval"`
 	Threads      verify.Threads    `json:"threads"`
-	Findings     []verifyFinding   `json:"findings"`
+	Findings     []checks.Finding  `json:"findings"`
 	Lines        report.Share      `json:"lines"`
 	Authorship   []verifyLineRange `json:"authorship"`
 	// Omitted counts authorship ranges left out; Truncated is set when the
@@ -80,34 +80,12 @@ type verifyReport struct {
 	Notes       []string `json:"notes,omitempty"`
 }
 
-// verifyFinding is an open review finding from local trails. Its text stays
-// out of the report, which can be public.
-type verifyFinding struct {
-	TrailID  string `json:"trail_id"`
-	ID       string `json:"finding_id"`
-	Severity string `json:"severity"`
-	File     string `json:"file,omitempty"`
-	Line     int    `json:"line,omitempty"`
-}
-
 // verifyLineRange is a run of changed lines with one author.
 type verifyLineRange struct {
 	Path      string `json:"path"`
 	StartLine int    `json:"start_line"`
 	EndLine   int    `json:"end_line"`
-	// Author is ai, human or unknown.
-	Author string `json:"author"`
-	Agent  string `json:"agent,omitempty"`
-	Model  string `json:"model,omitempty"`
-	TurnID string `json:"turn_id,omitempty"`
-	// Evidence is recorded (this machine's history), signed-note,
-	// untrusted-note, unsigned-note, imported or none.
-	Evidence string `json:"evidence"`
-	// Match is exact, or inferred when the line was matched by content after
-	// Git rewrote its commit or tied to the turn only by when it changed.
-	Match string `json:"match,omitempty"`
-	// Basis is what ties the change to its author, or why nothing does.
-	Basis attribution.Evidence `json:"basis,omitempty"`
+	explain.Who
 }
 
 func verifyCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
@@ -233,7 +211,7 @@ func buildVerifyReport(ctx context.Context, root, rev, githubDir, selfCheck stri
 		return nil, err
 	}
 	head := rangeHead(reportRev)
-	r := &verifyReport{Version: 1, Base: base, Head: head, PolicyStatus: "none", Findings: []verifyFinding{}, Authorship: []verifyLineRange{},
+	r := &verifyReport{Version: 1, Base: base, Head: head, PolicyStatus: "none", Findings: []checks.Finding{}, Authorship: []verifyLineRange{},
 		OtherChecks: []verify.Check{}, NextActions: []string{}, Approval: verify.Approval{State: verify.Unavailable}, Threads: verify.Threads{State: verify.Unavailable}}
 
 	var trust notesig.Trust
@@ -250,14 +228,14 @@ func buildVerifyReport(ctx context.Context, root, rev, githubDir, selfCheck stri
 			}
 		}
 	}
-	src, err := openSource(ctx, root, trust, warn, true)
+	src, err := explain.Open(ctx, root, trust, warn, true)
 	if err != nil {
 		return nil, err
 	}
 	defer src.Close()
 
 	in := policy.Input{ChecksLoaded: true, Approved: approved}
-	var evals []trailEval
+	var evals []checks.Eval
 	if githubDir != "" {
 		gh, err := verify.ReadGitHub(githubDir, head, selfCheck)
 		if err != nil {
@@ -266,10 +244,10 @@ func buildVerifyReport(ctx context.Context, root, rev, githubDir, selfCheck stri
 		in.Checks, in.ChecksLoaded, in.Approved = gh.Runs, gh.ChecksRead, approved || gh.Approval.State == verify.Approved
 		r.Approval, r.Threads, r.Notes = gh.Approval, gh.Threads, gh.Problems
 	} else {
-		if evals, err = allEvals(ctx, src); err != nil {
+		if evals, err = checks.List(ctx, src.Engine.DB, ""); err != nil {
 			return nil, err
 		}
-		in.Checks, in.CheckOptions = evalRuns(evals), verify.Options{CleanInput: true}
+		in.Checks, in.CheckOptions = checks.Runs(evals), verify.Options{CleanInput: true}
 	}
 	required := policy.RequiredChecks(rules)
 	verdict := verify.Evaluate(required, in.Checks, head, in.CheckOptions)
@@ -293,7 +271,7 @@ func buildVerifyReport(ctx context.Context, root, rev, githubDir, selfCheck stri
 			r.PolicyStatus = "failed"
 		}
 	}
-	if r.Findings, err = openFindings(ctx, src, head); err != nil {
+	if r.Findings, err = checks.OpenFindings(ctx, src.Engine.DB, src.Root, head); err != nil {
 		return nil, err
 	}
 	if err := r.addAuthorship(src, base, head); err != nil {
@@ -305,14 +283,14 @@ func buildVerifyReport(ctx context.Context, root, rev, githubDir, selfCheck stri
 
 // addTests says which tests of the changed code ran, when a rule asks for it
 // or test reports tell something about this change.
-func (r *verifyReport) addTests(ctx context.Context, src *attributionSource, rules []policy.Rule, evals []trailEval, saved savedReports) error {
-	runs, err := evalTestRuns(evals, r.Head)
+func (r *verifyReport) addTests(ctx context.Context, src *explain.Source, rules []policy.Rule, evals []checks.Eval, saved savedReports) error {
+	runs, err := checks.TestRuns(evals, r.Head)
 	if err != nil {
 		r.TestsProblem = err.Error()
 		return nil
 	}
 	if len(saved.paths) > 0 {
-		run, missing, err := saved.run(src.root, r.Base, r.Head, src.engine.Redactor.Text)
+		run, missing, err := saved.run(src.Root, r.Base, r.Head, src.Engine.Redactor.Text)
 		if errors.Is(err, errDamaged) {
 			r.TestsProblem = err.Error()
 			return nil
@@ -327,10 +305,10 @@ func (r *verifyReport) addTests(ctx context.Context, src *attributionSource, rul
 			r.Notes = append(r.Notes, "there is no test report in "+name)
 		}
 	}
-	if !policy.Has(rules, policy.RequireRelevantTests) && !concern(src.root, r.Base, r.Head, runs) {
+	if !policy.Has(rules, policy.RequireRelevantTests) && !concern(src.Root, r.Base, r.Head, runs) {
 		return nil
 	}
-	r.Tests, r.TestsProblem, err = changeTests(ctx, src.root, r.Base, r.Head, runs)
+	r.Tests, r.TestsProblem, err = changeTests(ctx, src.Root, r.Base, r.Head, runs)
 	return err
 }
 
@@ -345,52 +323,15 @@ func unreadable(v verify.Verdict) verify.Verdict {
 	return v
 }
 
-func allEvals(ctx context.Context, src *attributionSource) ([]trailEval, error) {
-	rows, err := src.engine.DB.QueryContext(ctx, `SELECT `+trailEvalColumns+` FROM trail_evals ORDER BY created_at,id`)
-	if err != nil {
-		return nil, fmt.Errorf("reading evals: %w", err)
-	}
-	return scanTrailEvals(rows)
-}
-
-// openFindings lists the open findings of trails whose review covered head or
-// one of its ancestors.
-func openFindings(ctx context.Context, src *attributionSource, head string) ([]verifyFinding, error) {
-	rows, err := src.engine.DB.QueryContext(ctx, `SELECT trail_id,finding_id,severity,COALESCE(file,''),COALESCE(line,0),COALESCE(review_head,'')
-		FROM trail_findings WHERE status='open' ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END,file,line,finding_id`)
-	if err != nil {
-		return nil, fmt.Errorf("reading findings: %w", err)
-	}
-	defer rows.Close()
-	out := []verifyFinding{}
-	related := map[string]bool{"": false, head: true}
-	for rows.Next() {
-		var f verifyFinding
-		var reviewed string
-		if err := rows.Scan(&f.TrailID, &f.ID, &f.Severity, &f.File, &f.Line, &reviewed); err != nil {
-			return nil, err
-		}
-		in, known := related[reviewed]
-		if !known {
-			in = gitx.IsAncestor(src.root, reviewed, head)
-			related[reviewed] = in
-		}
-		if in {
-			out = append(out, f)
-		}
-	}
-	return out, rows.Err()
-}
-
-func (r *verifyReport) addAuthorship(src *attributionSource, base, head string) error {
+func (r *verifyReport) addAuthorship(src *explain.Source, base, head string) error {
 	if base == "" {
 		return nil
 	}
-	from, err := gitx.MergeBase(src.root, base, head)
+	from, err := gitx.MergeBase(src.Root, base, head)
 	if err != nil {
 		return err
 	}
-	files, truncated, err := export.RangeLines(src.root, from, head, maxVerifyFiles)
+	files, truncated, err := export.RangeLines(src.Root, from, head, maxVerifyFiles)
 	if err != nil {
 		return err
 	}
@@ -399,13 +340,13 @@ func (r *verifyReport) addAuthorship(src *attributionSource, base, head string) 
 		r.Notes = append(r.Notes, fmt.Sprintf("the change has more than %d files; the authorship of the rest was not read", maxVerifyFiles))
 	}
 	for _, f := range files {
-		origins, err := attribution.ExplainCommitLinesFrom(src.engine.DB, src.engine.Blobs, src.root, head, f.Path, f.Lines, src.notes)
+		origins, err := src.Commit(head, f.Path, f.Lines)
 		if err != nil {
 			return fmt.Errorf("explaining %s: %w", f.Path, err)
 		}
 		var last *verifyLineRange
 		for i, line := range f.Lines {
-			next := lineRange(f.Path, line, src.origin(origins[i]))
+			next := verifyLineRange{Path: f.Path, StartLine: line, EndLine: line, Who: explain.WhoOf(origins[i])}
 			r.Lines.Add(next.Author, 1)
 			if last != nil && last.EndLine+1 == line {
 				same := next
@@ -424,37 +365,10 @@ func (r *verifyReport) addAuthorship(src *attributionSource, base, head string) 
 			last = &r.Authorship[len(r.Authorship)-1]
 		}
 	}
-	if src.notesOnly && src.notes == 0 {
+	if src.NotesOnly && src.Notes == 0 {
 		r.Notes = append(r.Notes, "this checkout has no Trace history or notes, so who wrote the lines is unknown")
 	}
 	return nil
-}
-
-func lineRange(path string, line int, o attribution.Origin) verifyLineRange {
-	class, agent, model := report.Classify(o)
-	out := verifyLineRange{Path: path, StartLine: line, EndLine: line, Author: class, Agent: agent, Model: model, TurnID: o.Turn(), Evidence: "none", Basis: o.Evidence}
-	if o.Imported != nil {
-		out.Basis = attribution.Evidence(o.Imported.Evidence)
-	}
-	switch h := o.Imported; {
-	case class == report.Unknown:
-		return out
-	case h == nil:
-		out.Evidence = "recorded"
-	case h.Source != interop.SourceTraceNotes:
-		out.Evidence = "imported"
-	case h.Signature == "valid":
-		out.Evidence = "signed-note"
-	case h.Signature == "unknown-key":
-		out.Evidence = "untrusted-note"
-	default:
-		out.Evidence = "unsigned-note"
-	}
-	out.Match = "exact"
-	if report.Inferred(o) {
-		out.Match = "inferred"
-	}
-	return out
 }
 
 // decide sets the readiness and the next actions from the separate facts.

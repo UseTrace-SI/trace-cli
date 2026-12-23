@@ -6,11 +6,7 @@ package attribution
 import (
 	"database/sql"
 	"errors"
-	"fmt"
 	"io"
-	"os"
-	"path/filepath"
-	"strings"
 
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
@@ -74,42 +70,6 @@ func ResolvePath(root, path string) (string, error) {
 		return "", errors.New("unsafe file path")
 	}
 	return file, nil
-}
-
-// ExplainFile reads the current working copy of file (relative to root) and
-// explains the given 1-based line.
-func ExplainFile(db Querier, blobs *blob.Store, root, file string, line int, all bool) ([]Origin, error) {
-	if line < 1 {
-		return nil, errors.New("invalid line number")
-	}
-	f, err := os.Open(filepath.Join(root, filepath.FromSlash(file)))
-	if err != nil {
-		return nil, fmt.Errorf("reading file: %w", err)
-	}
-	b, err := io.ReadAll(io.LimitReader(f, MaxTextBytes+1))
-	closeErr := f.Close()
-	if err := errors.Join(err, closeErr); err != nil {
-		return nil, fmt.Errorf("reading file: %w", err)
-	}
-	if len(b) > MaxTextBytes {
-		return []Origin{{Agent: "unknown", Message: "origin uncertain after a large edit"}}, nil
-	}
-	current := string(b)
-	if line > len(strings.Split(strings.TrimSuffix(current, "\n"), "\n")) {
-		return nil, errors.New("line is outside the file")
-	}
-	return ExplainCommitted(db, blobs, root, file, current, line, all)
-}
-
-// ExplainCommitted explains a line of the working copy of file in a Git
-// repository, following committed lines through `git blame` and recorded
-// rewrites (see ExplainLines).
-func ExplainCommitted(db Querier, blobs *blob.Store, root, file, current string, line int, all bool) ([]Origin, error) {
-	origins, err := ExplainLines(db, blobs, root, file, current, []int{line}, all)
-	if err != nil {
-		return nil, err
-	}
-	return origins[0], nil
 }
 
 // origins expands a verdict, and with all its formatting-only edits, into

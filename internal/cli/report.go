@@ -52,28 +52,20 @@ func reportCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			}
 			defer src.Close()
 			if path != "" {
-				if opts.Path, err = attribution.ResolvePath(src.root, path); err != nil {
+				if opts.Path, err = attribution.ResolvePath(src.Root, path); err != nil {
 					return err
 				}
 			}
-			notes := src.notes
 			if imported {
-				notes |= attribution.Imported
+				src.Notes |= attribution.Imported
 			}
-			e := src.engine
-			explain := func(sha, file string, lines []int) ([]attribution.Origin, error) {
-				origins, err := attribution.ExplainCommitLinesFrom(e.DB, e.Blobs, src.root, sha, file, lines, notes)
-				for i := range origins {
-					origins[i] = src.origin(origins[i])
-				}
-				return origins, err
-			}
-			r, err := report.Build(src.root, explain, opts)
+			e := src.Engine
+			r, err := report.Build(src.Root, src.Commit, opts)
 			if err != nil {
 				return err
 			}
-			if !src.notesOnly {
-				if err := r.AddAcceptance(src.root, e.DB, e.Blobs, opts.Path); err != nil {
+			if !src.NotesOnly {
+				if err := r.AddAcceptance(src.Root, e.DB, e.Blobs, opts.Path); err != nil {
 					return err
 				}
 				if err := r.AddCost(e.DB); err != nil {

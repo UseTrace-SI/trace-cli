@@ -11,7 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/UseTrace-SI/trace-cli/internal/explain"
 	tracemcp "github.com/UseTrace-SI/trace-cli/internal/mcp"
+	"github.com/UseTrace-SI/trace-cli/internal/report"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -150,6 +152,38 @@ func TestWhatIsNotKnownIsSaid(t *testing.T) {
 		"unwatched.go":  "unknown: changed while Trace was not running",
 		"person.go":     "human: recorded here",
 	})
+	// Whoever asks about one line gets the author of the report, for the same
+	// reason.
+	same := func(where, root string) {
+		t.Helper()
+		for file, want := range authors(root) {
+			a, text := explained(t, root, file+":1")
+			got := a.Origin.Who
+			if want.Evidence == "untrusted-note" && got.Evidence == "signed-note" {
+				got.Evidence = want.Evidence // this computer trusts its own key, a report only those of the base
+			}
+			if got != want.Who {
+				t.Errorf("%s, %s: trace explain says %+v, trace verify %+v", where, file, got, want.Who)
+			}
+			if a.Origin.Author == report.Unknown && (!strings.Contains(text, "Written by   not known") || missing(a, "author") == "") {
+				t.Errorf("%s, %s: it is not said that the author is unknown:\n%s", where, file, text)
+			}
+			if root != w.root {
+				continue
+			}
+			var asked explain.Answer
+			if w.ask("explain_line", map[string]any{"path": file, "line": 1}, &asked); asked.Origin.Who != want.Who || asked.Checkout.Folder != "" {
+				t.Errorf("%s: explain_line says %+v in %q", file, asked.Origin.Who, asked.Checkout.Folder)
+			}
+			if w.ask("explain_line", map[string]any{"path": file, "line": 1, "rev": "main"}, &asked); asked.Origin.Who != want.Who || asked.Checkout.Revision == "" {
+				t.Errorf("%s: explain_line says %+v for main, at %q", file, asked.Origin.Who, asked.Checkout.Revision)
+			}
+			if file == "contested.go" && (len(asked.Origin.Candidates) != 2 || strings.Count(text, "it could be claude-code step 3, trace://turn/")+strings.Count(text, "or claude-code step 4, trace://turn/") != 2) {
+				t.Errorf("the two sessions that could have written the line are not both named:\n%s", text)
+			}
+		}
+	}
+	same("here", w.root)
 	mustRunRoot(t, w.root, "notes", "write")
 	clone := filepath.Join(t.TempDir(), "clone")
 	w.git("clone", "-q", "--no-local", w.root, clone)
@@ -161,6 +195,7 @@ func TestWhatIsNotKnownIsSaid(t *testing.T) {
 		"contested.go":  "unknown: no record",
 		"unwatched.go":  "unknown: no record",
 	})
+	same("in a clone", clone)
 }
 
 // ask calls a tool of the MCP server.

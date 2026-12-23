@@ -448,7 +448,7 @@ func TestGuidedFormsOpenAndSubmitWithoutDeadEndUsageToasts(t *testing.T) {
 	svc := newFakeService()
 	app := New(svc, Options{StartWorkspace: WsHub, Width: 120, Height: 32})
 
-	for _, cmdName := range []string{"/why", "/impact", "/remember", "/review", "/resume", "/trail create", "/pull", "/rewind", "/fork"} {
+	for _, cmdName := range []string{"/explain", "/why", "/impact", "/remember", "/review", "/resume", "/trail create", "/pull", "/rewind", "/fork"} {
 		app.Overlay = OverlayNone
 		app.Form = nil
 		app.ExecuteSlashCommand(cmdName)
@@ -457,12 +457,44 @@ func TestGuidedFormsOpenAndSubmitWithoutDeadEndUsageToasts(t *testing.T) {
 		}
 	}
 
+	// Explain a line, first without and then with its conversation.
+	for _, tc := range []struct{ conversation, want string }{{"", "explain internal/auth.go:42"}, {" ", "explain internal/auth.go:42 --conversation"}} {
+		app.ChangedFiles = nil
+		app.ExecuteSlashCommand("/explain")
+		for _, r := range "internal/auth.go:42" {
+			app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		}
+		app.Update(tea.KeyMsg{Type: tea.KeyTab})
+		if tc.conversation != "" {
+			app.Update(tea.KeyMsg{Type: tea.KeySpace})
+		}
+		_, cmd := app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		if cmd == nil {
+			t.Fatal("expected explain command on form submit")
+		}
+		cmd()
+		if call, ok := svc.runner.lastCall(); !ok || call.Binary != "" || strings.Join(call.Args, " ") != tc.want {
+			t.Fatalf("explain runs %+v; want %q", call, tc.want)
+		}
+	}
+	// The same with the line in the command, and the line of the changed file as a suggestion.
+	_, cmd := app.ExecuteSlashCommand("/explain main.go:3 --rev HEAD~1")
+	cmd()
+	if call, _ := svc.runner.lastCall(); strings.Join(call.Args, " ") != "explain main.go:3 --rev HEAD~1" {
+		t.Fatalf("explain runs %+v", call)
+	}
+	app.ChangedFiles = []string{"cmd/main.go"}
+	app.ExecuteSlashCommand("/explain")
+	if got := app.Form.Value("position"); got != "cmd/main.go:1" {
+		t.Fatalf("suggested line = %q", got)
+	}
+
 	// Submit /remember guided form with scope -> invokes trace-brain remember --scope ...
 	app.ExecuteSlashCommand("/remember")
 	for _, r := range "Use bounded queries" {
 		app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
 	}
-	_, cmd := app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, cmd = app.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	if cmd == nil {
 		t.Fatal("expected remember command on form submit")
 	}

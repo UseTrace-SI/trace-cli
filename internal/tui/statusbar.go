@@ -95,7 +95,7 @@ func RenderStatusBar(app *App) string {
 		case 2:
 			return render(" / commands   [/] sub-tabs   j/k select   u undo latest   R restore selected   ` hub   ? help   q quit")
 		default:
-			return render(" / commands   [/] sub-tabs   h/l pane   f filter   d diff   w why   r rewind   F fork   u resume   e PR.md   m more   ? help")
+			return render(" / commands   [/] sub-tabs   h/l pane   f filter   d diff   w explain   r rewind   F fork   u resume   e PR.md   m more   ? help")
 		}
 	case WsTrails:
 		switch app.SubTab[WsTrails] {

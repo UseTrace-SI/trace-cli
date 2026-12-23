@@ -68,6 +68,7 @@ adapter; `trace uninstall` removes all integrations of the repository.
 | `trace show STEP\|TURN` | Show a turn and its file diff. A turn is an ID or a `trace://turn/ID` reference, as `why`, `blame` and `verify` print it |
 | `trace diff STEP STEP [--content]` | Compare two keyframes |
 | `trace why FILE:LINE [--rev COMMIT] [--all] [--messages] [--with-imported]` | Find the change responsible for a line and optionally show its conversation or imported evidence |
+| `trace explain FILE:LINE\|ADDRESS [--rev COMMIT] [--fetch] [--conversation] [--with-imported]` | Say why a line is there: author, request, edit, commit, callers, tests, checks and how to take it back; see [below](#why-a-line-is-there) |
 | `trace blame FILE [--with-imported]` | Show the origin, commit, confidence and rewrites of every line |
 | `trace search [TERMS...] [--source all\|history,memory,code] [--compact] [--scope all\|turns\|messages] [--edited-path GLOB] [--limit N]` | Search history, memories and the code map |
 | `trace messages [--step N] [--session ID] [--limit N] [--offset N]` | Read recorded conversation, optionally filtered and paged |
@@ -523,12 +524,47 @@ findings still reference fails with the database's reference error; undo the
 newer entries first. An entry that was already undone reports its undo entry.
 `trace undo` skips entries that are not reversible.
 
+## Why a line is there
+
+`trace explain` answers what a reviewer or the next developer asks about a line.
+
+```sh
+trace explain billing/retry.go:42                 # the file as it is now
+trace explain billing/retry.go:42 --rev main      # the file in a commit, branch or tag
+trace explain 'https://github.com/OWNER/REPO/blob/COMMIT/billing/retry.go#L42' --fetch
+```
+
+The answer has:
+
+- the checkout, the branch and the commit it is about, and whether the file has changes that are not committed;
+- who wrote the line, in which turn and session, and how sure that is, by the [same evidence](attribution-limits.md#who-changed-a-file) as `trace why`. When several turns could have written it, it names them all and chooses none;
+- what the turn was asked to do, in one line, the edit that added the line, the other files the turn changed and how often it used each tool;
+- the commit, and the earlier ones when Git rewrote it;
+- with [Trace Graph](companions.md), who uses the code, which tests reach it and whether they passed on this commit;
+- the checks recorded with `trace trail eval` and the open findings of the file;
+- how to take the change back: `trace revert` for the turn and `git revert` for the commit, and whether each would work now;
+- under **Not known**, every part that is missing and the reason.
+
+An address of a line on GitHub can come from a file, a commit or a pull request; copy it from the line number. One that names a branch means what the branch had at your last fetch, or has now with `--fetch`. On the left side of a commit's diff, the line is the one from before the commit. An address of a repository that is not a remote of this checkout is refused, unless the checkout has that commit.
+
+Nothing is downloaded without `--fetch`. With it, Git gets a missing commit and the repository's Trace notes from the remote. No branch moves and nothing is checked out.
+
+In a clone without `.trace/`, the author comes from [commit notes](#commit-notes), and the commit, the callers and the tests from the clone itself. The conversation is only on the computer that recorded it, and the request is in the note only where `trace config set notes-intent on` was run.
+
+`--with-imported` also asks the records of other tools that `trace import` read, where Trace itself does not know the author. The answer then says "from a Git AI note" or "from an Agent Trace record": nobody signed those.
+
+The conversation is not shown, only how many messages it has. `--conversation` adds the first 20, redacted. What the turn's tools were given and what they returned is never shown. If the turn was uploaded, the answer ends with its page on the dashboard. The address holds the project's name and the turn's ID, and the server checks at every visit whether the visitor may read this history.
+
+`--json` prints one object, `schema` 1, to which keys may be added. `missing` lists what is not known, and `recovery[].state` is `ready`, `blocked`, `nothing` or `unchecked`. In both forms secrets in the code are masked and lines are cut after 500 characters.
+
+`/explain` in the [terminal UI](tui.md), the MCP tool [`explain_line`](mcp.md) and [tasks for VS Code, Cursor and Zed](editors.md) give the same answer, and the [pull request action](../actions/pull-request/README.md) prints the command for its commit.
+
 ## Take back one turn
 
 `trace revert` removes what one agent turn changed and keeps everything done since, by you or by another agent. `trace rewind` goes back in time; `trace revert` does not.
 
 ```sh
-trace why billing/retry.go:42                      # names the turn
+trace explain billing/retry.go:42                  # names the turn
 trace revert 7                                     # preview: the exact patch and a plan ID
 trace revert 7 --worktree                          # make the change in REPO-revert-7 and test it there
 trace revert 7 --apply --expect-plan PLAN_ID       # make it here

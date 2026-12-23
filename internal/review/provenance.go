@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 )
 
 // ProvenanceRange describes adjacent added lines with one recorded origin.
@@ -33,7 +35,7 @@ func ProvenanceMarkdown(base, head string, ranges []ProvenanceRange, omitted int
 	b.WriteString("| Location | Origin | Turn | Checkpoint | Confidence |\n")
 	b.WriteString("| --- | --- | --- | --- | --- |\n")
 	for _, entry := range ranges {
-		location := fmt.Sprintf("%s:%d", Printable(entry.Path), entry.StartLine)
+		location := fmt.Sprintf("%s:%d", textutil.Printable(entry.Path), entry.StartLine)
 		if entry.EndLine != entry.StartLine {
 			location += "-" + strconv.Itoa(entry.EndLine)
 		}
@@ -43,14 +45,14 @@ func ProvenanceMarkdown(base, head string, ranges []ProvenanceRange, omitted int
 		}
 		turn := "—"
 		if entry.TurnID != "" {
-			turn = mdCell(Printable(entry.TurnID))
+			turn = mdCell(textutil.Printable(entry.TurnID))
 		}
 		confidence := entry.Confidence
 		if confidence != "exact" && entry.Reason != "" {
 			confidence += ": " + entry.Reason
 		}
 		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n",
-			mdCell(location), mdCell(Printable(entry.Agent)), turn, step, mdCell(confidence))
+			mdCell(location), mdCell(textutil.Printable(entry.Agent)), turn, step, mdCell(confidence))
 	}
 	if omitted > 0 {
 		fmt.Fprintf(&b, "\n%d additional line ranges omitted.\n", omitted)

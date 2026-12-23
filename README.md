@@ -161,7 +161,7 @@ See [sync](docs/sync.md) and [pull request provenance](docs/cli.md#pull-request-
 trace context --path main.go "authentication"
 ```
 
-`trace mcp` serves 18 read-only tools, such as `search`, `search_history`, `why_line`, `get_context` and `trail_show`, to any MCP client. With Trace Brain and Trace Graph installed, context and search also include recalled memories and code relationships. See [MCP server](docs/mcp.md) and [companions](docs/companions.md).
+`trace mcp` serves read-only tools, such as `search`, `search_history`, `why_line`, `get_context` and `trail_show`, to any MCP client. With Trace Brain and Trace Graph installed, context and search also include recalled memories and code relationships. See [MCP server](docs/mcp.md) and [companions](docs/companions.md).
 
 ### The TUI
 
@@ -233,6 +233,7 @@ Common causes of missing history are an agent whose hooks still need to be trust
 | [Terminal UI](docs/tui.md) | Keys and slash commands |
 | [Sync](docs/sync.md) | Hosted dashboard, encryption modes, recovery |
 | [Privacy](docs/privacy.md) | Redaction, exclusions, what leaves the machine |
+| [Editors](docs/editors.md) | Ask about the line under the cursor in VS Code, Cursor and Zed |
 | [ACP](docs/acp.md) | Recording agents in Zed and JetBrains IDEs |
 | [Plugins](docs/plugins.md) | Signed plugin bundles and `trace-<name>` programs |
 | [Remote jobs](docs/cloud-run.md) | The experimental `trace cloud-run` |

@@ -2,7 +2,8 @@
 
 `trace why FILE:LINE` and `trace blame FILE` map a line back to the recorded
 agent turn that wrote it: the step, the agent, the prompt and, when the agent
-supplied it, the reasoning. This page says what those answers are based on,
+supplied it, the reasoning. [`trace explain`](cli.md#why-a-line-is-there) adds the
+edit, the commit, callers and tests to the same answer. This page says what those answers are based on,
 what the reported confidence means and where they stop being reliable.
 
 ## How a line is explained

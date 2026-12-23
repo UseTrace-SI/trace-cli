@@ -981,39 +981,8 @@ func loadCLISyncInfo(root string, e *engine.Engine) tui.SyncInfo {
 	if h, hErr := syncclient.ReadHealth(repo.TraceDir(root)); hErr == nil && h.ConnectionID == cfg.ConnectionID {
 		info.Health = h
 	}
-	var state syncclient.State
-	if data, rErr := os.ReadFile(filepath.Join(repo.TraceDir(root), "sync-state.json")); rErr == nil {
-		_ = json.Unmarshal(data, &state)
-	}
-	expected := cfg.Endpoint + "|" + cfg.Remote + "|" + cfg.Mode + "|v2"
-	if cfg.Mode == "personal" {
-		expected += "|" + cfg.ConnectionID
-	}
-	if state.Target != expected {
-		state.Cursors = nil
-	}
-	for _, table := range []string{"sessions", "turns", "keyframes", "ops", "commits", "messages", "comments", "trails", "sync_updates", "context_snapshots"} {
-		if table == "context_snapshots" && cfg.Mode != "personal" {
-			continue
-		}
-		query := "SELECT count(*) FROM " + table + " WHERE id>?"
-		args := []any{state.Cursors[table]}
-		if table == "commits" {
-			query = "SELECT count(*) FROM commits"
-			args = nil
-			if state.Cursors[table] != "" {
-				if at, sha, ok := strings.Cut(state.Cursors[table], ":"); ok {
-					if millis, pErr := strconv.ParseInt(at, 10, 64); pErr == nil {
-						query += " WHERE (at,sha)>(?,?)"
-						args = []any{millis, sha}
-					}
-				}
-			}
-		}
-		var count int64
-		if qErr := e.DB.QueryRow(query, args...).Scan(&count); qErr == nil {
-			info.Pending += count
-		}
+	if info.Pending, err = pendingRows(context.Background(), e, cfg); err != nil {
+		info.PendingErr = err.Error()
 	}
 	return info
 }

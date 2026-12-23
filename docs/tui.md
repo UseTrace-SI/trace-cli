@@ -65,7 +65,7 @@ command history (`Ctrl+R` or `↑` on empty input).
 
 ### Guided Forms (No Dead-End `Usage:` Toasts)
 
-Running parameterized commands without inline arguments — `/why`, `/impact`,
+Running parameterized commands without inline arguments — `/explain`, `/why`, `/impact`,
 `/remember`, `/review`, `/resume`, `/trail create`, `/pull`, `/rewind`, or
 `/fork` — opens a compact guided form modal (`Tab`/`↑`/`↓` between fields,
 `←`/`→`/`Space` to cycle options or toggle switches, `Enter` to run, `Esc` to
@@ -84,7 +84,7 @@ workspace. Press `[` / `]` (or click sub-tab labels) to switch sub-tabs.
 2. **2 Timeline** — Sub-tabs:
    - **Steps**: Bounded keyframe list (`m` loads more), filter (`f`), split
      detail + diff + messages, full colorized diff (`d`/`Enter`, `n`/`N` hunk
-     navigation), line blame (`w`), safe rewind dry-run preview (`r`), fork
+     navigation), explain a line (`w`), safe rewind dry-run preview (`r`), fork
      (`F`), resume (`u`), and PR Markdown export (`e`).
    - **Sessions & Tree**: Interactive parent/child subagent hierarchy with
      token/cost rollups, span waterfall, stuck-loop warnings, and `[u]` resume.

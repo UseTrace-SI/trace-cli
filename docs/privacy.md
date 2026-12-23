@@ -11,7 +11,7 @@ In short:
 - The daemon listens only on a Unix socket with mode `0600`. In the Windows
   preview, Trace neither restricts nor checks file access; files rely on the
   permissions of their directory (see [Windows](windows.md#known-limitations)).
-- Without an account, the only network request Trace makes is a version
+- Without an account, the only network request Trace makes by itself is a version
   lookup: an HTTPS `GET` of `https://usetrace.si/stack.json` with no
   identifiers. `trace update-check` makes it when you run it, and a release
   build makes it on its own at most once a day, when a command runs in a
@@ -22,6 +22,8 @@ In short:
   during indexing and no hosted model call. `trace review`, `trace fork` and
   `trace resume` start agent programs you have installed, which talk to their
   own providers, and `--github-pr-url` runs your GitHub CLI.
+- `trace notes fetch`, `trace notes push` and `trace explain --fetch` run Git
+  against your repository's remote, only when you call them.
 - Uploads start only after you sign in and approve them, and can be previewed
   first.
 
@@ -63,6 +65,23 @@ A redacted value becomes a marker such as `⟨redacted:api-key:1a2b3c4d⟩`. Its
 For Claude Code and Antigravity CLI, the daemon reads newly appended assistant transcript records after a turn ends and redacts text before storing it. Tool call records keep names and safe repository paths; they do not store raw tool inputs or tool results.
 
 Codex assistant output and reasoning summaries, Cursor Agent CLI response and thought hooks, Windsurf Cascade response summaries, and Qwen Code final responses pass through the same redactor before storage. Copilot CLI hooks record prompts, tool names, and safe paths without raw tool arguments or results. Windsurf's full transcript file is not read by the hook. The available context depends on what each agent actually emits.
+
+## Explaining a line
+
+`trace explain` and the MCP tool `explain_line` show code, names, commit data and
+of the conversation one line: what the turn was asked to do. Messages need
+`--conversation`, which only works on the computer that recorded them. The names
+of the turn's tools are counted; their input and output are never shown. A clone
+learns nothing that its files, its commits and the repository's notes do not say
+already. An address from GitHub is not opened: Trace reads the commit, the file
+and the line from it. The pull request comment holds the command to run, and no
+prompt, message or code.
+
+When the turn was uploaded, the answer ends with its address on the dashboard.
+It holds the project's name and the turn's ID, nothing that was said. The server
+checks at every visit whether the visitor may read this history, and gives the
+same answer for a turn that does not exist and one that belongs to somebody
+else.
 
 ## Test reports
 

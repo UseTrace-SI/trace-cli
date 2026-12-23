@@ -89,10 +89,46 @@ func ShowFile(root, rev, path string, limit int64) ([]byte, bool, error) {
 	return boundedOutput(gitCommand(root, "cat-file", "blob", rev+":"+path), limit)
 }
 
+// ResolveCommit returns the commit that a revision names.
+func ResolveCommit(ctx context.Context, root, rev string) (string, error) {
+	out, _, err := boundedOutput(gitCommandContext(ctx, root, "rev-parse", "--verify", "--quiet", "--end-of-options", rev+"^{commit}"), 1024)
+	if err != nil {
+		return "", fmt.Errorf("resolving commit %q: %w", rev, err)
+	}
+	sha := strings.TrimSpace(string(out))
+	if !ValidSHA(sha) {
+		return "", fmt.Errorf("invalid commit for %q", rev)
+	}
+	return sha, nil
+}
+
+// ErrNoFile means that a commit has no regular file at a path.
+var ErrNoFile = errors.New("the commit does not contain a regular file at that path")
+
+// RegularFile returns up to limit bytes of a file as committed. A link, a
+// directory or a submodule in its place is ErrNoFile.
+func RegularFile(ctx context.Context, root, sha, path string, limit int64) (content []byte, truncated bool, err error) {
+	if !ValidSHA(sha) {
+		return nil, false, errors.New("invalid commit")
+	}
+	entry, _, err := boundedOutput(gitCommandContext(ctx, root, "--literal-pathspecs", "ls-tree", "--full-tree", "-z", sha, "--", path), 64<<10)
+	if err != nil {
+		return nil, false, err
+	}
+	meta, name, _ := strings.Cut(strings.TrimSuffix(string(entry), "\x00"), "\t")
+	fields := strings.Fields(meta)
+	if name != path || len(fields) != 3 || (fields[0] != "100644" && fields[0] != "100755") || !ValidSHA(fields[2]) {
+		return nil, false, ErrNoFile
+	}
+	return boundedOutput(gitCommandContext(ctx, root, "cat-file", "blob", fields[2]), limit)
+}
+
 // Commit is the parsed header of a commit object.
 type Commit struct {
-	SHA       string
-	Parents   []string
+	SHA     string
+	Parents []string
+	// Author is the name of who wrote the change, without the address.
+	Author    string
 	Committed int64 // Unix seconds
 	Message   string
 }
@@ -113,6 +149,9 @@ func ReadCommit(root, sha string) (Commit, error) {
 		switch {
 		case strings.HasPrefix(line, "parent "):
 			c.Parents = append(c.Parents, strings.TrimPrefix(line, "parent "))
+		case strings.HasPrefix(line, "author "):
+			name, _, _ := strings.Cut(strings.TrimPrefix(line, "author "), "<")
+			c.Author = strings.TrimSpace(name)
 		case strings.HasPrefix(line, "committer "):
 			fields := strings.Fields(line)
 			if len(fields) >= 2 {

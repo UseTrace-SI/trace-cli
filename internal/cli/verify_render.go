@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/UseTrace-SI/trace-cli/internal/attribution"
+	"github.com/UseTrace-SI/trace-cli/internal/explain"
 	"github.com/UseTrace-SI/trace-cli/internal/policy"
 	"github.com/UseTrace-SI/trace-cli/internal/report"
 	"github.com/UseTrace-SI/trace-cli/internal/review"
@@ -147,6 +148,9 @@ func (r *verifyReport) text() string {
 	if more > 0 {
 		fmt.Fprintf(&b, "  and %d more ranges (see --json)\n", more)
 	}
+	if len(rows) > 0 {
+		fmt.Fprintf(&b, "Why a line is there: trace explain %s --rev %s\n", explain.Argument(rows[0].Path, rows[0].StartLine), shortHead(r.Head))
+	}
 	for _, n := range r.Notes {
 		fmt.Fprintf(&b, "Note: %s\n", n)
 	}
@@ -185,7 +189,7 @@ func (r *verifyReport) testsText(b *strings.Builder) {
 	fmt.Fprintf(b, "Tests of the changed code: %s\n", testCounts(r.Tests))
 	rows, more := testRows(r.Tests)
 	for _, c := range rows {
-		fmt.Fprintf(b, "  %-12s %s %s: %s\n", stateNames[c.State], codePlace(c), c.Title(), c.Reason)
+		fmt.Fprintf(b, "  %-12s %s %s: %s\n", c.State.Words(), codePlace(c), c.Title(), c.Reason)
 		if why := whyTest(c); why != "" {
 			fmt.Fprintf(b, "  %-12s   %s\n", "", why)
 		}
@@ -218,7 +222,7 @@ func (r *verifyReport) testsMarkdown(b *strings.Builder) {
 	if len(rows) > 0 {
 		b.WriteString("| Changed code | Result | Evidence | Why this test |\n|---|---|---|---|\n")
 		for _, c := range rows {
-			fmt.Fprintf(b, "| %s<br>%s | %s | %s | %s |\n", md(c.Title()), md(codePlace(c)), stateNames[c.State], md(c.Reason), md(whyTest(c)))
+			fmt.Fprintf(b, "| %s<br>%s | %s | %s | %s |\n", md(c.Title()), md(codePlace(c)), c.State.Words(), md(c.Reason), md(whyTest(c)))
 		}
 		b.WriteString("\n")
 	}
@@ -327,6 +331,8 @@ func (r *verifyReport) markdown() string {
 		if more > 0 {
 			fmt.Fprintf(&b, "\n%d more ranges are not shown.\n", more)
 		}
+		fmt.Fprintf(&b, "\nTo see why a line is there, with its change, callers and tests, run this in a clone. The address of a line on GitHub works too.\n\n```\ntrace explain %s --rev %s --fetch\n```\n",
+			explain.Argument(rows[0].Path, rows[0].StartLine), r.Head)
 		b.WriteString("\n</details>\n\n")
 	}
 	for _, n := range r.Notes {

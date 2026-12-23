@@ -630,19 +630,11 @@ func untested(rule Rule, in Input, v func(string) Violation) []Violation {
 		}
 	}
 	for _, s := range in.Tests.NotAnalyzed {
-		why := ""
-		switch s.Reason {
-		case "unsupported_language":
+		if s.Reason == "unsupported_language" {
 			continue
-		case "excluded":
-			why = "Trace Graph is set not to read it"
-		case "binary":
-			why = "Git treats it as binary"
-		default:
-			why = "the change is too large"
 		}
 		if Match(rule.Glob, s.File) {
-			add(s.File, s.Lines, "its tests are not known: "+why, "check the tests of "+s.File+" yourself, or leave it out of the rule's path")
+			add(s.File, s.Lines, "its tests are not known: "+s.Why(), "check the tests of "+s.File+" yourself, or leave it out of the rule's path")
 		}
 	}
 	return out

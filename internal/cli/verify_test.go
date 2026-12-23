@@ -202,6 +202,17 @@ func TestVerifyEscapesNamesFromThePullRequest(t *testing.T) {
 			t.Fatalf("markdown has %q:\n%s", bad, r.markdown())
 		}
 	}
+	// The command to copy names a real line, unless a shell could read the
+	// file's name as another command.
+	if want := "\n```\ntrace explain billing/retry.go:"; !strings.Contains(r.markdown(), want) || !strings.Contains(r.markdown(), " --rev "+p.b+" --fetch\n```\n") {
+		t.Errorf("no command to explain a line:\n%s", r.markdown())
+	}
+	for i := range r.Authorship {
+		r.Authorship[i].Path = "a$(touch x)`id`.go"
+	}
+	if md := r.markdown(); !strings.Contains(md, "\ntrace explain FILE:LINE --rev "+p.b+" --fetch\n") || !strings.Contains(r.text(), "trace explain FILE:LINE --rev "+p.b[:8]+"\n") {
+		t.Errorf("a command with a hostile name:\n%s", md)
+	}
 }
 
 func TestVerifyRequireReviewNeedsACurrentApproval(t *testing.T) {

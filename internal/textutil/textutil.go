@@ -4,6 +4,7 @@ package textutil
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -81,4 +82,15 @@ func Intent(prompt string) string {
 		text = strings.TrimRight(Truncate(text, IntentRunes-1), " ") + "…"
 	}
 	return text
+}
+
+// terminalControl matches ANSI escape sequences (CSI and OSC) and the
+// characters that can rewrite or reorder a terminal line: C0 controls other
+// than tab and newline, DEL, C1 controls and bidirectional overrides.
+var terminalControl = regexp.MustCompile("\x1b\\[[0-?]*[ -/]*[@-~]|\x1b\\][^\x07\x1b]*(?:\x07|\x1b\\\\)?|[\x00-\x08\x0b-\x1f\x7f\u0080-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+
+// Printable removes terminal control sequences from text that somebody
+// else wrote, before it is printed.
+func Printable(s string) string {
+	return terminalControl.ReplaceAllString(s, "")
 }

@@ -42,3 +42,13 @@ func initializedRoot(flag string) (string, error) {
 	}
 	return root, nil
 }
+
+// currentDir is where a relative file name starts, or "" when that is not
+// known.
+func currentDir() string {
+	dir, err := os.Getwd()
+	if err != nil {
+		return ""
+	}
+	return dir
+}

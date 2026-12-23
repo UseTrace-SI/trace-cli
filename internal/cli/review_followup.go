@@ -165,7 +165,7 @@ func followUpReviewTarget(ctx context.Context, root string, full reviewTarget, p
 		return reviewTarget{}, paths, fmt.Errorf("--since-review belongs to a different GitHub pull request")
 	}
 	for _, id := range []string{priorPR.BaseTip, previous.Base, previous.Head} {
-		if resolved, err := resolveReviewCommit(ctx, root, id); err != nil || resolved != id {
+		if resolved, err := gitx.ResolveCommit(ctx, root, id); err != nil || resolved != id {
 			return reviewTarget{}, paths, fmt.Errorf("the previous review's commit %s is unavailable locally. Fetch its commits and retry", id)
 		}
 	}

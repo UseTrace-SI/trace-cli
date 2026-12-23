@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/UseTrace-SI/trace-cli/internal/checks"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
 	"github.com/UseTrace-SI/trace-cli/internal/id"
@@ -22,57 +22,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// trailEval is one append-only piece of eval evidence. A run never updates an
-// earlier row: the gate reads the latest required row for each name.
-type trailEval struct {
-	ID         string `json:"id"`
-	TrailID    string `json:"trail_id"`
-	Name       string `json:"name"`
-	Status     string `json:"status"`
-	ExitCode   int    `json:"exit_code"`
-	DurationMS int64  `json:"duration_ms"`
-	Command    string `json:"command"`
-	Head       string `json:"head,omitempty"`
-	Step       int64  `json:"step"`
-	Required   bool   `json:"required"`
-	CreatedAt  int64  `json:"created_at"`
-	// InputState says whether the command read exactly the files of Head.
-	InputState string `json:"input_state,omitempty"`
-	// Tests counts the single tests that its reports gave, and results holds
-	// them, as testreport.Pack wrote them.
-	Tests   *testreport.Counts `json:"tests,omitempty"`
-	results string
-}
-
-const trailEvalColumns = `id,trail_id,name,status,exit_code,duration_ms,command,head,step,required,created_at,input_state,results`
-
-// queryTrailEvals lists a trail's evidence oldest first.
-func queryTrailEvals(db *sql.DB, trailID string) ([]trailEval, error) {
-	rows, err := db.Query(`SELECT `+trailEvalColumns+` FROM trail_evals WHERE trail_id=? ORDER BY created_at,id`, trailID)
-	if err != nil {
-		return nil, err
-	}
-	return scanTrailEvals(rows)
-}
-
-func scanTrailEvals(rows *sql.Rows) ([]trailEval, error) {
-	defer rows.Close()
-	evals := []trailEval{}
-	for rows.Next() {
-		var e trailEval
-		if err := rows.Scan(&e.ID, &e.TrailID, &e.Name, &e.Status, &e.ExitCode, &e.DurationMS,
-			&e.Command, &e.Head, &e.Step, &e.Required, &e.CreatedAt, &e.InputState, &e.results); err != nil {
-			return nil, err
-		}
-		evals = append(evals, e)
-	}
-	return evals, rows.Err()
-}
-
 // latestRequiredEvals keeps the newest required record for each eval name.
 // Optional records are evidence too, but they never gate a head.
-func latestRequiredEvals(evals []trailEval) []trailEval {
-	latest := map[string]trailEval{}
+func latestRequiredEvals(evals []checks.Eval) []checks.Eval {
+	latest := map[string]checks.Eval{}
 	order := []string{}
 	for _, e := range evals {
 		if !e.Required {
@@ -83,7 +36,7 @@ func latestRequiredEvals(evals []trailEval) []trailEval {
 		}
 		latest[e.Name] = e
 	}
-	out := make([]trailEval, 0, len(order))
+	out := make([]checks.Eval, 0, len(order))
 	for _, name := range order {
 		out = append(out, latest[name])
 	}
@@ -203,8 +156,8 @@ func trailEvalCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				return err
 			}
 			now := time.Now().UnixMilli()
-			record := trailEval{ID: evalID, TrailID: trailID, Name: evalName, Status: status, ExitCode: exitCode,
-				DurationMS: duration, Command: command, Head: head, Step: trail.HeadStep, Required: !optional, CreatedAt: now, InputState: string(input), Tests: counts, results: results}
+			record := checks.Eval{ID: evalID, TrailID: trailID, Name: evalName, Status: status, ExitCode: exitCode,
+				DurationMS: duration, Command: command, Head: head, Step: trail.HeadStep, Required: !optional, CreatedAt: now, InputState: string(input), Tests: counts, Results: results}
 			tx, err := e.DB.Begin()
 			if err != nil {
 				return err
@@ -214,9 +167,9 @@ func trailEvalCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if _, err := tx.Exec(`INSERT INTO trail_evals(`+trailEvalColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			if _, err := tx.Exec(`INSERT INTO trail_evals(`+checks.Columns+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 				record.ID, record.TrailID, record.Name, record.Status, record.ExitCode, record.DurationMS,
-				record.Command, record.Head, record.Step, record.Required, record.CreatedAt, record.InputState, record.results); err != nil {
+				record.Command, record.Head, record.Step, record.Required, record.CreatedAt, record.InputState, record.Results); err != nil {
 				return fmt.Errorf("recording eval: %w", err)
 			}
 			after, err := oplog.SnapshotRow(c.Context(), tx, "trail_evals", map[string]any{"id": evalID})
@@ -315,12 +268,12 @@ func trailEvalsCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			if _, err := loadTrail(e, args[0]); err != nil {
 				return err
 			}
-			evals, err := queryTrailEvals(e.DB.DB, args[0])
+			evals, err := checks.List(c.Context(), e.DB, args[0])
 			if err != nil {
 				return fmt.Errorf("reading trail evals: %w", err)
 			}
 			for i := range evals {
-				if reports, err := testreport.Unpack(evals[i].results); err == nil && reports != nil {
+				if reports, err := testreport.Unpack(evals[i].Results); err == nil && reports != nil {
 					n := testreport.Count(reports)
 					evals[i].Tests = &n
 				}
@@ -386,21 +339,6 @@ type trailGateExit struct{}
 
 func (trailGateExit) Error() string { return "trail gate failed" }
 
-// evalRuns turns eval records into verification evidence, oldest first.
-func evalRuns(evals []trailEval) []verify.Run {
-	runs := make([]verify.Run, len(evals))
-	for i, ev := range evals {
-		result := verify.Failed
-		if ev.Status == "pass" {
-			result = verify.Passed
-		}
-		exit := ev.ExitCode
-		runs[i] = verify.Run{ID: ev.ID, Name: ev.Name, Result: result, Revision: ev.Head, Producer: "trace-eval",
-			Input: verify.Input(ev.InputState), Order: int64(i), StartedAt: ev.CreatedAt - ev.DurationMS, CompletedAt: ev.CreatedAt, ExitCode: &exit}
-	}
-	return runs
-}
-
 // requiredChecks reads the require-check rules committed where a change
 // started, so the change cannot drop its own checks. rev overrides the place.
 func requiredChecks(root, rev string) (names []string, sha, base string, err error) {
@@ -455,7 +393,7 @@ func trailGateCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			if _, err := loadTrail(e, args[0]); err != nil {
 				return err
 			}
-			evals, err := queryTrailEvals(e.DB.DB, args[0])
+			evals, err := checks.List(c.Context(), e.DB, args[0])
 			if err != nil {
 				return fmt.Errorf("reading trail evals: %w", err)
 			}
@@ -477,7 +415,7 @@ func trailGateCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 				}
 				report.Evals = append(report.Evals, entry)
 			}
-			verdict := verify.Evaluate(required, evalRuns(evals), head, verify.Options{CleanInput: true})
+			verdict := verify.Evaluate(required, checks.Runs(evals), head, verify.Options{CleanInput: true})
 			report.State, report.Checks = verdict.State, verdict.Checks
 			if strict {
 				report.Passed = verdict.Verified

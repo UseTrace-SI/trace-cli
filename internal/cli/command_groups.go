@@ -15,7 +15,7 @@ var commandGroups = []struct {
 	commands  []string
 }{
 	{"start", "Start here:", []string{"init", "setup", "enable", "disable", "status", "run", "tui", "agent", "agents", "doctor"}},
-	{"history", "Look at history:", []string{"session", "checkpoint", "search", "why", "blame", "recap", "log", "show", "diff", "messages",
+	{"history", "Look at history:", []string{"session", "checkpoint", "search", "explain", "why", "blame", "recap", "log", "show", "diff", "messages",
 		"sessions", "turns", "activity", "dispatch", "timeline", "context", "stats", "tokens", "report", "experts", "dag", "anchor"}},
 	{"restore", "Go back or continue:", []string{"rewind", "revert", "undo", "op", "resume", "fork", "handoff"}},
 	{"review", "Review changes:", []string{"verify", "trail", "review", "comments", "policy", "notes", "keys"}},

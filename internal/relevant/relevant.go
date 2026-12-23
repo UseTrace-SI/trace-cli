@@ -43,6 +43,21 @@ var States = []State{Failed, NotRun, NoTest, Possible, Unknown, Passed, NoCode}
 // Proven reports that nothing is missing.
 func (s State) Proven() bool { return s == Passed || s == NoCode }
 
+// Words are for people.
+func (s State) Words() string {
+	switch s {
+	case NotRun:
+		return "not run"
+	case NoTest:
+		return "no test"
+	case Possible:
+		return "unsure"
+	case NoCode:
+		return "nothing to run"
+	}
+	return string(s)
+}
+
 // Outcome is how one test ended, as far as the reports say.
 type Outcome string
 

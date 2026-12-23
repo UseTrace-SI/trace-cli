@@ -79,6 +79,7 @@ func TestReadOnlyTools(t *testing.T) {
 		{"get_turn", map[string]any{"step": 1}},
 		{"get_context", map[string]any{"path": "main.go"}},
 		{"why_line", map[string]any{"path": "main.go", "line": 1}},
+		{"explain_line", map[string]any{"path": "main.go", "line": 1}},
 		{"search_history", map[string]any{"query": "implement"}},
 		{"search", map[string]any{"query": "implement"}},
 		{"get_ai_attribution", map[string]any{}},
@@ -458,8 +459,8 @@ func TestTimelineAndCommentsFilterExcludedPaths(t *testing.T) {
 		}
 	}
 
-	// ToolNames returns all 19 registered read-only tools.
-	if names := ToolNames(); len(names) != 19 {
-		t.Fatalf("ToolNames() returned %d tools (%v), want 19", len(names), names)
+	// ToolNames returns all 20 registered read-only tools.
+	if names := ToolNames(); len(names) != 20 {
+		t.Fatalf("ToolNames() returned %d tools (%v), want 20", len(names), names)
 	}
 }

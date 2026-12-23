@@ -1263,11 +1263,7 @@ func (a *App) handleTimelineKey(key string) (tea.Model, tea.Cmd) {
 				return a.openFullDiff(seq)
 			}
 		case "w":
-			defPos := ""
-			if len(a.ChangedFiles) > 0 {
-				defPos = a.ChangedFiles[0] + ":1"
-			}
-			return a.openFormModal(newWhyForm(defPos))
+			return a.openFormModal(newExplainForm(a.defaultPosition()))
 		case "r":
 			if seq := a.selectedStepSeq(); seq > 0 {
 				return a.startRewindPreview(seq, false, false)
@@ -1697,13 +1693,14 @@ func (a *App) dispatchCommandSpec(spec CommandSpec, rest string, intoHub bool) (
 			return a.startLogin(true)
 		case "dashboard":
 			return a.launchInteractive("trace dashboard", "dashboard")
+		case "explain":
+			if strings.TrimSpace(rest) == "" {
+				return a.openFormModal(newExplainForm(a.defaultPosition()))
+			}
+			return a.startExplain(strings.Fields(rest), intoHub)
 		case "why":
 			if strings.TrimSpace(rest) == "" {
-				defPos := ""
-				if len(a.ChangedFiles) > 0 {
-					defPos = a.ChangedFiles[0] + ":1"
-				}
-				return a.openFormModal(newWhyForm(defPos))
+				return a.openFormModal(newWhyForm(a.defaultPosition()))
 			}
 			return a.startWhyLookup(strings.TrimSpace(rest), intoHub)
 		case "impact":
@@ -2060,6 +2057,13 @@ func (a *App) dispatchCommandSpec(spec CommandSpec, rest string, intoHub bool) (
 func (a *App) submitForm(form *FormModal) (tea.Model, tea.Cmd) {
 	intoHub := a.Workspace == WsHub
 	switch form.ID {
+	case "explain":
+		args := []string{form.Value("position")}
+		if form.Value("conversation") == "true" {
+			args = append(args, "--conversation")
+		}
+		return a.startExplain(args, intoHub)
+
 	case "why":
 		return a.startWhyLookup(form.Value("position"), intoHub)
 
@@ -2323,6 +2327,18 @@ func (a *App) openFullDiff(seq int64) (tea.Model, tea.Cmd) {
 	}
 	a.diffReq = a.nextReq()
 	return a, loadFullDiffCmd(a.Svc, a.diffReq, seq)
+}
+
+// defaultPosition suggests a line for the forms that ask for one.
+func (a *App) defaultPosition() string {
+	if len(a.ChangedFiles) == 0 {
+		return ""
+	}
+	return a.ChangedFiles[0] + ":1"
+}
+
+func (a *App) startExplain(args []string, intoHub bool) (tea.Model, tea.Cmd) {
+	return a.startBinaryCmd("Explaining "+args[0]+"...", "", append([]string{"explain"}, args...), false, intoHub, -1)
 }
 
 func (a *App) startWhyLookup(pos string, intoHub bool) (tea.Model, tea.Cmd) {

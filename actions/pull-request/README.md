@@ -15,7 +15,9 @@ updated on each push:
 - **Approval.** Whether an owner, member or collaborator approved this commit.
 - **Open conversations**, by file and line.
 - **Who wrote the changed lines:** agent, model, turn and evidence, from the
-  repository's Trace notes.
+  repository's Trace notes, and the
+  [`trace explain`](../../docs/cli.md#why-a-line-is-there) command that shows
+  in a clone why a line is there.
 - **What to do next.**
 
 The policy and the trusted keys in `.trace-keys` are read from the pull

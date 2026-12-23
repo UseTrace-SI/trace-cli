@@ -7,20 +7,21 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/UseTrace-SI/trace-cli/internal/checks"
 	"github.com/UseTrace-SI/trace-cli/internal/testreport"
 )
 
 const junitPass = `<testsuite name="unit"><testcase classname="tests.test_a" name="test_ok"/><testcase classname="tests.test_a" name="test_no"><skipped/></testcase></testsuite>`
 
 // storedReports returns what the newest eval of the trail kept.
-func storedReports(t *testing.T, r *rewriteRepo, trailID string) (trailEval, []testreport.Report) {
+func storedReports(t *testing.T, r *rewriteRepo, trailID string) (checks.Eval, []testreport.Report) {
 	t.Helper()
-	evals, err := queryTrailEvals(r.e.DB.DB, trailID)
+	evals, err := checks.List(t.Context(), r.e.DB, trailID)
 	if err != nil || len(evals) == 0 {
 		t.Fatalf("%d evals, %v", len(evals), err)
 	}
 	last := evals[len(evals)-1]
-	reports, err := testreport.Unpack(last.results)
+	reports, err := testreport.Unpack(last.Results)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +124,7 @@ func TestTrailEvalReadsTheCommandsOutput(t *testing.T) {
 	if c := reports[0].Cases[0]; c.File != "a.test.js" || !c.InRepo || c.Titles[0] != "pay" {
 		t.Errorf("kept %+v", c)
 	}
-	if len(ev.results) == 0 {
+	if len(ev.Results) == 0 {
 		t.Error("nothing was stored")
 	}
 	if out, err = runTrail(t, r.root, true, "eval", trailID, "--name", "unit", "--report", "-", "--", "echo", "ok"); err != nil {

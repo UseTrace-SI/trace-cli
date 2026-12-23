@@ -51,6 +51,19 @@ flags and file formats.
   change in a separate worktree or on a new branch, refuses when later edits
   overlap, and will not apply a preview that is out of date. It names the
   functions that change, who calls them and the tests that can reach them.
+- **`trace explain FILE:LINE`** says why a line is there: who wrote it and how
+  sure that is, what the turn was asked to do, the edit, the commit, who uses the
+  code, which tests reach it and whether they passed, open findings, and whether
+  `trace revert` or `git revert` can take it back. It also takes the address of a
+  line on GitHub, works in a clone with only the repository's notes, and lists
+  what is not known. The conversation stays out unless you ask for it; when the
+  turn was uploaded, the answer has its page on the dashboard. The MCP tool
+  `explain_line`, `/explain` in the TUI, the pull request comment and
+  [tasks for VS Code, Cursor and Zed](docs/editors.md) lead to the same answer.
+- The terminal UI no longer shows "0 rows pending" when it cannot read how far the
+  upload got. It says so.
+- The MCP tool `why_line` reads commit notes, like `trace why`, and takes a
+  commit as `rev`.
 - **`trace resume --preview`** shows the plan and the handoff and changes nothing.
 - **How a line's author is known.** `trace why`, `blame`, `verify`, commit notes
   and the MCP tools now carry the evidence: a tool call named the file, or the

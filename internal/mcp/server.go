@@ -8,9 +8,11 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/attribution"
 	"github.com/UseTrace-SI/trace-cli/internal/companions"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
+	"github.com/UseTrace-SI/trace-cli/internal/explain"
 	"github.com/UseTrace-SI/trace-cli/internal/export"
 	"github.com/UseTrace-SI/trace-cli/internal/historysearch"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
+	"github.com/UseTrace-SI/trace-cli/internal/notesig"
 	traceotel "github.com/UseTrace-SI/trace-cli/internal/otel"
 	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -81,6 +83,13 @@ type ContextOutput struct {
 type WhyInput struct {
 	Path string `json:"path"`
 	Line int    `json:"line"`
+	Rev  string `json:"rev,omitempty" jsonschema:"a commit, branch or tag of this clone; empty for the file as it is now"`
+}
+
+// ExplainOutput is what trace explain --json prints.
+type ExplainOutput struct {
+	explain.Answer
+	ContentTrust string `json:"content_trust,omitempty"`
 }
 type WhyOutput struct {
 	Step    int64  `json:"step,omitempty"`
@@ -99,6 +108,17 @@ type WhyOutput struct {
 	// ContentTrust is "untrusted" in MCP results.
 	ContentTrust string `json:"content_trust,omitempty"`
 }
+
+// findLine looks up a line as trace explain does, with the same history.
+func findLine(ctx context.Context, e *engine.Engine, in WhyInput) (*explain.Source, explain.Place, error) {
+	// The keys that can be read count, and without the notes the recorded
+	// history answers alone.
+	trust, _ := notesig.RepositoryTrust(e.Root)
+	src, _ := explain.With(ctx, e, trust)
+	place, err := explain.Find(ctx, e.Root, "", explain.Target{File: in.Path, Line: in.Line, Rev: in.Rev})
+	return src, place, err
+}
+
 type SearchInput struct {
 	Query      string `json:"query,omitempty"`
 	Scope      string `json:"scope,omitempty"`
@@ -232,24 +252,31 @@ func NewWithVersion(e *engine.Engine, version string) *mcp.Server {
 		out.ContentTrust = ContentTrust
 		return nil, out, err
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "why_line", Description: "Find the edit responsible for a line, with its turn prompt and commit message." + untrustedNotice}, func(_ context.Context, _ *mcp.CallToolRequest, in WhyInput) (*mcp.CallToolResult, WhyOutput, error) {
-		if in.Line < 1 {
-			return nil, WhyOutput{}, fmt.Errorf("line must be positive")
-		}
-		file, err := attribution.ResolvePath(e.Root, in.Path)
+	mcp.AddTool(s, &mcp.Tool{Name: "why_line", Description: "Find the edit responsible for a line, with its turn prompt and commit message." + untrustedNotice}, func(ctx context.Context, _ *mcp.CallToolRequest, in WhyInput) (*mcp.CallToolResult, WhyOutput, error) {
+		src, place, err := findLine(ctx, e, in)
 		if err != nil {
 			return nil, WhyOutput{}, err
 		}
-		origins, err := attribution.ExplainFile(e.DB, e.Blobs, e.Root, file, in.Line, false)
+		origins, err := src.At(place, false)
 		if err != nil {
 			return nil, WhyOutput{}, err
 		}
-		if len(origins) == 0 {
-			return nil, WhyOutput{}, fmt.Errorf("no attribution found for %s:%d", file, in.Line)
-		}
-		origin := origins[0]
+		origin := origins[len(origins)-1]
 		return nil, WhyOutput{Step: origin.Step, Agent: origin.Agent, Prompt: e.Redactor.Text(origin.Prompt), Intent: e.Redactor.Text(origin.Intent()), Message: e.Redactor.Text(origin.Message),
 			Commit: origin.Commit, OriginalPath: origin.Path, Confidence: string(origin.Confidence), Evidence: origin.Evidence, Candidates: origin.Candidates, ContentTrust: ContentTrust}, nil
+	})
+	mcp.AddTool(s, &mcp.Tool{Name: "explain_line", Description: "Explain why a line is there before you change it: who wrote it and how sure that is, what the turn was asked to do, the edit, the commit, callers, the tests that reach it and their results, open findings, ways to take it back, and what is not known." + untrustedNotice}, func(ctx context.Context, _ *mcp.CallToolRequest, in WhyInput) (*mcp.CallToolResult, ExplainOutput, error) {
+		src, place, err := findLine(ctx, e, in)
+		if err != nil {
+			return nil, ExplainOutput{}, err
+		}
+		answer, err := src.Explain(ctx, place, explain.Options{})
+		if err != nil {
+			return nil, ExplainOutput{}, err
+		}
+		// The client may be on another computer.
+		answer.Checkout.Folder = ""
+		return nil, ExplainOutput{Answer: *answer, ContentTrust: ContentTrust}, nil
 	})
 	mcp.AddTool(s, &mcp.Tool{Name: "search_history", Description: "Search turn text, messages, and edited paths." + untrustedNotice}, func(_ context.Context, _ *mcp.CallToolRequest, in SearchInput) (*mcp.CallToolResult, SearchOutput, error) {
 		hits, err := historysearch.Search(e.DB.DB, historysearch.Options{

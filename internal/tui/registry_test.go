@@ -131,7 +131,7 @@ func TestCommandRegistryContextualSuggested(t *testing.T) {
 		for _, s := range sug {
 			names[s.Name] = true
 		}
-		for _, want := range []string{"/diff", "/rewind", "/resume", "/fork", "/why"} {
+		for _, want := range []string{"/diff", "/rewind", "/resume", "/fork", "/explain"} {
 			if !names[want] {
 				t.Fatalf("timeline suggestions missing %q: %+v", want, sug)
 			}

@@ -106,6 +106,38 @@ type SkippedCode struct {
 	Reason string      `json:"reason"` // unsupported_language, excluded, binary or limit
 }
 
+// Why says the reason in words.
+func (s SkippedCode) Why() string {
+	switch s.Reason {
+	case "unsupported_language":
+		return "Trace Graph does not read this kind of file"
+	case "excluded":
+		return "Trace Graph is set not to read it"
+	case "binary":
+		return "Git treats it as binary"
+	}
+	return "the change is too large"
+}
+
+// Certainty says in words how sure a link is, by its evidence.
+func Certainty(evidence string) string {
+	switch evidence {
+	case "typed":
+		return "known from types"
+	case "scip":
+		return "known from a compiler's index"
+	case "import":
+		return "known from imports"
+	case "lexical":
+		return "read from the code's text"
+	case "dynamic":
+		return "a possible target"
+	case "naming":
+		return "a guess from file names"
+	}
+	return "a guess from the name"
+}
+
 // GraphError says why trace-graph gave no answer.
 type GraphError struct{ Status string }
 
@@ -183,9 +215,10 @@ func testPlan(ctx context.Context, root string, timeout time.Duration, args ...s
 		return nil, context.Cause(ctx)
 	}
 	if state.Status == "failed" {
-		for text, status := range map[string]string{`unknown command "tests"`: "too_old", "index unavailable": "missing_index", "changed since": "changed_file"} {
-			if bytes.Contains(errText, []byte(text)) {
-				state.Status = status
+		for _, known := range [][2]string{{`unknown command "tests"`, "too_old"}, {"changed since", "changed_file"}, {"run trace-graph refresh", "missing_index"}} {
+			if bytes.Contains(errText, []byte(known[0])) {
+				state.Status = known[1]
+				break
 			}
 		}
 	}

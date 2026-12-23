@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/UseTrace-SI/trace-cli/internal/attribution"
+	"github.com/UseTrace-SI/trace-cli/internal/explain"
 	"github.com/UseTrace-SI/trace-cli/internal/interop"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	"github.com/spf13/cobra"
@@ -48,7 +49,7 @@ func blameCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return err
 		}
 		defer src.Close()
-		root, e := src.root, src.engine
+		root := src.Root
 		file, err := attribution.ResolvePath(root, args[0])
 		if err != nil {
 			return err
@@ -80,17 +81,16 @@ func blameCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		for i := range lines {
 			lines[i] = i + 1
 		}
-		notes := src.notes
 		if imported {
-			notes |= attribution.Imported
+			src.Notes |= attribution.Imported
 		}
-		origins, err := attribution.ExplainLinesFrom(e.DB, e.Blobs, root, file, current, lines, false, notes)
+		origins, err := src.Working(file, current, lines, false)
 		if err != nil {
 			return err
 		}
 		report := blameReport{File: file, Lines: make([]blameLine, 0, len(lines)), Summary: map[string]int{}}
 		for i, line := range origins {
-			origin := src.origin(line[len(line)-1])
+			origin := line[len(line)-1]
 			report.Lines = append(report.Lines, blameLine{Line: i + 1, Agent: origin.Agent, Model: origin.Model, Step: origin.Step, TurnID: origin.Turn(), Time: origin.Time,
 				Intent: origin.Intent(), Commit: origin.Commit, OriginCommit: origin.OriginCommit, OriginalPath: origin.Path, Confidence: string(origin.Confidence),
 				Evidence: origin.Evidence, Candidates: origin.Candidates, RewriteChain: origin.Rewrites, Message: origin.Message, Imported: origin.Imported})
@@ -129,8 +129,8 @@ func blameCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 						label = line.Imported.Tool
 					}
 				}
-				spokenEvidence = "source " + importedSourceName(line.Imported.Source)
-				if sig := signatureLabel(line.Imported); sig != "" {
+				spokenEvidence = "source " + explain.SourceName(line.Imported.Source)
+				if sig := explain.Signature(line.Imported); sig != "" {
 					spokenEvidence += ", " + sig
 				}
 				if line.Imported.CarriedFrom != "" {
