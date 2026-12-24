@@ -141,6 +141,16 @@ flags and file formats.
 
 ### Fixed
 
+- **A file of more than 4 MiB written by an agent was not credited to it.** The
+  agent sends the content with the event, and the event was dropped. Trace now
+  shortens long texts in such an event and keeps its session, tool and path. Of
+  a prompt that large, the first 256 KiB are recorded, up to the end of a line.
+- **A used-up GitHub request limit** during sync is named, with the time to wait,
+  instead of being reported as missing access to the repository.
+- **Function changes in builds with Tree-sitter.** Of several functions with one
+  name, such as `init` in Go or a Python property's getter and setter, only the
+  last was compared. Renaming a Go receiver variable was recorded as another
+  method, and equal functions could be paired differently each time.
 - **Events queued while Trace was busy could be read in the wrong order**, mostly
   on Windows, whose clock moves in steps, or after the clock was set back.
 - **A file written within milliseconds of a prompt** could be recorded as a

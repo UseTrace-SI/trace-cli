@@ -33,6 +33,8 @@ func remoteError(response *http.Response) error {
 		msg = "hosted storage quota reached; delete a synced project in the dashboard or contact support"
 	case "upload_rate_limited":
 		msg = "upload rate limited; automatic sync will retry"
+	case "github_rate_limited":
+		msg = "GitHub's request limit for your account is used up, so access could not be checked; try again later"
 	case "daily_upload_limit":
 		msg = "this account's daily upload allowance is used; the rest syncs after 00:00 UTC"
 	case "write_budget_exhausted":
@@ -43,5 +45,8 @@ func remoteError(response *http.Response) error {
 		msg = "dashboard connection expired or revoked; run trace connect again"
 	}
 	seconds, _ := strconv.Atoi(response.Header.Get("Retry-After"))
+	if body.Code == "github_rate_limited" && seconds > 0 {
+		msg = fmt.Sprintf("%s (in %d min)", msg, (seconds+59)/60)
+	}
 	return &RemoteError{StatusCode: response.StatusCode, Code: body.Code, Message: msg, RetryAfter: time.Duration(max(seconds, 0)) * time.Second}
 }
