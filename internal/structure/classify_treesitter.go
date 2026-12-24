@@ -19,6 +19,11 @@ type symbol struct {
 	start, end       int
 }
 
+// scope returns the class, type or function that contains the symbol.
+func (s symbol) scope() string {
+	return s.name[:strings.LastIndex(s.name, ".")+1]
+}
+
 func languageFor(path string) *sitter.Language {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".go":
@@ -36,7 +41,34 @@ func languageFor(path string) *sitter.Language {
 	}
 }
 
-func symbols(lang *sitter.Language, source string) map[string]symbol {
+// receiverType returns the type of a Go method's receiver without its variable
+// name, pointer and type parameters, so that renaming the variable does not
+// look like another method.
+func receiverType(receiver *sitter.Node, data []byte) string {
+	for i := uint(0); i < receiver.NamedChildCount(); i++ {
+		node := receiver.NamedChild(i)
+		if node.Kind() != "parameter_declaration" {
+			continue
+		}
+		node = node.ChildByFieldName("type")
+		for node != nil {
+			switch node.Kind() {
+			case "pointer_type", "parenthesized_type":
+				node = node.NamedChild(0)
+			case "generic_type":
+				node = node.ChildByFieldName("type")
+			default:
+				return node.Utf8Text(data)
+			}
+		}
+	}
+	return ""
+}
+
+// symbols returns the functions of a file in source order. A name can occur
+// more than once: Go allows several init functions, and a Python property has
+// a getter and a setter of the same name.
+func symbols(lang *sitter.Language, source string) []symbol {
 	data := []byte(source)
 	parser := sitter.NewParser()
 	defer parser.Close()
@@ -48,7 +80,7 @@ func symbols(lang *sitter.Language, source string) map[string]symbol {
 		return nil
 	}
 	defer tree.Close()
-	result := map[string]symbol{}
+	var result []symbol
 	var walk func(*sitter.Node, string)
 	walk = func(node *sitter.Node, scope string) {
 		if node == nil {
@@ -75,7 +107,9 @@ func symbols(lang *sitter.Language, source string) map[string]symbol {
 				name := scope + nameNode.Utf8Text(data)
 				if kind == "method_declaration" {
 					if receiver := node.ChildByFieldName("receiver"); receiver != nil {
-						name = receiver.Utf8Text(data) + "." + name
+						if typeName := receiverType(receiver, data); typeName != "" {
+							name = typeName + "." + name
+						}
 					}
 				}
 				body := node.ChildByFieldName("body")
@@ -86,7 +120,7 @@ func symbols(lang *sitter.Language, source string) map[string]symbol {
 				if body != nil {
 					bodyText = body.Utf8Text(data)
 				}
-				result[name] = symbol{name: name, text: node.Utf8Text(data), body: strings.TrimSpace(bodyText), start: int(node.StartPosition().Row) + 1, end: int(node.EndPosition().Row) + 1}
+				result = append(result, symbol{name: name, text: node.Utf8Text(data), body: strings.TrimSpace(bodyText), start: int(node.StartPosition().Row) + 1, end: int(node.EndPosition().Row) + 1})
 				scope = name + "."
 			}
 		}
@@ -105,45 +139,45 @@ func Classify(path, before, after string) []Change {
 	if lang == nil {
 		return nil
 	}
-	old := symbols(lang, before)
-	newSymbols := symbols(lang, after)
+	old, current := symbols(lang, before), symbols(lang, after)
+	oldDone, newDone := make([]bool, len(old)), make([]bool, len(current))
 	var changes []Change
-	removed := map[string]symbol{}
-	added := map[string]symbol{}
-	for name, prior := range old {
-		if current, ok := newSymbols[name]; ok {
-			if prior.text != current.text {
-				changes = append(changes, Change{Kind: "function-changed", Name: name, StartLine: current.start, EndLine: current.end})
-			}
-		} else {
-			removed[name] = prior
-		}
-	}
-	for name, current := range newSymbols {
-		if _, ok := old[name]; !ok {
-			added[name] = current
-		}
-	}
-	for oldName, prior := range removed {
-		if prior.body == "" {
-			continue
-		}
-		for newName, current := range added {
-			if current.body == prior.body {
-				changes = append(changes, Change{Kind: "function-renamed", Name: oldName + " → " + newName, StartLine: current.start, EndLine: current.end})
-				delete(removed, oldName)
-				delete(added, newName)
-				break
+	// match pairs every remaining old function with the first remaining new one
+	// that same accepts. Both lists are in source order, so the result is too.
+	match := func(same func(a, b symbol) bool, found func(a, b symbol)) {
+		for i, a := range old {
+			for j, b := range current {
+				if !oldDone[i] && !newDone[j] && same(a, b) {
+					oldDone[i], newDone[j] = true, true
+					found(a, b)
+				}
 			}
 		}
 	}
-	for name, current := range added {
-		changes = append(changes, Change{Kind: "function-added", Name: name, StartLine: current.start, EndLine: current.end})
+	// Unchanged functions go first, so that adding a second function of the
+	// same name does not make the first one look changed.
+	match(func(a, b symbol) bool { return a.name == b.name && a.text == b.text }, func(a, b symbol) {})
+	match(func(a, b symbol) bool { return a.name == b.name }, func(a, b symbol) {
+		changes = append(changes, Change{Kind: "function-changed", Name: b.name, StartLine: b.start, EndLine: b.end})
+	})
+	renamed := func(a, b symbol) {
+		changes = append(changes, Change{Kind: "function-renamed", Name: a.name + " → " + b.name, StartLine: b.start, EndLine: b.end})
 	}
-	for name, prior := range removed {
-		changes = append(changes, Change{Kind: "function-removed", Name: name, StartLine: prior.start, EndLine: prior.end})
+	// A function with the same body in the same class or type is the likelier
+	// new name than one elsewhere in the file.
+	match(func(a, b symbol) bool { return a.body != "" && a.body == b.body && a.scope() == b.scope() }, renamed)
+	match(func(a, b symbol) bool { return a.body != "" && a.body == b.body }, renamed)
+	for j, b := range current {
+		if !newDone[j] {
+			changes = append(changes, Change{Kind: "function-added", Name: b.name, StartLine: b.start, EndLine: b.end})
+		}
 	}
-	sort.Slice(changes, func(i, j int) bool {
+	for i, a := range old {
+		if !oldDone[i] {
+			changes = append(changes, Change{Kind: "function-removed", Name: a.name, StartLine: a.start, EndLine: a.end})
+		}
+	}
+	sort.SliceStable(changes, func(i, j int) bool {
 		if changes[i].StartLine == changes[j].StartLine {
 			return changes[i].Name < changes[j].Name
 		}

@@ -348,15 +348,13 @@ func NewHookCall(agent, invoked, hookEvent string, global bool, stdin io.Reader)
 	return &HookCall{Agent: agent, Invoked: invoked, Event: hookEvent, Global: global, stdin: stdin}
 }
 
-// maxHookPayload bounds what a hook reads from the agent.
-const maxHookPayload = 4 << 20
-
-// Body reads the payload once; later calls return the same bytes.
+// Body reads the payload once; later calls return the same bytes. Long texts
+// in a very large payload are shortened.
 func (c *HookCall) Body() ([]byte, error) {
 	if c.read {
 		return c.body, nil
 	}
-	b, err := io.ReadAll(io.LimitReader(c.stdin, maxHookPayload))
+	b, err := readPayload(c.stdin)
 	if err != nil {
 		return nil, err
 	}

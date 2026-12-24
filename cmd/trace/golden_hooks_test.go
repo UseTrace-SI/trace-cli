@@ -245,8 +245,8 @@ func TestGoldenHooks(t *testing.T) {
 	for _, tc := range variants {
 		g.add("case/"+tc.name, s.hook(rootsFor(tc.root), invocation{dir: tc.root, args: tc.args, stdin: tc.stdin}))
 	}
-	// Hooks read at most 4 MiB of payload: exactly 4 MiB of JSON decodes;
-	// one byte more is truncated and invalid.
+	// Hooks keep up to 4 MiB of payload unchanged: exactly 4 MiB of JSON decodes;
+	// a larger one is read with its long texts shortened, and still recorded.
 	prefix := fmt.Sprintf(`{"session_id":"big","prompt":"hi","cwd":%q,"pad":"`, batch)
 	atLimit := prefix + strings.Repeat("x", 4<<20-len(prefix)-2) + `"}`
 	overLimit := prefix + strings.Repeat("x", 4<<20-len(prefix)-1) + `"}`
