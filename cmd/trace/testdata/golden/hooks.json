@@ -13286,10 +13286,10 @@
       "turn_start"
     ],
     "stdout": "",
-    "stderr": "trace hook: invalid payload\n",
     "exit": 0,
     "files": {
-      "root/.trace/daemon.lock": "[0600] "
+      "root/.trace/daemon.lock": "[0600] ",
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"turn_start\",\"agent\":\"aider\",\"agent_session_id\":\"big\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"prompt\":\"hi\"}\n"
     }
   },
   "payload-limit/claude-code/at": {
@@ -13312,7 +13312,11 @@
       "UserPromptSubmit"
     ],
     "stdout": "",
-    "exit": 0
+    "exit": 0,
+    "files": {
+      "root/.trace/daemon.lock": "[0600] ",
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"turn_start\",\"agent\":\"claude-code\",\"agent_session_id\":\"big\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"prompt\":\"hi\"}\n"
+    }
   },
   "payload-limit/codex/at": {
     "args": [
@@ -13334,7 +13338,11 @@
       "UserPromptSubmit"
     ],
     "stdout": "",
-    "exit": 0
+    "exit": 0,
+    "files": {
+      "root/.trace/daemon.lock": "[0600] ",
+      "root/.trace/spool.jsonl": "[0600] {\"kind\":\"turn_start\",\"agent\":\"codex\",\"agent_session_id\":\"big\",\"worktree\":\"{{BASE}}/batch\",\"at\":\"{{NOW}}\",\"prompt\":\"hi\"}\n"
+    }
   },
   "repo-flag/agy/SessionStart": {
     "args": [
