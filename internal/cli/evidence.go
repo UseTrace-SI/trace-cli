@@ -127,10 +127,10 @@ type sharing struct {
 
 func (s *sharing) flags(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&s.rev, "rev", "", revHelp)
-	cmd.Flags().BoolVar(&s.dryRun, "dry-run", false, "show what would be shared and what stays here; share nothing (--json has the exact lines)")
-	cmd.Flags().StringVar(&s.expires, "expires", "", "when the receivers drop it, such as 30d or 12h from now")
-	cmd.Flags().BoolVar(&s.withoutText, "without-text", false, "leave out titles, reasons and names of failed tests")
-	cmd.Flags().BoolVar(&s.again, "again", false, "share anew, with the options given now, what was shared before (without it, that stays as it is)")
+	cmd.Flags().BoolVar(&s.dryRun, "dry-run", false, "preview without sharing. Add --json to inspect each statement")
+	cmd.Flags().StringVar(&s.expires, "expires", "", "when receivers drop newly signed statements, such as 30d or 12h from now")
+	cmd.Flags().BoolVar(&s.withoutText, "without-text", false, "omit titles, reasons and failed test names when signing. Use --again for your earlier statements. Forwarded statements can still contain text")
+	cmd.Flags().BoolVar(&s.again, "again", false, "sign your earlier statements again with the current options. Forwarded statements keep their original signatures and content")
 }
 
 func (s *sharing) options(root, audience string) (o share.Options, err error) {
@@ -174,7 +174,8 @@ func evidenceExportCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var recipients bool
 	cmd := &cobra.Command{Use: "export", Short: "Write the evidence about a change to a file or the standard output", Args: cobra.NoArgs,
 		Long: "Writes one signed statement per line. What is printed or written is exactly what is shared. " +
-			"With --recipients-only, a receiver's Trace keeps the statements and does not pass them on.",
+			"With --recipients-only, a receiver's Trace keeps newly signed statements private. " +
+			"Reused and forwarded statements keep their original audience. Inspect each statement with --dry-run --json.",
 		RunE: func(c *cobra.Command, _ []string) error {
 			src, err := openEvidence(c, *repoPath, true)
 			if err != nil {
@@ -218,7 +219,7 @@ func evidenceExportCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}}
 	s.flags(cmd)
 	cmd.Flags().StringVarP(&out, "out", "o", "", "new file to write")
-	cmd.Flags().BoolVar(&recipients, "recipients-only", false, "mark the statements as given to the readers of the file, who should not pass them on")
+	cmd.Flags().BoolVar(&recipients, "recipients-only", false, "mark newly signed statements for the file's readers only")
 	return cmd
 }
 

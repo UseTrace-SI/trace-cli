@@ -153,11 +153,11 @@ func (s *fakeService) LoadTrails(_ context.Context) ([]TrailItem, []FindingItem,
 func (s *fakeService) LoadSystem(_ context.Context) ([]AgentRow, []ConfigSwitch, string, []DoctorCheck, error) {
 	return nil, nil, "", nil, nil
 }
-func (s *fakeService) SearchUnified(_ context.Context, query, filePath string, _ int) ([]UnifiedResult, string, error) {
+func (s *fakeService) SearchUnified(_ context.Context, _, _ string, _ int) ([]UnifiedResult, string, error) {
 	s.mu.Lock()
 	res := append([]UnifiedResult(nil), s.searchResults...)
 	s.mu.Unlock()
-	return res, "search: " + NonEmpty(filePath, query), nil
+	return res, "", nil
 }
 func (s *fakeService) QueryBrain(_ context.Context, _ string, _ int) (companions.MemoryContext, error) {
 	return companions.MemoryContext{}, nil

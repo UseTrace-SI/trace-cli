@@ -102,7 +102,7 @@ func (c *Client) pullChunked(ctx context.Context, bs *blob.Store, hash string, d
 	}
 	seen := map[blob.Hash]bool{}
 	for _, h := range manifest.Chunks {
-		if !downloadHash.MatchString(string(h)) {
+		if !validDownloadHash(string(h)) {
 			return errors.New("invalid manifest chunk hash")
 		}
 		if seen[h] {

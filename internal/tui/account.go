@@ -87,8 +87,10 @@ func (a *App) accountActions() []accountAction {
 	}
 	if !a.Uninitialized {
 		if !s.Expired {
-			desc := "Everything is uploaded"
-			if s.Pending > 0 {
+			desc := "No history rows waiting"
+			if s.PendingErr != "" {
+				desc = "Pending count unknown"
+			} else if s.Pending > 0 {
 				desc = countOf(s.Pending, "row") + " waiting"
 			}
 			out = append(out, accountAction{"push", "Sync now", desc})

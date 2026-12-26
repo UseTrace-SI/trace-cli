@@ -16,6 +16,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
 	"github.com/UseTrace-SI/trace-cli/internal/id"
+	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	"github.com/UseTrace-SI/trace-cli/internal/oplog"
 	"github.com/UseTrace-SI/trace-cli/internal/policy"
 	"github.com/UseTrace-SI/trace-cli/internal/testreport"
@@ -201,7 +202,7 @@ func trailEvalCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 					tests = "; tests: " + describeCounts(*counts)
 				}
 				if _, err := fmt.Fprintf(c.OutOrStdout(), "Eval %s: %s (exit %d, %dms) at %s%s%s\n",
-					record.Name, record.Status, record.ExitCode, record.DurationMS, shortHead(record.Head), evalInputNote(input), tests); err != nil {
+					record.Name, record.Status, record.ExitCode, record.DurationMS, shortHead(record.Head), evalInputNote(input, e.Redactor.Text(before.ChangedPath)), tests); err != nil {
 					return err
 				}
 			}
@@ -236,10 +237,14 @@ func evalInput(ctx context.Context, dir string, before gitx.WorktreeState, repor
 	return verify.InputClean
 }
 
-func evalInputNote(input verify.Input) string {
+func evalInputNote(input verify.Input, path string) string {
 	switch input {
 	case verify.InputDirty:
-		return " with uncommitted changes"
+		note := " with uncommitted changes"
+		if path != "" && !manifest.SecretPath(path) {
+			note += fmt.Sprintf(" (including %q)", path)
+		}
+		return note + ". Use --isolated to check the committed files"
 	case verify.InputChanged:
 		return "; files changed while it ran"
 	}

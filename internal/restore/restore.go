@@ -1,6 +1,7 @@
 package restore
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"io/fs"
@@ -243,11 +244,11 @@ func ApplyPlannedInStage(target manifest.Manifest, root string, changed []string
 		}
 		jobs = append(jobs, restoreJob{rel: rel, entry: entry, dir: dir, parent: parent, dest: p})
 	}
-	runJob := func(j restoreJob) error {
-		err := writeRestoredFile(bs, j.entry, j.rel, j.dir, j.dest)
+	runJob := func(worker *restoreWorker, j restoreJob) error {
+		err := worker.writeRestoredFile(bs, j.entry, j.rel, j.dir, j.dest)
 		if j.dir != j.parent && platform.IsCrossDevice(err) {
 			// A separately mounted directory requires a temporary sibling.
-			err = writeRestoredFile(bs, j.entry, j.rel, j.parent, j.dest)
+			err = worker.writeRestoredFile(bs, j.entry, j.rel, j.parent, j.dest)
 		}
 		return err
 	}
@@ -259,8 +260,9 @@ func ApplyPlannedInStage(target manifest.Manifest, root string, changed []string
 		workers = 1
 	}
 	if workers == 1 || len(jobs) <= 1 {
+		var worker restoreWorker
 		for _, j := range jobs {
-			if err := runJob(j); err != nil {
+			if err := runJob(&worker, j); err != nil {
 				return nil, err
 			}
 		}
@@ -276,12 +278,13 @@ func ApplyPlannedInStage(target manifest.Manifest, root string, changed []string
 		for range workers {
 			go func() {
 				defer wg.Done()
+				var worker restoreWorker
 				for !failed.Load() {
 					idx := int(next.Add(1) - 1)
 					if idx >= len(jobs) {
 						return
 					}
-					if err := runJob(jobs[idx]); err != nil {
+					if err := runJob(&worker, jobs[idx]); err != nil {
 						errs[idx] = err
 						failed.Store(true)
 						return
@@ -304,20 +307,56 @@ func ApplyPlannedInStage(target manifest.Manifest, root string, changed []string
 	return changed, nil
 }
 
-func writeRestoredFile(bs *blob.Store, entry manifest.Entry, rel, staging, dest string) error {
-	r, err := bs.Get(entry.Hash)
-	if err != nil {
-		return fmt.Errorf("loading %s: %w", rel, err)
+// A worker owns its copy buffer for one restore. Reuse the last small
+// object's bytes only after the blob reader verified them at EOF. Each path
+// still gets a separate temporary file, permissions and atomic replacement.
+type restoreWorker struct {
+	buf      bytes.Buffer
+	verified blob.Hash
+}
+
+const restoreBufferSize = 32 << 10
+
+func (w *restoreWorker) writeRestoredFile(bs *blob.Store, entry manifest.Entry, rel, staging, dest string) error {
+	var stream io.ReadCloser
+	if w.verified == "" || w.verified != entry.Hash {
+		r, err := bs.Get(entry.Hash)
+		if err != nil {
+			return fmt.Errorf("loading %s: %w", rel, err)
+		}
+		defer r.Close()
+		w.verified = ""
+		w.buf.Reset()
+		n, err := w.buf.ReadFrom(io.LimitReader(r, restoreBufferSize))
+		if err != nil {
+			return fmt.Errorf("writing %s: %w", rel, err)
+		}
+		if n < restoreBufferSize {
+			w.verified = entry.Hash
+		} else {
+			// At the limit the blob itself may not have reached EOF yet.
+			stream = r
+		}
 	}
-	defer r.Close()
 	tmp, err := os.CreateTemp(staging, ".trace-restore-*")
 	if err != nil {
 		return fmt.Errorf("creating temporary file for %s: %w", rel, err)
 	}
-	defer os.Remove(tmp.Name())
-	defer tmp.Close()
-	if _, err := io.Copy(tmp, r); err != nil {
+	replaced := false
+	defer func() {
+		if !replaced {
+			tmp.Close()
+			os.Remove(tmp.Name())
+		}
+	}()
+	if _, err := tmp.Write(w.buf.Bytes()); err != nil {
 		return fmt.Errorf("writing %s: %w", rel, err)
+	}
+	if stream != nil {
+		// Hide File.ReadFrom, which would allocate a new buffer for each path.
+		if _, err := io.CopyBuffer(struct{ io.Writer }{tmp}, stream, w.buf.Bytes()); err != nil {
+			return fmt.Errorf("writing %s: %w", rel, err)
+		}
 	}
 	if err := tmp.Chmod(entry.Mode.Perm()); err != nil {
 		return fmt.Errorf("setting mode on %s: %w", rel, err)
@@ -328,5 +367,6 @@ func writeRestoredFile(bs *blob.Store, entry manifest.Entry, rel, staging, dest 
 	if err := platform.ReplaceFile(tmp.Name(), dest); err != nil {
 		return fmt.Errorf("replacing %s: %w", rel, err)
 	}
+	replaced = true
 	return nil
 }

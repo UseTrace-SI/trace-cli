@@ -122,6 +122,7 @@ func (s *cliTUIService) LoadWatermark(_ context.Context) (tui.Watermark, error) 
 	}
 	syncInfo := loadCLISyncInfo(s.root, e)
 	wm.PendingSync = syncInfo.Pending
+	wm.SyncTargetID = syncInfo.TargetID
 	_ = e.Close()
 	// Refresh DB/WAL stat after close so settled checkpoint state stays stable across idle polls.
 	if st, statErr := os.Stat(dbPath); statErr == nil {
@@ -540,7 +541,8 @@ func quickDoctorChecks(root string) []tui.DoctorCheck {
 	return checks
 }
 
-// SearchUnified runs History, Brain, and Graph searches concurrently!
+// SearchUnified returns usable hits even when one source fails. The notice
+// names any sources that could not be searched.
 func (s *cliTUIService) SearchUnified(ctx context.Context, query, filePath string, limit int) ([]tui.UnifiedResult, string, error) {
 	if limit <= 0 {
 		limit = 12
@@ -601,21 +603,27 @@ func (s *cliTUIService) SearchUnified(ctx context.Context, query, filePath strin
 				Symbol: sym.Name,
 			})
 		}
-		results = redactResults(results)
-		return results, formatUnifiedBody(results), nil
+		var issues []string
+		for _, source := range []struct{ name, status string }{{"Brain", out.Brain.Status}, {"Graph", out.Graph.Status}} {
+			if source.status != "ready" {
+				issues = append(issues, source.name+" "+strings.ReplaceAll(source.status, "_", " "))
+			}
+		}
+		return redactResults(results), strings.Join(issues, " · "), nil
 	}
 
 	// Parallel search across History + Brain + Graph!
 	var (
 		wg       sync.WaitGroup
 		histHits []historysearch.Hit
+		histErr  error
 		memSrc   search.Source
 		codeSrc  search.Source
 	)
 	wg.Add(3)
 	go func() {
 		defer wg.Done()
-		histHits, _ = historysearch.Search(e.DB.DB, historysearch.Options{
+		histHits, histErr = historysearch.Search(e.DB.DB, historysearch.Options{
 			Query: query, Limit: limit, Fuzzy: true, Imported: true,
 		})
 	}()
@@ -664,19 +672,16 @@ func (s *cliTUIService) SearchUnified(ctx context.Context, query, filePath strin
 			Symbol: tui.NonEmpty(r.ID, r.Text), // the text can be a whole signature
 		})
 	}
-	results = redactResults(results)
-	return results, formatUnifiedBody(results), nil
-}
-
-func formatUnifiedBody(results []tui.UnifiedResult) string {
-	if len(results) == 0 {
-		return "No matching steps, memories, or symbols found. Try /refresh to update Brain & Graph."
+	var issues []string
+	if histErr != nil {
+		issues = append(issues, "History search failed. "+red.Text(histErr.Error()))
 	}
-	var b strings.Builder
-	for _, r := range results {
-		fmt.Fprintf(&b, "  [%-7s] %s\n", r.Source, r.Title)
+	for _, source := range []search.Source{memSrc, codeSrc} {
+		if source.Status != search.StatusOK {
+			issues = append(issues, source.Reason)
+		}
 	}
-	return strings.TrimRight(b.String(), "\n")
+	return redactResults(results), strings.Join(issues, " · "), nil
 }
 
 func (s *cliTUIService) QueryBrain(ctx context.Context, query string, limit int) (companions.MemoryContext, error) {
@@ -923,6 +928,7 @@ func loadCLISyncInfo(root string, e *engine.Engine) tui.SyncInfo {
 		return info
 	}
 	info.Configured = true
+	info.TargetID = uploadDestination(cfg)
 	info.Endpoint = cfg.Endpoint
 	info.Remote = cfg.Remote
 	info.Mode = cfg.Mode

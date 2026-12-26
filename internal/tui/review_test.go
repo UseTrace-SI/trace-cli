@@ -95,8 +95,11 @@ func TestARunningRewindIsNeverKilled(t *testing.T) {
 
 func TestSlowCommandsEndOnlyWithEsc(t *testing.T) {
 	a, svc := appWithSteps(WsHub, nil)
+	svc.runner.output = "Upload preview: 1 file"
+	_, preview := a.ExecuteSlashCommand("/push")
+	a.Update(preview())
 	svc.runner.blockCh = make(chan struct{})
-	_, push := a.ExecuteSlashCommand("/push")
+	push := pressKeys(a, "y")
 	done := make(chan tea.Msg, 1)
 	go func() { done <- push() }()
 	if _, cmd := a.ExecuteSlashCommand("/doctor"); cmd != nil {
@@ -343,5 +346,142 @@ func TestAFailedEvalIsNeverShownAsPassed(t *testing.T) {
 	a.Evals = []EvalItem{{Name: "tests", Status: "fail", TrailID: "x"}}
 	if view := a.View(); strings.Contains(view, "✓") || !strings.Contains(view, "✗") {
 		t.Error("a failed eval has a check mark")
+	}
+}
+
+func TestUploadsRequireLocalPreviewAndExplicitConsent(t *testing.T) {
+	for _, tc := range []struct {
+		entry, want string
+	}{
+		{"P", "sync push"},
+		{"/push --json", "sync push --json"},
+		{"/sync push", "sync push"},
+		{"/checkpoint push", "sync push"},
+		{"/checkpoints push", "sync push"},
+		{"/--json sync push", "sync push --json"},
+		{"/--json sync", "sync --json"},
+		{"/checkpoint --json push", "sync push --json"},
+		{"/auto-sync on", "sync enable-auto"},
+		{"push", "sync push"},
+		{"auto-on", "sync enable-auto"},
+	} {
+		t.Run(tc.entry, func(t *testing.T) {
+			a, svc := appWithSteps(WsHub, nil)
+			a.Registry = NewCommandRegistry([]CobraCmdMeta{{Path: "sync push"}, {Path: "checkpoint push"}})
+			a.SyncInfo = SyncInfo{Configured: true, Endpoint: "https://trace.example", Remote: "org/project", TargetID: "saved"}
+			svc.runner.output = "Upload preview: 3 files"
+			open := func() {
+				t.Helper()
+				var cmd tea.Cmd
+				switch tc.entry {
+				case "P":
+					a.SwitchWorkspace(WsTimeline)
+					cmd = pressKeys(a, "P")
+				case "push", "auto-on":
+					a.openAccount()
+					_, cmd = a.runAccountAction(tc.entry)
+				default:
+					_, cmd = a.ExecuteSlashCommand(tc.entry)
+				}
+				if cmd == nil {
+					t.Fatal("no preview")
+				}
+				a.Update(cmd())
+				if got, _ := svc.runner.lastCall(); strings.Join(got.Args, " ") != "sync --dry-run" {
+					t.Fatalf("first ran %v", got)
+				}
+				if view := a.View(); a.Overlay != OverlayConfirm || !strings.Contains(view, "3 files") || !strings.Contains(view, "org/project") || strings.Contains(view, "y / enter") {
+					t.Fatalf("wrong preview: %s", view)
+				}
+			}
+			open()
+			if cmd := pressKeys(a, "enter"); cmd != nil || a.Overlay != OverlayConfirm {
+				t.Fatal("Enter confirmed")
+			}
+			if cmd := pressKeys(a, "Y"); cmd != nil || a.Overlay != OverlayConfirm {
+				t.Fatal("the copy shortcut confirmed")
+			}
+			pressKeys(a, "esc")
+			if a.Overlay != OverlayNone || len(svc.runner.calls) != 1 {
+				t.Fatal("cancel did not stop upload")
+			}
+			open()
+			a.SyncInfo.TargetID = "changed" // confirmation must keep the original target
+			push := pressKeys(a, "y")
+			if push == nil {
+				t.Fatal("confirmation did nothing")
+			}
+			result := push().(CmdOutputMsg)
+			got, _ := svc.runner.lastCall()
+			if strings.Join(got.Args, " ") != tc.want+" --expect-destination=saved" || !result.Reload || result.IntoHub != (tc.entry != "P") {
+				t.Errorf("upload: %v, result %+v", got, result)
+			}
+		})
+	}
+}
+
+func TestUploadPreviewsFailClosed(t *testing.T) {
+	a, svc := appWithSteps(WsSync, nil)
+	svc.runner.isErr = true
+	a.Update(pressKeys(a, "P")())
+	if a.Overlay != OverlayNone || !a.ToastErr || pressKeys(a, "y") != nil {
+		t.Fatal("a failed preview allowed an upload")
+	}
+	svc.runner.isErr = false
+	svc.runner.output = "(completed with no output)"
+	a.Update(pressKeys(a, "P")())
+	if a.Overlay != OverlayNone || !a.ToastErr {
+		t.Fatal("an empty preview allowed an upload")
+	}
+	svc.runner.output = "Upload preview: 1 file"
+	late := pressKeys(a, "P")()
+	pressKeys(a, "esc")
+	a.Update(late)
+	if a.Overlay != OverlayNone || a.Busy || pressKeys(a, "y") != nil {
+		t.Fatal("a cancelled preview allowed an upload")
+	}
+	for _, line := range []string{"/push --repo other", "/push --dry-run --dry-run=false", "/--repo elsewhere sync push", "/--json sync --watch", "/--json sync -- pull"} {
+		if _, cmd := a.ExecuteSlashCommand(line); cmd != nil {
+			t.Fatalf("unsafe custom flags accepted: %q", line)
+		}
+	}
+	for _, line := range []string{"/push --dry-run", "/auto-sync off"} {
+		_, cmd := a.ExecuteSlashCommand(line)
+		if _, ok := cmd().(CmdOutputMsg); !ok {
+			t.Fatalf("%s should run directly", line)
+		}
+	}
+}
+
+func TestSearchFailurePreservesWorkingResults(t *testing.T) {
+	a, _ := appWithSteps(WsHub, nil)
+	for _, results := range [][]UnifiedResult{nil, {{Source: "history", Step: 2, Title: "usable result"}}} {
+		a.Update(SearchResultsMsg{Query: "foo", Results: results, Notice: "Graph timed out"})
+		if view := a.View(); !strings.Contains(view, "Graph timed out") || strings.Contains(view, "No matching") {
+			t.Fatalf("search failure hidden: %s", view)
+		}
+	}
+	if view := a.View(); !strings.Contains(view, "usable result") {
+		t.Fatalf("partial result missing: %s", view)
+	}
+	pressKeys(a, "enter")
+	if a.Workspace != WsTimeline || a.selectedStepSeq() != 2 {
+		t.Fatal("partial results were not selectable")
+	}
+}
+
+func TestSearchKeepsSelectionAndIncompleteNoticeInView(t *testing.T) {
+	a, _ := appWithSteps(WsHub, nil)
+	var results []UnifiedResult
+	for i := range 40 {
+		results = append(results, UnifiedResult{Source: "history", Step: int64(i + 1), Title: fmt.Sprintf("result #%02d", i+1)})
+	}
+	a.Update(SearchResultsMsg{Query: "foo", Results: results, Notice: "Brain timed out"})
+	for i := range results {
+		view := a.renderHubStream(60, 7)
+		if !strings.Contains(view, fmt.Sprintf("result #%02d", i+1)) || !strings.Contains(view, "Brain timed out") {
+			t.Fatalf("selected result or warning missing: %s", view)
+		}
+		a.Update(tea.KeyMsg{Type: tea.KeyDown})
 	}
 }

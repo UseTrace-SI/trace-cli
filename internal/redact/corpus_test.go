@@ -118,8 +118,12 @@ func TestProviderPatternsAvoidFalsePositives(t *testing.T) {
 }
 
 // A pattern without literal hints is never tried at all.
-func TestEveryPatternHasHints(t *testing.T) {
+func TestEveryPatternCompilesOnceAndHasHints(t *testing.T) {
 	for _, p := range patterns {
+		// Exercise even the rules whose hints never occur in this corpus.
+		if rx := p.rx(); rx == nil || rx != p.rx() {
+			t.Errorf("pattern %s did not reuse its compiled expression", p.kind)
+		}
 		if len(patternHints[p.kind]) == 0 {
 			t.Errorf("pattern %s has no hints and never runs", p.kind)
 		}

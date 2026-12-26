@@ -15,7 +15,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
@@ -25,10 +24,11 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 	"github.com/UseTrace-SI/trace-cli/internal/store"
+	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 )
 
-var downloadID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
-var downloadHash = regexp.MustCompile(`^[a-f0-9]{64}$`)
+var validDownloadID = textutil.LazyMatcher(`^[A-Za-z0-9_-]{1,128}$`)
+var validDownloadHash = textutil.LazyMatcher(`^[a-f0-9]{64}$`)
 
 var columns = store.HistoryColumns
 
@@ -47,7 +47,7 @@ func applyDownloadedUpdate(db historyWriter, row Row, plain []byte) error {
 	if err := json.Unmarshal(plain, &update); err != nil {
 		return fmt.Errorf("decoding downloaded update: %w", err)
 	}
-	if update.ID != row.ID || !downloadID.MatchString(update.RowID) {
+	if update.ID != row.ID || !validDownloadID(update.RowID) {
 		return errors.New("downloaded update has an invalid ID")
 	}
 	cleaned, err := (redact.Redactor{}).JSON(update.Data)
@@ -213,7 +213,7 @@ func (c *Client) openDownloaded(encoded, salt, aad, passphrase string, ciphers m
 
 func insertDownloaded(db historyWriter, row Row, plain []byte) error {
 	cols, ok := columns[row.Table]
-	if !ok || !downloadID.MatchString(row.ID) {
+	if !ok || !validDownloadID(row.ID) {
 		return errors.New("download contains an invalid row")
 	}
 	if row.Table == "sync_updates" {
@@ -332,7 +332,7 @@ func (c *Client) pullRows(ctx context.Context, db *sql.DB, passphrase string, ci
 				return total, errors.New("sync server returned too many rows")
 			}
 			for _, row := range page.Rows {
-				if row.Table != table || !downloadID.MatchString(row.ID) || row.ID <= after {
+				if row.Table != table || !validDownloadID(row.ID) || row.ID <= after {
 					return total, errors.New("sync server returned an invalid row cursor")
 				}
 				var plain []byte
@@ -412,7 +412,7 @@ func (c *Client) pullBlobs(ctx context.Context, bs *blob.Store, passphrase strin
 			return total, errors.New("sync server returned too many blob hashes")
 		}
 		for _, hash := range page.Hashes {
-			if !downloadHash.MatchString(hash) || hash <= after {
+			if !validDownloadHash(hash) || hash <= after {
 				return total, errors.New("sync server returned an invalid blob cursor")
 			}
 			if readable(bs, blob.Hash(hash)) {

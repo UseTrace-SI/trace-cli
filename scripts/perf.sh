@@ -9,6 +9,9 @@ results=$(go test ./internal/engine ./internal/cli -run '^$' \
   -benchtime=1x -count=3)
 printf '%s\n' "$results"
 
+# Report every timing miss in one run. Incorrect output or missing
+# measurements still stop the run immediately.
+bench_failed=0
 check_benchmark() {
   local name=$1 limit_ns=$2 measured samples
   samples=$(awk -v name="$name" '$1 ~ ("^Benchmark" name "-[0-9]+$") {
@@ -21,7 +24,7 @@ check_benchmark() {
   measured=$(sort -n <<< "$samples" | sed -n '2p')
   if awk -v measured="$measured" -v limit="$limit_ns" 'BEGIN { exit !(measured > limit) }'; then
     echo "$name exceeded ${limit_ns} ns/op: $measured" >&2
-    exit 1
+    bench_failed=1
   fi
 }
 
@@ -65,7 +68,7 @@ fi
 ./bin/trace --repo "$perf_repo" config set session-brief on >/dev/null
 python3 -c 'import sys; open(sys.argv[1], "w").write(("brief line of recorded history " * 3 + "\n") * 66)' "$perf_repo/.trace/brief.md"
 
-python3 - "$perf_repo" <<'PY'
+python3 -u - "$perf_repo" <<'PY'
 import os
 import json
 import subprocess
@@ -73,8 +76,28 @@ import sys
 import time
 
 root = sys.argv[1]
+failures = []
+
+def child_cpu():
+    times = os.times()
+    return times.children_user + times.children_system
+
+def report(label, samples, start_cpu, count):
+    # Child CPU is diagnostic only. Elapsed time includes process startup,
+    # scheduling and I/O and remains the gate the agent experiences.
+    mean_cpu_ms = (child_cpu() - start_cpu) * 1000 / count
+    p95 = sorted(samples)[1]
+    print(f"{label} p95 samples: {', '.join(f'{sample:.2f}' for sample in samples)} ms")
+    print(f"{label} p95 (median of 3 runs): {p95:.2f} ms (target <20 ms), mean child CPU {mean_cpu_ms:.2f} ms")
+    if p95 >= 20:
+        if os.environ.get("TRACE_PERF_HOOK_ADVISORY") == "1":
+            print(f"{label} timing is advisory on this host", file=sys.stderr)
+        else:
+            failures.append(label)
+
 payload = '{"conversationId":"perf-turn","invocationNum":0}\n'
 samples = []
+start_cpu = child_cpu()
 for _ in range(3):
     durations = []
     for _ in range(200):
@@ -87,14 +110,7 @@ for _ in range(3):
             raise SystemExit("hook process failed or changed agent output")
         durations.append((time.perf_counter() - start) * 1000)
     samples.append(sorted(durations)[189])
-p95 = sorted(samples)[1]
-print(f"full hook process p95 samples: {', '.join(f'{sample:.2f}' for sample in samples)} ms")
-print(f"full hook process p95 (median of 3 runs): {p95:.2f} ms (target <20 ms)")
-if p95 >= 20:
-    if os.environ.get("TRACE_PERF_HOOK_ADVISORY") == "1":
-        print("hosted macOS VM hook process timing is advisory", file=sys.stderr)
-    else:
-        raise SystemExit("full hook process exceeded 20 ms p95")
+report("full hook process", samples, start_cpu, 600)
 
 # Exercise the payload-based global routing and multi-event batch paths too.
 cases = [
@@ -112,6 +128,7 @@ cases = [
 ]
 for label, agent, hook_event, body, expected in cases:
     samples = []
+    start_cpu = child_cpu()
     for _ in range(3):
         durations = []
         for _ in range(100):
@@ -124,11 +141,8 @@ for label, agent, hook_event, body, expected in cases:
                 raise SystemExit(f"{label} hook failed or changed agent output")
             durations.append((time.perf_counter() - start) * 1000)
         samples.append(sorted(durations)[94])
-    p95 = sorted(samples)[1]
-    print(f"{label} hook p95 samples: {', '.join(f'{sample:.2f}' for sample in samples)} ms")
-    if p95 >= 20:
-        if os.environ.get("TRACE_PERF_HOOK_ADVISORY") == "1":
-            print(f"{label} timing is advisory on this host", file=sys.stderr)
-        else:
-            raise SystemExit(f"{label} hook exceeded 20 ms p95")
+    report(f"{label} hook", samples, start_cpu, 300)
+if failures:
+    raise SystemExit("20 ms p95 limit missed: " + ", ".join(failures))
 PY
+exit "$bench_failed"

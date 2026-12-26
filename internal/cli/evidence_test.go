@@ -680,6 +680,41 @@ func TestEvidenceThatCannotBeRead(t *testing.T) {
 	}
 }
 
+func TestEvidenceWithoutText(t *testing.T) {
+	ada, ben := newTeam(t)
+	ada.finds("f1", "charges twice", "billing/retry.go", ada.head())
+	ada.must("evidence", "push")
+	ben.must("evidence", "fetch")
+
+	finding := func(m member, flags ...string) evidence.Signed {
+		t.Helper()
+		for _, s := range statements(t, m.must(append([]string{"evidence", "export"}, flags...)...)) {
+			if s.Finding != nil {
+				return s
+			}
+		}
+		t.Fatal("missing signed finding")
+		return evidence.Signed{}
+	}
+
+	reused := finding(ada, "--without-text", "--recipients-only")
+	if reused.Finding.Title != "charges twice" || reused.Audience != evidence.ForRepository {
+		t.Fatalf("expected the original repository statement, got %s", reused.Line)
+	}
+	updated := finding(ada, "--without-text", "--recipients-only", "--again")
+	if updated.Finding.Title != "" || !slices.Contains(updated.Withheld, "title") || updated.Audience != evidence.ForRecipients {
+		t.Errorf("expected a new signature with the title withheld, got %s", updated.Line)
+	}
+	forwarded := finding(ben, "--without-text", "--recipients-only", "--again")
+	if !bytes.Equal(forwarded.Line, reused.Line) {
+		t.Errorf("expected forwarding to preserve the signed statement, got %s", forwarded.Line)
+	}
+	for _, sub := range []string{"push", "export"} {
+		help := strings.Join(strings.Fields(ada.must("evidence", sub, "--help")), " ")
+		wantText(t, help, "Use --again for your earlier statements", "Forwarded statements can still contain text")
+	}
+}
+
 func TestSharingOptions(t *testing.T) {
 	ada, ben := newTeam(t)
 	head := ada.head()

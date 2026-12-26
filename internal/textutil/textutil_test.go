@@ -103,3 +103,15 @@ func TestIntent(t *testing.T) {
 		}
 	}
 }
+
+func TestLazyMatcher(t *testing.T) {
+	match := LazyMatcher(`^[A-Za-z0-9_-]{1,128}$`)
+	for _, s := range []string{"", "a/b", "a\\b", "é", "a\n", strings.Repeat("a", 129)} {
+		if match(s) {
+			t.Errorf("unexpected match for %q", s)
+		}
+	}
+	if !match("aA-1_") || !match(strings.Repeat("a", 128)) {
+		t.Fatal("valid ID rejected")
+	}
+}

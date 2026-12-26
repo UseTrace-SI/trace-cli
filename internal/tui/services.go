@@ -52,6 +52,7 @@ type ActiveAgent struct {
 
 // SyncInfo summarizes cloud sync, authentication, and daemon state.
 type SyncInfo struct {
+	TargetID   string // opaque identifier for the saved endpoint, project, mode and connection
 	Configured bool
 	Endpoint   string
 	Remote     string
@@ -194,6 +195,7 @@ type RewindPreview struct {
 // Watermark captures lightweight DB and file-state version markers so background
 // ticks avoid full reloads and directory walks when nothing has changed.
 type Watermark struct {
+	SyncTargetID  string
 	DataVersion   int64
 	DBModTime     int64
 	DBSize        int64
@@ -249,6 +251,7 @@ type StreamEntry struct {
 	Meta    string
 	Body    string
 	IsErr   bool
+	Notice  string
 	Results []UnifiedResult
 }
 
@@ -262,7 +265,7 @@ type RunResult struct {
 	ElapsedMs int64
 }
 
-// Runner executes Trace CLI, companion binaries, and sandboxed shell commands
+// Runner executes Trace CLI, companion binaries, and system shell commands
 // with process-group isolation, output caps, redaction, and cancellation.
 type Runner interface {
 	RunBinary(ctx context.Context, root, binary string, args []string) RunResult
@@ -288,7 +291,7 @@ type Service interface {
 	LoadTrails(ctx context.Context) ([]TrailItem, []FindingItem, []EvalItem, error)
 	LoadSystem(ctx context.Context) ([]AgentRow, []ConfigSwitch, string, []DoctorCheck, error)
 
-	SearchUnified(ctx context.Context, query, filePath string, limit int) ([]UnifiedResult, string, error)
+	SearchUnified(ctx context.Context, query, filePath string, limit int) (results []UnifiedResult, notice string, err error)
 	QueryBrain(ctx context.Context, query string, limit int) (companions.MemoryContext, error)
 	QueryGraph(ctx context.Context, query string, limit int) (companions.CodeContext, error)
 	PreviewRewind(ctx context.Context, seq int64, codeOnly, undo bool) (RewindPreview, error)

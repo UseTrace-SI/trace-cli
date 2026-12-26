@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
@@ -543,6 +544,28 @@ func loginCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	return cmd
 }
 
+// uploadDestination binds a terminal confirmation to one repository, login
+// and sync mode. The child process receives no connection details in argv.
+func uploadDestination(cfg syncclient.Config) string {
+	fields := []string{cfg.Endpoint, cfg.Remote, cfg.Mode, cfg.ConnectionID, cfg.CredentialKey(), cfg.ClientID}
+	return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%q", fields)))
+}
+
+func addUploadGuard(cmd *cobra.Command) {
+	cmd.Flags().String("expect-destination", "", "destination shown in the terminal UI")
+	_ = cmd.Flags().MarkHidden("expect-destination")
+}
+
+func checkUploadDestination(c *cobra.Command, cfg syncclient.Config) error {
+	if c.Flags().Changed("expect-destination") {
+		expected, err := c.Flags().GetString("expect-destination")
+		if err != nil || expected != uploadDestination(cfg) {
+			return errors.New("sync destination changed. Check the connection and preview again")
+		}
+	}
+	return nil
+}
+
 func syncCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var watch, dryRun bool
 	cmd := &cobra.Command{Use: "sync", Short: "Upload local history after login", RunE: func(c *cobra.Command, _ []string) error {
@@ -556,6 +579,9 @@ func syncCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		cfg, err := readSyncConfig(root)
 		if err != nil {
 			return syncLoginError(err)
+		}
+		if err := checkUploadDestination(c, cfg); err != nil {
+			return err
 		}
 		tokenProvider, err := syncTokenProvider(cfg)
 		if err != nil {
@@ -611,16 +637,20 @@ func syncCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			}
 		}
 	}}
+	addUploadGuard(cmd)
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "preview uploads without sending data")
 	cmd.Flags().BoolVar(&watch, "watch", false, "sync every 15 seconds until interrupted")
 	for _, name := range []string{"enable-auto", "disable-auto"} {
-		cmd.AddCommand(&cobra.Command{Use: name, Short: "Control background uploads for this project", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
+		toggle := &cobra.Command{Use: name, Short: "Control background uploads for this project", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
 			root, err := initializedRoot(*repoPath)
 			if err != nil {
 				return err
 			}
 			cfg, err := readSyncConfig(root)
 			if err != nil {
+				return err
+			}
+			if err := checkUploadDestination(c, cfg); err != nil {
 				return err
 			}
 			previous := cfg.AutoSync
@@ -646,7 +676,11 @@ func syncCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			}
 			_, err = fmt.Fprintf(c.OutOrStdout(), "Automatic sync for this project: %t. Run trace sync to upload immediately.\n", cfg.AutoSync)
 			return err
-		}})
+		}}
+		if name == "enable-auto" {
+			addUploadGuard(toggle)
+		}
+		cmd.AddCommand(toggle)
 	}
 
 	cmd.AddCommand(syncPushCommand(repoPath, jsonOutput))
@@ -672,6 +706,9 @@ func syncPushCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			cfg, err := readSyncConfig(root)
 			if err != nil {
 				return syncLoginError(err)
+			}
+			if err := checkUploadDestination(c, cfg); err != nil {
+				return err
 			}
 			tokenProvider, err := syncTokenProvider(cfg)
 			if err != nil {
@@ -716,6 +753,7 @@ func syncPushCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return err
 		},
 	}
+	addUploadGuard(cmd)
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "preview uploads without sending data")
 	return cmd
 }

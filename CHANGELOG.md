@@ -64,9 +64,11 @@ flags and file formats.
   findings and what became of them, how checks ended, how many lines came from
   which agent, and decisions with their reasons. Signed statements travel as Git
   notes in the repository's own remote, or in a file. Prompts, messages, code and
-  commands stay on your computer, `--dry-run` shows the exact lines first, and
-  `no-share GLOB` in `.trace-policy` keeps files out. A closing from a computer
-  that was offline cannot hide a newer report. `trace verify` counts the open
+  commands stay on your computer, `--dry-run --json` shows the statements first,
+  and `no-share GLOB` in `.trace-policy` keeps files out. Help explains why
+  reused and forwarded statements may retain text with `--without-text`.
+  A closing from a computer that was offline cannot hide a newer report.
+  `trace verify` counts the open
   findings that teammates shared. See [sharing review evidence](docs/evidence.md).
 - **`trace trail finding reopen`**, and `--reason` for `resolve` and `dismiss`.
   `trace trail finding show` prints a finding's whole history with the commit at
@@ -92,6 +94,25 @@ flags and file formats.
 
 ### Changed
 
+- A session hook can recognize an active recorder by the startup lock
+  without opening an extra socket connection. Cloud validation patterns
+  compile when the corresponding command first uses them.
+- Hooks do less work at startup. Credential patterns compile on the first
+  possible match and command-specific validators compile on first use.
+- For a file restored to an exact earlier state, `trace why` can stop
+  reading history at the first occurrence of that state. Historical queries
+  keep their cutoff. Rewind reuses copy buffers and verified small blobs
+  across consecutive writes by the same worker.
+- `make perf` reports all four hook timings and mean child CPU time even
+  when another timing exceeds its limit. The elapsed-time limits still apply.
+- The terminal UI previews history locally before a manual push or turning on
+  background uploads for a project. Press `y` to confirm. The preview flags
+  every path that shares a file version containing a possible credential.
+  A changed destination requires a new confirmation.
+- Home search identifies unavailable or failed sources and keeps results from
+  other sources selectable.
+- `trace trail eval` can now show a sample uncommitted path in its local text
+  output and suggests `--isolated` to check the commit.
 - **The cost in `trace report` is the cost of the change.** It used to add up
   every turn from a week before the first commit, including other work.
   `usd_per_commit` and `usd_per_ai_line` now divide the cost of the turns that
@@ -141,6 +162,11 @@ flags and file formats.
 
 ### Fixed
 
+- A stale spool marker no longer prevents the recorder from restarting.
+  When the socket probe fails, `trace status` also checks for an active
+  recorder that accepts events through the durable spool.
+- A Go test whose package is unknown can no longer inherit the result of an
+  unrelated JUnit test with the same name and an empty suite or class.
 - **A file of more than 4 MiB written by an agent was not credited to it.** The
   agent sends the content with the event, and the event was dropped. Trace now
   shortens long texts in such an event and keeps its session, tool and path. Of

@@ -134,6 +134,35 @@ func TestWalkAttribution(t *testing.T) {
 	}
 }
 
+func TestWalkRepeatedStateKeepsOtherRevisionsAvailable(t *testing.T) {
+	// A checkout or rewind can return to an earlier state. The two edits
+	// share a millisecond, so their IDs have to break the tie in both orders.
+	db, bs := historyFixture(t, nil, []recordedOp{
+		{"first", "base\n", "first\n", 1},
+		{"second", "first\n", "second\n", 1},
+		{"", "second\n", "first\n", 2},
+	})
+	w := newWalker(db, bs, "")
+	changes, err := w.changesThrough("f.go", contentHash("first\n"))
+	if err != nil || len(changes) != 1 || changes[0].turnID != "first" {
+		t.Fatalf("expected only the earliest edit to this state: %v, %v", changes, err)
+	}
+	for _, tc := range []struct {
+		current string
+		cutoff  int64
+		want    string
+	}{
+		{"first\n", 0, "first"},
+		{"second\n", 1, "second"},
+		{"first\n", 0, "first"}, // same result with a cached full history
+	} {
+		got, err := w.walk("f.go", tc.current, []int{1}, tc.cutoff, false)
+		if err != nil || len(got) != 1 || got[0].turnID != tc.want || got[0].confidence != Exact {
+			t.Errorf("walk(%q, %d) = %+v, %v, want %s", tc.current, tc.cutoff, got, err, tc.want)
+		}
+	}
+}
+
 func TestWalkRejectsLinesOutsideText(t *testing.T) {
 	db, bs := historyFixture(t, nil, []recordedOp{{"t1", "a\n", "a\nb\n", 1}})
 	verdicts, err := newWalker(db, bs, "").walk("f.go", "a\nb\n", []int{0, 3, 2}, 0, false)

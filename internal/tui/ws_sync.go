@@ -57,8 +57,8 @@ func (a *App) renderSync(width, height int) string {
 	fmt.Fprintf(&b, "  Git Notes    %s   [w] write · [N] push · [V] verify\n", notesStatus)
 
 	b.WriteString("\n" + th.Title.Render("Quick Actions") + "\n\n")
-	b.WriteString("  " + th.Key.Render("[P]") + " /push          Refresh context and upload local history now\n")
-	b.WriteString("  " + th.Key.Render("[p]") + " /sync-preview  Audit exact files & redaction before uploading\n")
+	b.WriteString("  " + th.Key.Render("[P]") + " /push          Review local history before uploading\n")
+	b.WriteString("  " + th.Key.Render("[p]") + " /sync-preview  Preview upload counts and possible secrets\n")
 	b.WriteString("  " + th.Key.Render("[u]") + " /pull          Recover synced history into a fresh checkout (form)\n")
 	b.WriteString("  " + th.Key.Render("[a]") + " /auto-sync     Toggle background uploads for this project\n")
 	b.WriteString("  " + th.Key.Render("[v]") + " /whoami        Verify live token & device with server\n")

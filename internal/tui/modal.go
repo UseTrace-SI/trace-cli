@@ -28,6 +28,8 @@ type ConfirmModal struct {
 	Body        string
 	ConfirmCmd  string
 	ConfirmArgs []string
+	Upload      bool // require an explicit y, never Enter
+	IntoHub     bool
 	Reload      bool
 }
 
@@ -71,7 +73,11 @@ func (a *App) RenderOverlay(width, height int) string {
 		}
 		content, clamped, _ := RenderWrappedViewport(a.Confirm.Body, a.OverlayScroll, innerW, max(3, innerH-3))
 		a.OverlayScroll = clamped
-		actions := th.Key.Render("[y / enter]") + " confirm   " + th.Key.Render("[n / esc]") + " cancel"
+		yes := "[y / enter]"
+		if a.Confirm.Upload {
+			yes = "[y]"
+		}
+		actions := th.Key.Render(yes) + " confirm   " + th.Key.Render("[n / esc]") + " cancel"
 		body := th.Title.Render(a.Confirm.Title) + "\n\n" + content + "\n\n" + actions
 		return th.PanelFocus.Width(width - 2).Height(height).Render(body)
 

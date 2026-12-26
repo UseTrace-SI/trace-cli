@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
@@ -126,16 +127,24 @@ func (w *walker) text(hash string) (cachedText, error) {
 }
 
 func (w *walker) fileChanges(file string) ([]change, error) {
+	return w.changesThrough(file, "")
+}
+
+// changesThrough reads oldest first so a return to an exact file state can
+// stop at its first occurrence. The walk starts there and never consults
+// newer edits. Read the full history for callers that need every change.
+func (w *walker) changesThrough(file, hash string) ([]change, error) {
 	if changes, ok := w.changes[file]; ok {
 		return changes, nil
 	}
 	rows, err := w.db.Query(`SELECT id,before_hash,after_hash,COALESCE(turn_id,''),at,COALESCE(detail,''),COALESCE(start_line,0),COALESCE(end_line,0),source,kind,
 			source='`+SourceWatcher+`' AND EXISTS(SELECT 1 FROM ops r WHERE r.turn_id=ops.turn_id AND r.path=ops.path AND r.source='`+SourceTool+`')
-		FROM ops WHERE path=? AND (before_hash IS NOT NULL OR after_hash IS NOT NULL) ORDER BY at DESC,id DESC`, file)
+		FROM ops WHERE path=? AND (before_hash IS NOT NULL OR after_hash IS NOT NULL) ORDER BY at,id`, file)
 	if err != nil {
 		return nil, fmt.Errorf("querying file history: %w", err)
 	}
 	var changes []change
+	complete := true
 	for rows.Next() {
 		ch := change{path: file}
 		var before, after sql.NullString
@@ -145,11 +154,18 @@ func (w *walker) fileChanges(file string) ([]change, error) {
 		}
 		ch.before, ch.after = before.String, after.String
 		changes = append(changes, ch)
+		if hash != "" && (ch.before == hash || ch.after == hash) {
+			complete = false
+			break
+		}
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return nil, err
 	}
-	w.changes[file] = changes
+	slices.Reverse(changes) // the walk and TurnEdit both expect newest first
+	if complete {
+		w.changes[file] = changes
+	}
 	return changes, nil
 }
 
@@ -192,7 +208,14 @@ func (w *walker) walk(file, text string, lines []int, cutoff int64, all bool) ([
 
 // walkFrom is walk after following a number of renames.
 func (w *walker) walkFrom(file, text string, lines []int, cutoff int64, depth int, all bool) ([]verdict, error) {
-	recorded, err := w.fileChanges(file)
+	current, currentHash := text, contentHash(text)
+	// Historical queries often visit the same file at many different commits.
+	// Keep one complete timeline for them, independent of the working copy.
+	stopAt := currentHash
+	if cutoff > 0 {
+		stopAt = ""
+	}
+	recorded, err := w.changesThrough(file, stopAt)
 	if err != nil {
 		return nil, err
 	}
@@ -233,7 +256,6 @@ func (w *walker) walkFrom(file, text string, lines []int, cutoff int64, depth in
 		state[k] = nil
 		open--
 	}
-	current, currentHash := text, contentHash(text)
 	for i := 0; i < len(changes) && open > 0; {
 		if at, ok := oldest[currentHash]; ok && at >= i {
 			if changes[at].after == currentHash {

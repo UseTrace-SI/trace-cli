@@ -18,6 +18,7 @@ import (
 
 	"github.com/UseTrace-SI/trace-cli/internal/agenttest"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
+	"github.com/UseTrace-SI/trace-cli/internal/store"
 )
 
 // trouble is one thing that can happen while an agent works. play is one or
@@ -576,6 +577,26 @@ func (w *world) unwatched() string {
 	return strings.TrimSuffix(strings.Replace(unreported(w.dead...), "unreported", "unwatched", 1), " ")
 }
 
+// emptyWorldDB performs the store's migrations once for the matrix. Close
+// the last connection before copying so SQLite checkpoints its WAL. Each
+// world gets a separate file before it records its own baseline.
+func emptyWorldDB(t *testing.T) []byte {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "trace.db")
+	db, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
 // TestHandoffMatrix passes work from one agent to the other and back, in all
 // combinations and amid all the trouble above. Every run is the same each time
 // its number is given in TRACE_MATRIX_SEED.
@@ -589,6 +610,7 @@ func TestHandoffMatrix(t *testing.T) {
 	}
 	only := os.Getenv("TRACE_MATRIX_SEED")
 	isolateWorld(t)
+	emptyDB := emptyWorldDB(t)
 	bin := t.TempDir()
 	for _, program := range []string{"claude", "codex", "agent"} {
 		// It leaves what it was started with in the worktree it works in.
@@ -611,7 +633,7 @@ func TestHandoffMatrix(t *testing.T) {
 					}
 					t.Run(strconv.Itoa(run), func(t *testing.T) {
 						t.Parallel()
-						handOff(t, run, first, second)
+						handOff(t, run, first, second, emptyDB)
 					})
 				}
 			})
@@ -696,8 +718,8 @@ const (
 	todo     = "handle the errors of the parser"
 )
 
-func handOff(t *testing.T, run int, first, second string) {
-	w := newWorld(t, uint64(run))
+func handOff(t *testing.T, run int, first, second string, emptyDB []byte) {
+	w := newWorldWithDB(t, uint64(run), emptyDB)
 	s := w.session(first)
 	s.ask(fmt.Sprintf("Build part %d. Keep the public API as it is.", run))
 	s.edit("main.go")

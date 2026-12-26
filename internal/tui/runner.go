@@ -20,7 +20,7 @@ import (
 const (
 	// MaxCommandOutputBytes caps CLI and companion subprocess output (256 KiB).
 	MaxCommandOutputBytes = 256 * 1024
-	// MaxShellOutputBytes caps sandboxed !shell output (64 KiB).
+	// MaxShellOutputBytes caps !shell output (64 KiB).
 	MaxShellOutputBytes = 64 * 1024
 	// DefaultCommandTimeout bounds CLI / companion invocations.
 	DefaultCommandTimeout = 30 * time.Second
@@ -187,7 +187,7 @@ func SplitShellWords(s string) ([]string, error) {
 	return args, nil
 }
 
-// SafeRunner runs Trace CLI, companion binaries, and sandboxed shell commands
+// SafeRunner runs Trace CLI, companion binaries, and system shell commands
 // with companions.Program resolution, process-group isolation, output capping,
 // secret redaction, and clean context cancellation.
 type SafeRunner struct {
@@ -292,6 +292,10 @@ func (r *SafeRunner) RunBinary(ctx context.Context, root, binary string, fields 
 	}
 
 	args = append(args, fields...)
+	// Keep the internal destination check out of the displayed command.
+	if binary == "" && strings.HasPrefix(fields[len(fields)-1], "--expect-destination=") {
+		fields = fields[:len(fields)-1]
+	}
 	title := (redact.Redactor{}).Text(titlePrefix + " " + strings.Join(fields, " "))
 
 	timeout := r.cmdTimeout()
@@ -311,8 +315,8 @@ func (r *SafeRunner) RunBinary(ctx context.Context, root, binary string, fields 
 	return r.execGrouped(ctx, runCtx, cmd, title, r.cmdLimit(), start)
 }
 
-// RunShell executes a shell command via platform.ShellCommand inside an isolated
-// process group, capping output at 64 KiB and redacting all secrets.
+// RunShell uses the user's permissions. The separate process group supports
+// cancellation. Redaction of the captured output is best effort.
 func (r *SafeRunner) RunShell(ctx context.Context, root, cmdLine string) RunResult {
 	start := time.Now()
 	title := (redact.Redactor{}).Text("!" + cmdLine)

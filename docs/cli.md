@@ -677,7 +677,11 @@ pass for each on exactly the current commit. It also requires the
 `require-check` rules of `.trace-policy`, read from the commit the branch
 started from. `trail eval` records whether the files matched the commit, and
 a strict gate refuses a pass from a modified working tree or one whose files
-changed during the run. `trail eval --isolated` runs the command in a temporary
+changed during the run. For uncommitted changes, local text output shows a
+sample path when available, for example an untracked `.mcp.json` created by
+`trace init`. This diagnostic stays out of the saved eval and JSON. Trace
+omits paths matching its built-in credential file rules.
+`trail eval --isolated` runs the command in a temporary
 checkout of the commit instead; ignored files such as installed packages are
 not in it. The [states](#verify-a-change) are the same as in `trace verify`.
 

@@ -6,13 +6,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	traceexport "github.com/UseTrace-SI/trace-cli/internal/export"
 	traceotel "github.com/UseTrace-SI/trace-cli/internal/otel"
+	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 	"github.com/spf13/cobra"
 )
 
@@ -190,7 +190,7 @@ func writePrivateFile(out string, write func(io.Writer) error) error {
 	return os.Rename(tmp.Name(), out)
 }
 
-var safeSessionID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+var safeSessionID = textutil.LazyMatcher(`^[A-Za-z0-9_-]{1,128}$`)
 
 // exportMarkdown writes one redacted Markdown file per session into dir.
 func exportMarkdown(c *cobra.Command, repoPath, dir, session string, jsonOutput bool) error {
@@ -223,7 +223,7 @@ func exportMarkdown(c *cobra.Command, repoPath, dir, session string, jsonOutput 
 		}
 	}
 	for _, id := range sessions {
-		if !safeSessionID.MatchString(id) {
+		if !safeSessionID(id) {
 			return fmt.Errorf("invalid session ID %q", id)
 		}
 		text, err := traceexport.SessionMarkdown(e.DB, root, id)
@@ -264,7 +264,7 @@ func exportPRMarkdown(c *cobra.Command, repoPath, out, session string, jsonOutpu
 			return fmt.Errorf("no sessions recorded")
 		}
 	}
-	if !safeSessionID.MatchString(session) {
+	if !safeSessionID(session) {
 		return fmt.Errorf("invalid session ID %q", session)
 	}
 	text, err := traceexport.SessionPRMarkdown(e.DB, root, session)

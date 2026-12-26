@@ -139,7 +139,7 @@ func defaultNativeCommands() []CommandSpec {
 		{Name: "/trail review", Usage: "/trail review [id]", Category: "trails", Desc: "Attach multi-agent review findings to active trail", Keywords: []string{"pr", "findings"}, Tier: TierNative, ActionID: "trail-review"},
 		{Name: "/trail gate", Usage: "/trail gate [id]", Category: "trails", Desc: "Check release gate & open findings on active trail", Keywords: []string{"check", "ci", "merge"}, Tier: TierNative, ActionID: "trail-gate"},
 		{Name: "/trail stack", Usage: "/trail stack [id]", Category: "trails", Desc: "Inspect commit stack for active trail", Keywords: []string{"pr", "commits"}, Tier: TierNative, ActionID: "trail-stack"},
-		{Name: "/push", Usage: "/push", Category: "sync", Desc: "Refresh context and upload local history now", Keywords: []string{"upload", "sync"}, Tier: TierNative, ActionID: "push"},
+		{Name: "/push", Usage: "/push", Category: "sync", Desc: "Review local history before uploading", Keywords: []string{"upload", "sync"}, Tier: TierNative, ActionID: "push"},
 		{Name: "/pull", Usage: "/pull [dir]", Category: "sync", Desc: "Recover synced history into a fresh checkout", Keywords: []string{"download", "recover", "clone"}, Tier: TierNative, Badge: "[form]", ActionID: "pull"},
 		{Name: "/rewind", Usage: "/rewind [step]", Category: "history", Desc: "Preview safe dry-run rewind (requires --expect-plan)", Keywords: []string{"rollback", "revert", "restore"}, Tier: TierNative, Badge: "[form]", ActionID: "rewind"},
 		{Name: "/rewind-code", Usage: "/rewind-code [step]", Category: "history", Desc: "Preview decoupled code-only rewind (preserves chat)", Keywords: []string{"rollback", "code"}, Tier: TierNative, ActionID: "rewind-code"},
@@ -154,7 +154,7 @@ func defaultNativeCommands() []CommandSpec {
 		{Name: "/clear", Usage: "/clear", Category: "view", Desc: "Clear active filter, stream, and notifications", Keywords: []string{"reset"}, Tier: TierNative, ActionID: "clear"},
 
 		// Sync, Auth & Notes
-		{Name: "/sync-preview", Usage: "/sync-preview", Category: "sync", Desc: "Preview upload scope & redaction (dry-run)", Keywords: []string{"dry-run", "audit"}, Tier: TierNative, ActionID: "sync-preview"},
+		{Name: "/sync-preview", Usage: "/sync-preview", Category: "sync", Desc: "Preview upload counts and possible secrets", Keywords: []string{"dry-run", "audit"}, Tier: TierNative, ActionID: "sync-preview"},
 		{Name: "/auto-sync", Usage: "/auto-sync on|off", Category: "sync", Desc: "Enable or disable background uploads for this repo", Keywords: []string{"background"}, Tier: TierNative, ActionID: "auto-sync"},
 		{Name: "/whoami", Usage: "/whoami", Category: "auth", Desc: "Verify live connection, device, and token expiry", Keywords: []string{"auth", "status", "account"}, Tier: TierNative, ActionID: "whoami"},
 		{Name: "/logout", Usage: "/logout", Category: "auth", Desc: "Sign out and revoke this computer's access", Keywords: []string{"signout", "disconnect"}, Tier: TierNative, ActionID: "logout"},

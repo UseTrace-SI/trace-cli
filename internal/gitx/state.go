@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 )
 
 // WorktreeState describes the files a command run in root would read.
@@ -20,6 +22,8 @@ type WorktreeState struct {
 	Clean bool
 	// Fingerprint changes when Head, a tracked file or an untracked file does.
 	Fingerprint string
+	// ChangedPath is one example for local diagnostics. Never persist it.
+	ChangedPath string
 }
 
 // ReadWorktreeState reads the state without writing to the repository. The
@@ -47,6 +51,7 @@ func ReadWorktreeState(ctx context.Context, root string, ignore ...string) (Work
 	}
 	s.Clean = strings.Trim(status, "\x00\n ") == ""
 	if !s.Clean {
+		s.ChangedPath = firstChangedPath(status)
 		io.WriteString(h, status)
 		diff, err := run("diff", "--no-ext-diff", "--no-textconv", "--binary", diffBase, "--")
 		if err != nil {
@@ -67,6 +72,30 @@ func ReadWorktreeState(ctx context.Context, root string, ignore ...string) (Work
 	return s, nil
 }
 
+// firstChangedPath reads the first porcelain v2 record. With -z the path is
+// literal, including spaces, and a rename lists its new path first.
+func firstChangedPath(status string) string {
+	record, _, _ := strings.Cut(status, "\x00")
+	kind, _, _ := strings.Cut(record, " ")
+	var fields int
+	switch kind {
+	case "?":
+		fields = 1
+	case "1":
+		fields = 8
+	case "2":
+		fields = 9
+	case "u":
+		fields = 10
+	default:
+		return ""
+	}
+	for range fields {
+		_, record, _ = strings.Cut(record, " ")
+	}
+	return strings.Clone(record)
+}
+
 // maxHashedUntracked bounds the content read for one untracked file; a larger
 // one is identified by its size and modification time.
 const maxHashedUntracked = 16 << 20
@@ -79,7 +108,7 @@ func hashUntracked(h io.Writer, root, name string) {
 		return
 	}
 	fmt.Fprintf(h, "\x00%s %s %d ", name, info.Mode(), info.Size())
-	if !info.Mode().IsRegular() || info.Size() > maxHashedUntracked {
+	if !info.Mode().IsRegular() || info.Size() > maxHashedUntracked || manifest.SecretPath(name) {
 		fmt.Fprintf(h, "%d", info.ModTime().UnixNano())
 		return
 	}

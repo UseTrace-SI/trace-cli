@@ -28,7 +28,7 @@ func TestReadWorktreeState(t *testing.T) {
 		return s
 	}
 	write("a.txt", "one\n")
-	if s := read(); s.Clean || s.Head != "" {
+	if s := read(); s.Clean || s.Head != "" || s.ChangedPath != "a.txt" {
 		t.Fatalf("before the first commit: %+v", s)
 	}
 	write(".gitignore", "out/\n")
@@ -77,7 +77,7 @@ func TestReadWorktreeState(t *testing.T) {
 	without := named(odd)
 	write(odd, "k")
 	write("report.xml", "<a/>")
-	if s := named("report.xml", odd); s != without || s.Clean {
+	if s := named("report.xml", odd); s != without || s.Clean || s.ChangedPath != "a.txt" {
 		t.Fatalf("ignored files count: %+v, want %+v", s, without)
 	}
 	if named("report.xml") == without || named("a.txt", "file", odd, "report.xml") != without {
@@ -195,6 +195,20 @@ func TestFilesAt(t *testing.T) {
 	for _, rev := range []string{"HEAD", "", "--help", strings.Repeat("0", 40)} {
 		if got, err := FilesAt(t.Context(), root, rev); err == nil {
 			t.Errorf("%q gave %q", rev, got)
+		}
+	}
+}
+
+func TestFirstChangedPath(t *testing.T) {
+	for status, want := range map[string]string{
+		"?  new file\x00": " new file",
+		"1 .M N... 100644 100644 100644 ab cd a file.go\x00":              "a file.go",
+		"2 R. N... 100644 100644 100644 ab cd R100 dest.go\x00old.go\x00": "dest.go",
+		"u UU N... 100644 100644 100644 100644 ab cd ef conflict.go\x00":  "conflict.go",
+		"bad": "",
+	} {
+		if got := firstChangedPath(status); got != want {
+			t.Errorf("%q: %q, want %q", status, got, want)
 		}
 	}
 }

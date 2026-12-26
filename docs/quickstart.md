@@ -2,8 +2,7 @@
 
 This guide takes you from an installed `trace` to your first recorded agent
 turn, a line explanation and a safe rewind. It needs macOS or Linux, Git and a
-coding agent; the examples use Claude Code and Codex, the two
-[verified integrations](status.md#agent-integrations). No account is needed.
+coding agent. The examples use Claude Code and Codex. No account is needed.
 
 If `trace version` does not work yet, follow [install](install.md) first.
 
@@ -25,8 +24,10 @@ installs the agent's project integration, registers the read-only
 
 Without `--agent`, `trace init` selects Claude Code. Repeat `trace init`, or
 use `trace agent add NAME`, to record more than one agent in the same
-repository. [Agent integrations](agents.md) lists every `--agent` name; all
-agents other than Claude Code and Codex are Preview.
+repository. [Agent integrations](agents.md) lists every `--agent` name.
+Claude Code, Codex, Factory Droid, OpenCode (per repository) and Antigravity
+CLI have [verified Linux capture](status.md#agent-integrations). The remaining
+integrations are in Preview.
 
 `trace init` writes two files in the repository root that Git does not ignore
 by default: `.mcp.json` and, for Claude Code, `.claude/settings.local.json`.

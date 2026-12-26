@@ -22,13 +22,14 @@ import (
 	"syscall"
 
 	"github.com/UseTrace-SI/trace-cli/internal/platform"
+	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 )
 
 const maxBinary = 32 * 1024 * 1024
 
-var namePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,47}$`)
+var validPluginName = textutil.LazyMatcher(`^[a-z][a-z0-9-]{0,47}$`)
 var versionPattern = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$`)
-var digestPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
+var validDigest = textutil.LazyMatcher(`^[a-f0-9]{64}$`)
 
 type Manifest struct {
 	Format    int    `json:"format"`
@@ -63,7 +64,7 @@ func versionCompare(a, b string) int {
 	return 0
 }
 func ValidateManifest(manifest Manifest) error {
-	if manifest.Format != 1 || !namePattern.MatchString(manifest.Name) || !namePattern.MatchString(manifest.Publisher) || !versionPattern.MatchString(manifest.Version) || !digestPattern.MatchString(manifest.SHA256) || manifest.Bytes < 1 || manifest.Bytes > maxBinary {
+	if manifest.Format != 1 || !validPluginName(manifest.Name) || !validPluginName(manifest.Publisher) || !versionPattern.MatchString(manifest.Version) || !validDigest(manifest.SHA256) || manifest.Bytes < 1 || manifest.Bytes > maxBinary {
 		return fmt.Errorf("invalid plugin manifest")
 	}
 	if manifest.Name == "brain" || manifest.Name == "graph" || manifest.Name == "plugin" || manifest.Name == "trace" {
@@ -248,7 +249,7 @@ func atomicFile(path string, data []byte, mode os.FileMode) error {
 	return os.Rename(temporary, path)
 }
 func (manager Manager) readKey(publisher string) (ed25519.PublicKey, error) {
-	if !namePattern.MatchString(publisher) {
+	if !validPluginName(publisher) {
 		return nil, fmt.Errorf("invalid publisher")
 	}
 	root, err := os.OpenRoot(filepath.Join(manager.Root, "trusted"))
@@ -267,7 +268,7 @@ func (manager Manager) readKey(publisher string) (ed25519.PublicKey, error) {
 	return ed25519.PublicKey(key), nil
 }
 func (manager Manager) Trust(publisher string, key []byte, replace bool) (string, error) {
-	if !namePattern.MatchString(publisher) || len(key) != ed25519.PublicKeySize {
+	if !validPluginName(publisher) || len(key) != ed25519.PublicKeySize {
 		return "", fmt.Errorf("expected publisher name and 32-byte Ed25519 public key")
 	}
 	unlock, err := manager.lock()
@@ -301,7 +302,7 @@ func (manager Manager) Trust(publisher string, key []byte, replace bool) (string
 	return digest(key), nil
 }
 func (manager Manager) Untrust(publisher string) error {
-	if !namePattern.MatchString(publisher) {
+	if !validPluginName(publisher) {
 		return fmt.Errorf("invalid publisher")
 	}
 	unlock, err := manager.lock()
@@ -317,7 +318,7 @@ func releasePath(root string, receipt Receipt) string {
 }
 func (manager Manager) active(name string) (Receipt, error) {
 	var receipt Receipt
-	if !namePattern.MatchString(name) {
+	if !validPluginName(name) {
 		return receipt, fmt.Errorf("invalid plugin name")
 	}
 	root, err := os.OpenRoot(filepath.Join(manager.Root, "active"))
@@ -340,7 +341,7 @@ func (manager Manager) active(name string) (Receipt, error) {
 	if err := ValidateManifest(receipt.Manifest); err != nil {
 		return receipt, err
 	}
-	if receipt.Manifest.Name != name || !digestPattern.MatchString(receipt.ManifestSHA256) || !digestPattern.MatchString(receipt.PublisherFingerprint) {
+	if receipt.Manifest.Name != name || !validDigest(receipt.ManifestSHA256) || !validDigest(receipt.PublisherFingerprint) {
 		return receipt, fmt.Errorf("invalid plugin receipt")
 	}
 	return receipt, nil
@@ -637,7 +638,7 @@ func (manager Manager) List() ([]Installed, error) {
 	return result, nil
 }
 func (manager Manager) Remove(name string) error {
-	if !namePattern.MatchString(name) {
+	if !validPluginName(name) {
 		return fmt.Errorf("invalid plugin name")
 	}
 	unlock, err := manager.lock()
@@ -654,7 +655,7 @@ func (manager Manager) Remove(name string) error {
 // Prune removes only complete, marked release directories, retaining the active
 // and previous receipts. Unexpected files or directories are never adopted.
 func (manager Manager) Prune(name string) (int, error) {
-	if !namePattern.MatchString(name) {
+	if !validPluginName(name) {
 		return 0, fmt.Errorf("invalid plugin name")
 	}
 	unlock, err := manager.lock()
@@ -683,7 +684,7 @@ func (manager Manager) Prune(name string) (int, error) {
 		if err := ValidateManifest(receipt.Manifest); err != nil {
 			return 0, err
 		}
-		if receipt.Manifest.Name != name || !digestPattern.MatchString(receipt.PublisherFingerprint) {
+		if receipt.Manifest.Name != name || !validDigest(receipt.PublisherFingerprint) {
 			return 0, fmt.Errorf("invalid previous receipt")
 		}
 		if hasActive {
@@ -728,7 +729,7 @@ func (manager Manager) Prune(name string) (int, error) {
 		if err := ValidateManifest(receipt.Manifest); err != nil {
 			return removed, err
 		}
-		if receipt.Manifest.Name != name || !digestPattern.MatchString(receipt.PublisherFingerprint) || releasePath(manager.Root, receipt) != path {
+		if receipt.Manifest.Name != name || !validDigest(receipt.PublisherFingerprint) || releasePath(manager.Root, receipt) != path {
 			return removed, fmt.Errorf("unrecognized release directory was preserved")
 		}
 		files, err := os.ReadDir(path)

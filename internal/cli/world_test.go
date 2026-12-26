@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -43,6 +44,7 @@ type world struct {
 	root    string
 	codex   string // the folder of Codex session files
 	e       *engine.Engine
+	clock   []*sql.Stmt // shifts of recorded timestamps for this open database
 	sources *sessionSources
 	reader  *codex.Reader
 	files   map[string][]*fileLine
@@ -92,6 +94,11 @@ func isolateWorld(t *testing.T) {
 
 func newWorld(t *testing.T, seed uint64) *world {
 	t.Helper()
+	return newWorldWithDB(t, seed, nil)
+}
+
+func newWorldWithDB(t *testing.T, seed uint64, emptyDB []byte) *world {
+	t.Helper()
 	// Trace always works with the real path; the one of macOS is a link.
 	tmp, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -117,6 +124,11 @@ func newWorld(t *testing.T, seed uint64) *world {
 	}
 	w.git("add", "-A")
 	w.git("commit", "-q", "-m", "base")
+	if emptyDB != nil {
+		dir := filepath.Join(w.root, ".trace")
+		w.must(os.MkdirAll(dir, 0700))
+		w.must(os.WriteFile(filepath.Join(dir, "trace.db"), emptyDB, 0600))
+	}
 	e, err := engine.Open(w.root)
 	if err != nil {
 		t.Fatal(err)
@@ -182,6 +194,7 @@ func (w *world) openReader() {
 func (w *world) down() {
 	w.t.Helper()
 	w.must(w.e.Close())
+	w.clock = nil // the prepared statements belonged to the closed database
 	w.e = nil
 }
 
@@ -302,6 +315,39 @@ var (
 	timestamps   = regexp.MustCompile(`"timestamp":"([^"]+)"`)
 )
 
+// shiftHistory moves the recorded past in one transaction. The schema is
+// fixed while the recorder is up, so discover the columns and prepare their
+// updates once per open database, not once per simulated tool call.
+func (w *world) shiftHistory(d time.Duration) {
+	w.t.Helper()
+	if w.clock == nil {
+		rows, err := w.e.DB.Query(`SELECT m.name,c.name FROM sqlite_master m JOIN pragma_table_info(m.name) c
+			WHERE m.type='table' AND c.type='INTEGER' AND (c.name='at' OR c.name LIKE '%\_at' ESCAPE '\' OR (c.name LIKE '%\_ms' ESCAPE '\' AND c.name<>'duration_ms'))`)
+		w.must(err)
+		var updates []string
+		for rows.Next() {
+			var table, column string
+			w.must(rows.Scan(&table, &column))
+			updates = append(updates, fmt.Sprintf("UPDATE %s SET %s=%s-? WHERE %s>1000000000000", table, column, column, column))
+		}
+		w.must(rows.Err())
+		w.must(rows.Close())
+		for _, update := range updates {
+			stmt, err := w.e.DB.Prepare(update)
+			w.must(err)
+			w.clock = append(w.clock, stmt)
+		}
+	}
+	tx, err := w.e.DB.Begin()
+	w.must(err)
+	defer tx.Rollback()
+	for _, stmt := range w.clock {
+		_, err := tx.Stmt(stmt).Exec(d.Milliseconds())
+		w.must(err)
+	}
+	w.must(tx.Commit())
+}
+
 // pass lets time go by. Everything happens at the real time, so it is the
 // recorded past that moves away.
 func (w *world) pass(d time.Duration) {
@@ -314,19 +360,7 @@ func (w *world) pass(d time.Duration) {
 		w.drain()
 	}
 	w.scan()
-	rows, err := w.e.DB.Query(`SELECT m.name,c.name FROM sqlite_master m JOIN pragma_table_info(m.name) c
-		WHERE m.type='table' AND c.type='INTEGER' AND (c.name='at' OR c.name LIKE '%\_at' ESCAPE '\' OR (c.name LIKE '%\_ms' ESCAPE '\' AND c.name<>'duration_ms'))`)
-	w.must(err)
-	var updates []string
-	for rows.Next() {
-		var table, column string
-		w.must(rows.Scan(&table, &column))
-		updates = append(updates, fmt.Sprintf("UPDATE %s SET %s=%s-%d WHERE %s>1000000000000", table, column, column, d.Milliseconds(), column))
-	}
-	w.must(rows.Err())
-	w.must(rows.Close())
-	_, err = w.e.DB.Exec("BEGIN;" + strings.Join(updates, ";") + ";COMMIT")
-	w.must(err)
+	w.shiftHistory(d)
 	for _, path := range append(slices.Clone(w.logs), filepath.Join(w.root, ".trace", "codex-offsets.json"), filepath.Join(w.root, ".trace", "spool.jsonl")) {
 		b, err := os.ReadFile(path)
 		if os.IsNotExist(err) {
@@ -764,17 +798,21 @@ func (s *session) quit() {
 
 // What Trace recorded.
 
-func (w *world) promptOf(turn string) string {
-	w.t.Helper()
-	var prompt string
-	w.must(w.e.DB.QueryRow("SELECT COALESCE(prompt,'') FROM turns WHERE id=?", turn).Scan(&prompt))
-	return prompt
-}
-
 // checkLines compares what Trace says about every line with who wrote it.
 func (w *world) checkLines() {
 	w.t.Helper()
 	w.notice()
+	// Thousands of lines can refer to the same turn. Look it up once per
+	// check, and read it again on the next check in case it has changed.
+	prompts := map[string]string{}
+	promptOf := func(turn string) string {
+		prompt, ok := prompts[turn]
+		if !ok {
+			w.must(w.e.DB.QueryRow("SELECT COALESCE(prompt,'') FROM turns WHERE id=?", turn).Scan(&prompt))
+			prompts[turn] = prompt
+		}
+		return prompt
+	}
 	for _, name := range slices.Sorted(maps.Keys(w.files)) {
 		lines := w.files[name]
 		numbers := make([]int, len(lines))
@@ -788,11 +826,11 @@ func (w *world) checkLines() {
 			o := explained[i][len(explained[i])-1]
 			got := fmt.Sprintf("%s %s %s", o.Agent, o.Confidence, o.Evidence)
 			if o.TurnID != "" {
-				got += " @" + w.promptOf(o.TurnID)
+				got += " @" + promptOf(o.TurnID)
 			}
 			var candidates []string
 			for _, c := range o.Candidates {
-				candidates = append(candidates, "?"+w.promptOf(c.TurnID))
+				candidates = append(candidates, "?"+promptOf(c.TurnID))
 			}
 			slices.Sort(candidates)
 			got = strings.TrimSuffix(got+" "+strings.Join(candidates, " "), " ")

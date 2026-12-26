@@ -518,6 +518,8 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			Body:        msg.Body,
 			ConfirmCmd:  msg.ConfirmCmd,
 			ConfirmArgs: msg.ConfirmArgs,
+			Upload:      msg.Upload,
+			IntoHub:     msg.IntoHub,
 			Reload:      msg.Reload,
 		}
 		a.openOverlay(OverlayConfirm)
@@ -613,15 +615,23 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				title += " " + msg.Query
 			}
 		}
-		body := msg.Body
-		if strings.TrimSpace(body) == "" && len(msg.Results) == 0 {
-			body = "No matching steps, memories, or symbols found. Try /refresh to update Brain & Graph."
+		var body strings.Builder
+		for _, r := range msg.Results {
+			fmt.Fprintf(&body, "  [%-7s] %s\n", r.Source, r.Title)
+		}
+		notice := msg.Notice
+		if notice != "" {
+			notice = "Incomplete search. " + notice
+			body.WriteString(notice)
+		} else if len(msg.Results) == 0 {
+			body.WriteString("No matching steps, memories, or symbols found. Try /refresh to update Brain & Graph.")
 		}
 		a.appendStream(StreamEntry{
 			Kind:    kind,
 			Title:   title,
 			Meta:    msg.Meta,
-			Body:    body,
+			Body:    strings.TrimRight(body.String(), "\n"),
+			Notice:  notice,
 			Results: msg.Results,
 		})
 		return a, nil
