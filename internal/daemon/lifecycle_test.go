@@ -133,6 +133,34 @@ func TestProcessIsTraceDaemonChecksStartTime(t *testing.T) {
 	}
 }
 
+func TestSpoolReadyWaitsForNewRecorder(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "spool.ready")
+	if err := WriteStateFile(path, []byte("1\n")); err != nil {
+		t.Fatal(err)
+	}
+	lock, acquired, err := TryAcquireDaemonLock(dir)
+	if err != nil || !acquired {
+		t.Fatalf("taking lock: acquired=%t err=%v", acquired, err)
+	}
+	defer ReleaseDaemonLock(lock)
+	if SpoolReady(dir) || IsRunning(dir) {
+		t.Error("startup lock and stale marker were accepted before a PID was published")
+	}
+	if err := WriteDaemonIdentity(dir); err != nil {
+		t.Fatal(err)
+	}
+	if SpoolReady(dir) || IsRunning(dir) {
+		t.Error("new recorder inherited the old spool marker")
+	}
+	if err := WriteStateFile(path, []byte("1\n")); err != nil {
+		t.Fatal(err)
+	}
+	if !SpoolReady(dir) || !IsRunning(dir) {
+		t.Fatal("new recorder published readiness but still appears down")
+	}
+}
+
 func TestStartupDoesNotMistakeItsOwnLockForASpoolDaemon(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, ".trace")
@@ -157,6 +185,9 @@ func TestStartupDoesNotMistakeItsOwnLockForASpoolDaemon(t *testing.T) {
 	}
 	// A live identity still protects older spool-only daemons without a lock.
 	if err := WriteDaemonIdentity(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteStateFile(filepath.Join(dir, "spool.ready"), []byte("1\n")); err != nil {
 		t.Fatal(err)
 	}
 	if err := startIfNeeded(root, start); err != nil || starts != 1 {

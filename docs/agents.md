@@ -15,6 +15,10 @@ events in the local spool while the daemon starts. A successful hook response
 alone does not confirm that a turn was recorded. Check `trace status` and
 `trace log` for the recorded step.
 
+When starting a recorder, `trace init` waits for the socket or a live
+spool reader. The new recorder clears any previous spool readiness file
+before publishing its PID. Pending events remain in the spool.
+
 - [Status labels](#status-labels)
 - [Ways to enable an agent](#ways-to-enable-an-agent)
 - [All integrations](#all-integrations)

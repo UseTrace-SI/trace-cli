@@ -104,6 +104,19 @@ func startProcess(root string) error {
 // WriteDaemonIdentity records the PID and, where available, the process start
 // time so a stale pid file cannot be mistaken for a live daemon after PID reuse.
 func WriteDaemonIdentity(dir string) error {
+	// The new recorder owns the lifetime lock, but has not started serving
+	// yet. Invalidate a previous recorder's marker before publishing our PID.
+	if err := checkStateDir(dir); err != nil {
+		return err
+	}
+	ready := filepath.Join(dir, "spool.ready")
+	if info, err := os.Lstat(ready); err == nil && info.Mode().IsRegular() {
+		if err := os.Remove(ready); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("clearing stale spool marker: %w", err)
+		}
+	} else if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("checking stale spool marker: %w", err)
+	}
 	pid := os.Getpid()
 	if err := WriteStateFile(filepath.Join(dir, daemonPIDName), []byte(strconv.Itoa(pid))); err != nil {
 		return fmt.Errorf("writing pid file: %w", err)
@@ -186,7 +199,7 @@ func startIfNeeded(root string, start func(string) error) error {
 		return err
 	}
 	defer ReleaseDaemonLock(lock)
-	if spoolReady(dir, true) || socketReady(dir) {
+	if SpoolReady(dir) || socketReady(dir) {
 		return nil
 	}
 	return start(root)
@@ -207,19 +220,15 @@ func IsRunning(dir string) bool {
 }
 
 func SpoolReady(dir string) bool {
-	return spoolReady(dir, false)
-}
-
-func spoolReady(dir string, ownLock bool) bool {
-	if _, err := os.Stat(filepath.Join(dir, "spool.ready")); err != nil {
+	// A starter can hold the same lock as a serving daemon. Check that
+	// the marker still exists after checking the identity, so a concurrent
+	// restart cannot pair an old marker with a new PID.
+	path := filepath.Join(dir, "spool.ready")
+	if _, err := os.Lstat(path); err != nil || !liveDaemonIdentity(dir) {
 		return false
 	}
-	// A live daemon holds its lock for the whole process lifetime. This is
-	// authoritative even if the pid file points at a recycled PID.
-	if !ownLock && daemonLockHeld(dir) {
-		return true
-	}
-	return liveDaemonIdentity(dir)
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode().IsRegular()
 }
 
 func liveDaemonIdentity(dir string) bool {

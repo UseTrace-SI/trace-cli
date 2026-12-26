@@ -163,6 +163,8 @@ flags and file formats.
 ### Fixed
 
 - A stale spool marker no longer prevents the recorder from restarting.
+  During startup, `trace init` waits for fresh readiness even if the new
+  process already holds the lock or has published its PID.
   When the socket probe fails, `trace status` also checks for an active
   recorder that accepts events through the durable spool.
 - A Go test whose package is unknown can no longer inherit the result of an

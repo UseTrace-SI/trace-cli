@@ -14,6 +14,14 @@ from automated offline checks, so you can judge how much to rely on each part.
 | Experimental | Present in the CLI, but not verified end to end, or opt-in with a design that may still change |
 | Not yet verified | A specific case inside an otherwise checked feature that no test or live run has covered |
 
+## Recorder recovery
+
+The offline startup regression holds the recorder lock with a leftover
+spool marker. It checks that the recorder reports down both before and
+after writing its PID, then reports ready when the spool reader starts.
+The repository lock alone cannot establish readiness. The regression
+and daemon tests passed under race detection on Linux x86-64.
+
 ## Hook timing
 
 The unreleased CLI defers compilation of credential rules and command

@@ -214,7 +214,8 @@ trace doctor    # checks the setup and prints the fix for each failed check
 ```
 
 In the next preview, a session-start hook can restart the recorder after a
-crash leaves a stale spool marker. If `trace status` still reports that the
+crash leaves a stale spool marker. During restart, `trace init` waits for
+the recorder to accept events. If `trace status` still reports that the
 recorder is down, run `trace daemon start` from the initialized repository.
 Keep `.trace/` intact so the recorder can process pending events.
 
