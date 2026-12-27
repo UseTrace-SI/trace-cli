@@ -103,9 +103,12 @@ func startProcess(root string) error {
 
 // WriteDaemonIdentity records the PID and, where available, the process start
 // time so a stale pid file cannot be mistaken for a live daemon after PID reuse.
-func WriteDaemonIdentity(dir string) error {
-	// The new recorder owns the lifetime lock, but has not started serving
-	// yet. Invalidate a previous recorder's marker before publishing our PID.
+func WriteDaemonIdentity(dir string) error { return WriteDaemonIdentityFor(dir, os.Getpid()) }
+
+// WriteDaemonIdentityFor records pid (and, where available, its process
+// start time) as the daemon identity for dir. Tests use it to publish a
+// sacrificial helper process instead of the test process itself.
+func WriteDaemonIdentityFor(dir string, pid int) error {
 	if err := checkStateDir(dir); err != nil {
 		return err
 	}
@@ -117,7 +120,6 @@ func WriteDaemonIdentity(dir string) error {
 	} else if err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("checking stale spool marker: %w", err)
 	}
-	pid := os.Getpid()
 	if err := WriteStateFile(filepath.Join(dir, daemonPIDName), []byte(strconv.Itoa(pid))); err != nil {
 		return fmt.Errorf("writing pid file: %w", err)
 	}
@@ -284,6 +286,10 @@ func CheckTraceDaemon(pid int, root string) DaemonIdentity {
 		if actual != expected {
 			return DaemonAbsent
 		}
+		// A matching start time identifies the exact process instance;
+		// no command-line check is needed (or possible for a process
+		// whose argv does not look like a daemon invocation).
+		return DaemonConfirmed
 	}
 	command, err := readCommandLine(pid)
 	if err != nil {

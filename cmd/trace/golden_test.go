@@ -41,6 +41,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/UseTrace-SI/trace-cli/internal/daemon"
 	"time"
 	"unicode/utf8"
 )
@@ -189,6 +191,8 @@ var traceBin string
 func TestMain(m *testing.M) {
 	flag.Parse()
 	if os.Getenv("TRACE_TEST_FAKE_DAEMON") == "1" {
+		// Sacrificial daemon helper: do not rebuild traceBin (the parent
+		// test is executing it) — just run the helper test.
 		os.Exit(m.Run())
 	}
 	dir, err := os.MkdirTemp("", "trace-golden-bin-")
@@ -225,6 +229,14 @@ func newSandbox(t *testing.T) *sandbox {
 	}
 	if err := os.Symlink(git, filepath.Join(s.pathDir, "git")); err != nil {
 		t.Fatal(err)
+	}
+	// ps too: on macOS daemon identity (start time / command line) is
+	// read via ps, unlike Linux /proc. Without it, SpoolReady and
+	// uninstall's daemon confirmation fail for the fake daemon.
+	if ps, err := exec.LookPath("ps"); err == nil {
+		if err := os.Symlink(ps, filepath.Join(s.pathDir, "ps")); err != nil {
+			t.Fatal(err)
+		}
 	}
 	var pairs []string
 	add := func(path, placeholder string) {
@@ -494,6 +506,9 @@ func volatile(rel string) (skip bool, placeholder string) {
 	case base == "daemon.pid":
 		// The fake daemon publishes its own (test process) PID.
 		return false, "{{PID}}"
+	case base == "daemon.start":
+		// The fake daemon publishes its own (test process) start time.
+		return false, "{{START}}"
 	}
 	return false, ""
 }
@@ -518,46 +533,42 @@ func changes(before, after map[string]string) map[string]string {
 	return out
 }
 
-// TestHelperFakeDaemon is a stand-in daemon: started with
-// "--repo ROOT daemon" arguments, it waits to be killed. The command line
-// makes it identifiable as the repository's daemon by CheckTraceDaemon.
+// TestHelperFakeDaemon is the sacrificial fake daemon: it waits until
+// uninstall (or test cleanup) signals it. Its argv ends in
+// "--repo ROOT daemon", like a real daemon.
 func TestHelperFakeDaemon(t *testing.T) {
 	if os.Getenv("TRACE_TEST_FAKE_DAEMON") != "1" {
 		t.Skip("helper process")
 	}
-	select {}
+	time.Sleep(time.Minute)
 }
 
-// holdFakeDaemon makes root look like it has a running daemon: a helper
-// process with a daemon command line holds the daemon lock and spool.ready
-// exists. init and agent commands then never start a real daemon.
+// holdFakeDaemon makes root look like it has a running daemon: the daemon
+// lock is held by this test process and spool.ready exists. init and agent
+// commands then never start a real daemon.
 func holdFakeDaemon(t *testing.T, root string) {
 	t.Helper()
 	dir := filepath.Join(root, ".trace")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperFakeDaemon$", "--", "--repo", root, "daemon")
-	cmd.Env = append(os.Environ(), "TRACE_TEST_FAKE_DAEMON=1")
-	if err := cmd.Start(); err != nil {
+	// Publish a sacrificial helper process as the daemon identity (pid
+	// plus start time). SpoolReady and uninstall's confirmation require a
+	// live identity, and uninstall SIGTERMs the confirmed daemon — so the
+	// identity must never be this test process. WriteDaemonIdentityFor
+	// clears any stale spool.ready, so write it after.
+	helper := exec.Command(os.Args[0], "-test.run=^TestHelperFakeDaemon$", "--", "--repo", root, "daemon")
+	helper.Env = append(os.Environ(), "TRACE_TEST_FAKE_DAEMON=1")
+	devNull, _ := os.OpenFile(os.DevNull, os.O_RDWR, 0)
+	helper.Stdin, helper.Stdout, helper.Stderr = devNull, devNull, devNull
+	if err := helper.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _, _ = cmd.Process.Wait() })
-	// Wait until the helper's command line is visible, so the child
-	// binary's identity check (ps on macOS) sees a daemon, not a race.
-	for i := 0; i < 200; i++ {
-		if fakeDaemonCommandLine(cmd.Process.Pid, root) {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	if !fakeDaemonCommandLine(cmd.Process.Pid, root) {
-		t.Fatalf("fake daemon command line not visible for pid %d", cmd.Process.Pid)
+	t.Cleanup(func() { _ = helper.Process.Kill(); _ = helper.Wait() })
+	if err := daemon.WriteDaemonIdentityFor(dir, helper.Process.Pid); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "spool.ready"), nil, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "daemon.pid"), []byte(strconv.Itoa(cmd.Process.Pid)+"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	f, err := os.OpenFile(filepath.Join(dir, "daemon.lock"), os.O_CREATE|os.O_RDWR, 0600)
@@ -568,14 +579,6 @@ func holdFakeDaemon(t *testing.T, root string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { f.Close() })
-}
-
-func fakeDaemonCommandLine(pid int, root string) bool {
-	if data, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid)); err == nil {
-		return strings.HasSuffix(strings.TrimSpace(strings.ReplaceAll(string(data), "\x00", " ")), " --repo "+root+" daemon")
-	}
-	out, err := exec.Command("ps", "-p", strconv.Itoa(pid), "-o", "command=").Output()
-	return err == nil && strings.HasSuffix(strings.TrimSpace(string(out)), " --repo "+root+" daemon")
 }
 
 // traceDaemons returns the PIDs of daemons the binary under test runs for
