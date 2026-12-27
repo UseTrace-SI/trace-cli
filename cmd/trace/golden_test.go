@@ -488,6 +488,9 @@ func volatile(rel string) (skip bool, placeholder string) {
 		return false, "{{KEY}}"
 	case strings.HasSuffix(base, "installed-sha"):
 		return false, "{{SHA}}"
+	case base == "daemon.pid":
+		// The fake daemon publishes its own (test process) PID.
+		return false, "{{PID}}"
 	}
 	return false, ""
 }
@@ -522,6 +525,11 @@ func holdFakeDaemon(t *testing.T, root string) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "spool.ready"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	// SpoolReady requires a live daemon identity, not just the marker and
+	// lock: publish this (lock-holding) test process as the daemon PID.
+	if err := os.WriteFile(filepath.Join(dir, "daemon.pid"), []byte(strconv.Itoa(os.Getpid())+"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	f, err := os.OpenFile(filepath.Join(dir, "daemon.lock"), os.O_CREATE|os.O_RDWR, 0600)
