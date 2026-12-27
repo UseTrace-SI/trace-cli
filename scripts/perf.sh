@@ -38,6 +38,7 @@ check_benchmark Why5000UnrelatedChanges 120000000
 go build -ldflags='-s -w' -o bin/trace ./cmd/trace
 perf_repo=$(mktemp -d)
 export TRACE_HOME="$perf_repo/trace-user"
+# shellcheck disable=SC2329 # invoked via trap cleanup EXIT
 cleanup() {
   if [[ -f "$perf_repo/.trace/daemon.pid" ]]; then
     ./bin/trace --repo "$perf_repo" daemon stop >/dev/null 2>&1 || true
