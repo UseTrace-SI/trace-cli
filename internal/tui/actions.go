@@ -628,6 +628,14 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	// Esc cancels an in-flight cancellable SafeRunner command immediately!
 	if msg.Type == tea.KeyEsc && a.Busy && a.cancellable() {
+		// A completed preview can already be in the event queue when Esc arrives.
+		if a.activeCancelReq == a.confirmReq {
+			a.cancelActive()
+			a.confirmReq = a.nextReq()
+			a.idle()
+			a.Toast, a.ToastErr = "Preview cancelled", false
+			return a, nil
+		}
 		a.cancelCmd()
 		a.cancelCmd = nil
 		a.Toast = "Cancelling command…"
@@ -693,8 +701,11 @@ func (a *App) handleOverlayKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return a, nil
 			}
 			cm := a.Confirm
+			if cm.Upload && (msg.String() != "y" || msg.Paste) {
+				return a, nil
+			}
 			a.closeOverlay()
-			return a.startBinaryCmd(cm.Title+"...", "", cm.ConfirmArgs, cm.Reload, false, -1)
+			return a.runBinaryCmd(cm.Title+"...", "", cm.ConfirmArgs, cm.Reload, cm.IntoHub, -1)
 		case "n", "N", "esc":
 			a.closeOverlay()
 			return a, nil
@@ -899,6 +910,7 @@ func (a *App) handleOmnibarKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// Navigate interactive search results card in Hub when input is empty.
 		if a.Workspace == WsHub && a.Omnibar.Input.Value == "" {
 			if len(a.Stream) > 0 && len(a.Stream[len(a.Stream)-1].Results) > 0 {
+				a.StreamScroll = 0
 				if a.SearchCursor > 0 {
 					a.SearchCursor--
 				}
@@ -922,6 +934,7 @@ func (a *App) handleOmnibarKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if a.Workspace == WsHub && a.Omnibar.Input.Value == "" {
 			if len(a.Stream) > 0 && len(a.Stream[len(a.Stream)-1].Results) > 0 {
 				resLen := len(a.Stream[len(a.Stream)-1].Results)
+				a.StreamScroll = 0
 				if a.SearchCursor < resLen-1 {
 					a.SearchCursor++
 				}
@@ -1049,7 +1062,7 @@ func (a *App) submitOmnibar(items []OmnibarItem) (tea.Model, tea.Cmd) {
 		a.Omnibar.Focused = false
 	}
 
-	// 1. !shell passthrough (sandboxed, 64 KiB cap, 20s timeout, redacted, Esc-cancelable)
+	// 1. !shell passthrough (user permissions, 64 KiB cap, 20s timeout, redacted, Esc-cancelable)
 	if strings.HasPrefix(raw, "!") {
 		cmdLine := strings.TrimSpace(strings.TrimPrefix(raw, "!"))
 		if cmdLine == "" {
@@ -2301,7 +2314,86 @@ func (a *App) submitForm(form *FormModal) (tea.Model, tea.Cmd) {
 
 // --- Async Command Helpers ---
 
+// uploadArgs recognizes the history upload commands, including the checkpoint
+// alias and global flags before or between command words. Return nil for
+// unrelated commands and previews. Never preview one repository and then run
+// with a different --repo, or let later flags override --dry-run.
+func uploadArgs(args []string) ([]string, error) {
+	if len(args) == 0 || (args[0] != "sync" && args[0] != "checkpoint" && args[0] != "checkpoints" && !strings.HasPrefix(args[0], "-")) {
+		return nil, nil
+	}
+	var words []string
+	var unsupported, previewOnly, json bool
+	for i := 0; i < len(args); i++ {
+		switch arg := args[i]; arg {
+		case "--json":
+			json = true
+		case "--dry-run", "--dry-run=true", "--help", "-h":
+			previewOnly = true
+		case "--":
+			unsupported = true
+			i = len(args) // later words cannot select a subcommand
+		case "--repo":
+			unsupported = true
+			i++ // the repository path
+		default:
+			if strings.HasPrefix(arg, "-") {
+				unsupported = true
+			} else {
+				words = append(words, arg)
+			}
+		}
+	}
+	if len(words) == 0 {
+		return nil, nil
+	}
+	switch words[0] {
+	case "sync":
+		if len(words) > 1 {
+			switch words[1] {
+			case "pull", "status", "disable-auto":
+				return nil, nil
+			case "push", "enable-auto":
+			default:
+				unsupported = true
+			}
+		}
+	case "checkpoint", "checkpoints":
+		if len(words) < 2 || words[1] != "push" {
+			return nil, nil
+		}
+		words[0] = "sync" // same CLI action, with the normal upload cancellation policy
+	default:
+		return nil, nil
+	}
+	if unsupported || len(words) > 2 {
+		return nil, errors.New("use the CLI for custom upload flags")
+	}
+	if previewOnly {
+		return nil, nil
+	}
+	if json {
+		words = append(words, "--json")
+	}
+	return words, nil
+}
+
 func (a *App) startBinaryCmd(label, binary string, args []string, reload, intoHub bool, targetTab int) (tea.Model, tea.Cmd) {
+	if binary == "" {
+		upload, err := uploadArgs(args)
+		if err != nil {
+			a.Toast, a.ToastErr = err.Error(), true
+			return a, nil
+		}
+		if upload != nil {
+			return a.previewUpload(upload, intoHub)
+		}
+	}
+	return a.runBinaryCmd(label, binary, args, reload, intoHub, targetTab)
+}
+
+// runBinaryCmd starts a command after any required confirmation.
+func (a *App) runBinaryCmd(label, binary string, args []string, reload, intoHub bool, targetTab int) (tea.Model, tea.Cmd) {
 	if a.Svc == nil || a.Svc.Runner() == nil {
 		return a, nil
 	}
@@ -2484,6 +2576,44 @@ func (a *App) applyRewind(codeOnly bool) (tea.Model, tea.Cmd) {
 	a.RewindPlan = ""
 	a.closeOverlay()
 	return a.startBinaryCmd(label, "", args, true, false, -1)
+}
+
+// previewUpload always runs a fixed, local dry run. Only a successful
+// preview can turn into a request to upload history or enable background sync.
+func (a *App) previewUpload(args []string, intoHub bool) (tea.Model, tea.Cmd) {
+	if a.Svc == nil || a.Svc.Runner() == nil || a.commandRuns() {
+		return a, nil
+	}
+	ctx, cancel, reqID := a.beginCancellable(&a.confirmReq)
+	a.Busy, a.BusyLabel = true, "Checking local history..."
+	root, runner := a.Root, a.Svc.Runner()
+	title := "Upload history once?"
+	scope := "This sends waiting history. Automatic upload settings stay unchanged."
+	if len(args) > 1 && args[1] == "enable-auto" {
+		title = "Turn on automatic uploads?"
+		scope = "This allows background uploads of existing history and future turns in this project."
+	}
+	if a.SyncInfo.Endpoint != "" {
+		scope = "Saved destination: " + a.SyncInfo.Endpoint + " " + a.SyncInfo.Remote + " (" + a.SyncInfo.Mode + ")\n" + scope
+	}
+	args = append(args, "--expect-destination="+a.SyncInfo.TargetID)
+	return a, func() tea.Msg {
+		defer cancel()
+		res := runner.RunBinary(ctx, root, "", []string{"sync", "--dry-run"})
+		switch {
+		case res.Cancelled:
+			return ConfirmPreviewMsg{ReqID: reqID, Cancelled: true}
+		case res.IsErr:
+			return ConfirmPreviewMsg{ReqID: reqID, Err: errors.New(NonEmpty(strings.TrimSpace(res.Output), "Upload preview failed"))}
+		case res.Truncated || !strings.HasPrefix(res.Output, "Upload preview:"):
+			return ConfirmPreviewMsg{ReqID: reqID, Err: errors.New("incomplete preview. Review local history with trace sync --dry-run")}
+		}
+		summary, detail, _ := strings.Cut(res.Output, "\n")
+		return ConfirmPreviewMsg{
+			ReqID: reqID, Title: title, Body: summary + "\n" + scope + "\n\n" + detail, Upload: true,
+			ConfirmCmd: strings.Join(args, " "), ConfirmArgs: args, Reload: true, IntoHub: intoHub,
+		}
+	}
 }
 
 func (a *App) previewGC() (tea.Model, tea.Cmd) {

@@ -241,7 +241,7 @@ func searchUnifiedCmd(svc Service, reqID uint64, query, filePath string) tea.Cmd
 		start := time.Now()
 		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 		defer cancel()
-		results, body, err := svc.SearchUnified(ctx, query, filePath, 15)
+		results, notice, err := svc.SearchUnified(ctx, query, filePath, 15)
 		elapsed := time.Since(start).Milliseconds()
 		var histN, memN, codeN int
 		for _, r := range results {
@@ -260,7 +260,7 @@ func searchUnifiedCmd(svc Service, reqID uint64, query, filePath string) tea.Cmd
 			Query:    query,
 			FilePath: filePath,
 			Results:  results,
-			Body:     body,
+			Notice:   notice,
 			Meta:     meta,
 			Err:      err,
 		}

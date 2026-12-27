@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"path"
 	"path/filepath"
@@ -482,11 +481,7 @@ func statusCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}
 		defer e.Close()
 		dir := filepath.Join(root, ".trace")
-		conn, dialErr := net.DialTimeout("unix", filepath.Join(dir, "sock"), 5*time.Millisecond)
-		up := dialErr == nil || daemon.SpoolReady(dir)
-		if dialErr == nil {
-			conn.Close()
-		}
+		up := daemon.IsRunning(dir)
 		var active int
 		if err := e.DB.QueryRow("SELECT COUNT(*) FROM sessions WHERE ended_at IS NULL").Scan(&active); err != nil {
 			return err

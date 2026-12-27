@@ -1,6 +1,8 @@
 package restore
 
 import (
+	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +12,90 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 )
+
+func TestRestoreWorkerCopiesVerifiedContentIndependently(t *testing.T) {
+	root := t.TempDir()
+	bs, err := blob.Open(filepath.Join(root, "objects"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var worker restoreWorker
+	for _, size := range []int{0, restoreBufferSize - 1, restoreBufferSize, restoreBufferSize + 1, 16*restoreBufferSize + 3, 7} {
+		data := bytes.Repeat([]byte("abcd"), size/4+1)[:size]
+		h, err := bs.PutBytes(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var first os.FileInfo
+		for _, mode := range []os.FileMode{0600, 0755} {
+			rel := fmt.Sprintf("copy-%d-%o", size, mode)
+			dst := filepath.Join(root, rel)
+			if err := worker.writeRestoredFile(bs, manifest.Entry{Hash: h, Mode: mode}, rel, root, dst); err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.ReadFile(dst)
+			if err != nil || !bytes.Equal(got, data) {
+				t.Fatalf("%s: got %d bytes, want %d matching bytes: %v", rel, len(got), len(data), err)
+			}
+			info, err := os.Stat(dst)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if first != nil && os.SameFile(first, info) {
+				t.Fatalf("%s shares a file with the previous restore", rel)
+			}
+			if runtime.GOOS != "windows" && info.Mode().Perm() != mode {
+				t.Fatalf("%s: got mode %o", rel, info.Mode().Perm())
+			}
+			first = info
+		}
+	}
+}
+
+func TestRestoreWorkerVerifiesThroughEOF(t *testing.T) {
+	root, staging := t.TempDir(), t.TempDir()
+	objects := filepath.Join(root, "objects")
+	bs, err := blob.Open(objects)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := func(data []byte) blob.Hash {
+		t.Helper()
+		hash, err := bs.PutBytes(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return hash
+	}
+	object := func(h blob.Hash) string { return filepath.Join(objects, string(h[:2]), string(h[2:])) }
+	dst := filepath.Join(root, "work")
+	if err := os.WriteFile(dst, []byte("keep me"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var worker restoreWorker
+	for _, size := range []int{10, restoreBufferSize, restoreBufferSize + 1} {
+		h := put(bytes.Repeat([]byte("a"), size))
+		// A well-formed compressed object whose hash disagrees only at EOF.
+		bad, err := os.ReadFile(object(put(bytes.Repeat([]byte("b"), size))))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(object(h), bad, 0600); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if err := worker.writeRestoredFile(bs, manifest.Entry{Hash: h, Mode: 0600}, "work", staging, dst); err == nil {
+				t.Fatalf("accepted mismatched object of size %d", size)
+			}
+			if got, err := os.ReadFile(dst); err != nil || string(got) != "keep me" {
+				t.Fatalf("failed restore changed destination: %q, %v", got, err)
+			}
+			if files, err := os.ReadDir(staging); err != nil || len(files) != 0 {
+				t.Fatalf("failed restore left staging files: %v, %v", files, err)
+			}
+		}
+	}
+}
 
 func TestSafePathRejectsUnsafeTargets(t *testing.T) {
 	root := t.TempDir()

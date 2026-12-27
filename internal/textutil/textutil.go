@@ -6,9 +6,18 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 )
+
+// LazyMatcher compiles a fixed validation expression on first use. Each
+// hook runs in a new process and should not compile every command's rules.
+// Only pass constant expressions covered by tests, as with regexp.MustCompile.
+func LazyMatcher(expr string) func(string) bool {
+	rx := sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(expr) })
+	return func(s string) bool { return rx().MatchString(s) }
+}
 
 // Truncate returns the first maxRunes runes of s. It never splits a UTF-8
 // sequence.

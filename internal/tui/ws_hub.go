@@ -68,7 +68,16 @@ func (a *App) renderHubStream(innerW, maxLines int) string {
 		doc.WriteByte('\n')
 
 		if idx == len(a.Stream)-1 && len(entry.Results) > 0 {
-			for ri, res := range entry.Results {
+			var notice []string
+			if entry.Notice != "" {
+				notice = WrapText(entry.Notice, max(12, innerW-2))
+				notice = notice[:min(len(notice), max(1, maxLines-3))]
+			}
+			// Reserve space for the heading, controls and any incomplete
+			// source notice. Keep the selected hit visible on short screens.
+			start, end := ListWindow(a.SearchCursor, len(entry.Results), maxLines-2-len(notice))
+			for ri := start; ri < end; ri++ {
+				res := entry.Results[ri]
 				source := PadRight(res.Source, 8)
 				text := Truncate(strings.ReplaceAll(res.Title, "\n", " "), max(12, innerW-14))
 				if ri == a.SearchCursor {
@@ -77,7 +86,10 @@ func (a *App) renderHubStream(innerW, maxLines int) string {
 					doc.WriteString("    " + th.BadgeCat.Render(source) + " " + text + "\n")
 				}
 			}
-			doc.WriteString(th.Dim.Render("  ↑/↓ choose   enter open") + "\n")
+			for _, line := range notice {
+				doc.WriteString("  " + th.Warn.Render(line) + "\n")
+			}
+			doc.WriteString(th.Dim.Render(fmt.Sprintf("  ↑/↓ choose   enter open   %d/%d", a.SearchCursor+1, len(entry.Results))) + "\n")
 			continue
 		}
 		for _, line := range WrapText(entry.Body, max(12, innerW-2)) {

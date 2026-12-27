@@ -1011,7 +1011,12 @@ rewrite_git init -q
 printf 'base\n' > "$work_rewrite/app.txt"
 rewrite_git add app.txt
 rewrite_git commit -q -m base
+# A stopped spool-only recorder can leave a readiness file behind. Init
+# must start a new process before the following real hooks record the turn.
+mkdir -m 700 "$work_rewrite/.trace"
+printf '1\n' > "$work_rewrite/.trace/spool.ready"
 "$binary" --repo "$work_rewrite" init --agent claude-code >/dev/null
+[ -s "$work_rewrite/.trace/daemon.pid" ] || { echo 'stale spool marker prevented recorder startup' >&2; exit 1; }
 printf '{"session_id":"rewrite-e2e","hook_event_name":"SessionStart"}\n' | "$binary" --repo "$work_rewrite" hook claude-code SessionStart
 printf '{"session_id":"rewrite-e2e","hook_event_name":"UserPromptSubmit","prompt":"add the agent line"}\n' | "$binary" --repo "$work_rewrite" hook claude-code UserPromptSubmit
 printf 'base\nagent line\n' > "$work_rewrite/app.txt"

@@ -93,9 +93,14 @@ lines came from which agent, and what a reviewer decided, with the reasons
 people gave. They hold no prompts, messages, code, commands or test output, and
 no paths outside the repository.
 
-- `--dry-run` prints what would be shared and what stays; with `--json`, the
-  exact lines.
-- `--without-text` leaves out titles, reasons and test names. `no-share GLOB` in
+- `--dry-run` summarizes what would be shared and what stays.
+  Add `--json` to inspect each statement.
+- `--without-text` leaves out titles, reasons and failed test names when
+  signing new statements. Use `--again` for your earlier statements.
+  Forwarded statements can still contain text. [Inspect each
+  statement](evidence.md#check-what-text-will-leave-your-computer) with
+  `--dry-run --json` before sharing.
+- `no-share GLOB` in
   `.trace-policy`, `.traceignore` and the built-in exclusions keep back everything
   about a file.
 - Pushed statements are Git notes: everybody who can read the repository can read

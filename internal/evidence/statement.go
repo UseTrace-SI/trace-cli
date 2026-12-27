@@ -20,7 +20,6 @@ import (
 	"io"
 	"maps"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -29,6 +28,7 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/gitx"
 	"github.com/UseTrace-SI/trace-cli/internal/notesig"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
+	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 )
 
 // Version is the format of the statements this program writes, and the newest
@@ -164,10 +164,10 @@ type WithdrawnIDs struct {
 }
 
 var (
-	idPattern  = regexp.MustCompile(`^[0-9A-Za-z._-]{1,64}$`)
-	idAlphabet = regexp.MustCompile(`^[0-9A-Za-z_-]{8,64}$`)
-	statuses   = []string{"open", "addressed", "resolved", "dismissed"}
-	severities = []string{"critical", "high", "medium", "low", "info"}
+	validEvidenceID  = textutil.LazyMatcher(`^[0-9A-Za-z._-]{1,64}$`)
+	validStatementID = textutil.LazyMatcher(`^[0-9A-Za-z_-]{8,64}$`)
+	statuses         = []string{"open", "addressed", "resolved", "dismissed"}
+	severities       = []string{"critical", "high", "medium", "low", "info"}
 )
 
 // MaxIDs is how many other statements one can name.
@@ -378,7 +378,7 @@ func (s Statement) validate() error {
 			bodies++
 		}
 	}
-	if bodies != 1 || !idAlphabet.MatchString(s.ID) || s.At <= 0 || s.ExpiresAt < 0 || s.PullRequest < 0 ||
+	if bodies != 1 || !validStatementID(s.ID) || s.At <= 0 || s.ExpiresAt < 0 || s.PullRequest < 0 ||
 		!plain(s.Repository, maxName) || !names(s.Withheld) || s.Audience != ForRepository && s.Audience != ForRecipients ||
 		s.Revision != "" && !gitx.ValidSHA(s.Revision) {
 		return ErrInvalid
@@ -387,7 +387,7 @@ func (s Statement) validate() error {
 	switch {
 	case s.Kind == Finding && s.Finding != nil:
 		f := s.Finding
-		ok = idPattern.MatchString(f.Trail) && idPattern.MatchString(f.ID) && slices.Contains(statuses, f.Status) &&
+		ok = validEvidenceID(f.Trail) && validEvidenceID(f.ID) && slices.Contains(statuses, f.Status) &&
 			slices.Contains(severities, f.Severity) && text(f.Title) && text(f.Reason) && plain(f.Rule, maxName) && plain(f.Reviewer, maxName) &&
 			f.Line >= 0 && (f.File == "" || insidePath(f.File)) && (f.ClosedRevision == "" || gitx.ValidSHA(f.ClosedRevision)) && ids(f.After)
 	case s.Kind == Check && s.Check != nil:
@@ -433,7 +433,7 @@ func names(list []string) bool {
 }
 
 func ids(list []string) bool {
-	return len(list) <= maxListed && !slices.ContainsFunc(list, func(s string) bool { return !idAlphabet.MatchString(s) })
+	return len(list) <= maxListed && !slices.ContainsFunc(list, func(s string) bool { return !validStatementID(s) })
 }
 
 // insidePath reports whether name is a file inside the repository.

@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/UseTrace-SI/trace-cli/internal/adapters/hookcmd"
+	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 )
 
 //go:embed extension.ts
@@ -24,8 +24,8 @@ var previousGlobalExtension string
 const relative = ".pi/extensions/trace/index.ts"
 const marker = "Trace coding-agent extension. Managed by trace agent add/remove."
 
-var ompProfileName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
-var ompReservedName = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$`)
+var validOMPProfile = textutil.LazyMatcher(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+var reservedOMPProfile = textutil.LazyMatcher(`(?i)^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$`)
 
 func globalAgentDir(home, agent string) (string, error) {
 	if agent != "pi" && agent != "omp" {
@@ -45,7 +45,7 @@ func globalAgentDir(home, agent string) (string, error) {
 			config = ".omp"
 		}
 		if profile != "" {
-			if !ompProfileName.MatchString(profile) || strings.HasSuffix(profile, ".") || ompReservedName.MatchString(profile) {
+			if !validOMPProfile(profile) || strings.HasSuffix(profile, ".") || reservedOMPProfile(profile) {
 				return "", fmt.Errorf("invalid Oh My Pi profile %q", profile)
 			}
 			return filepath.Join(home, config, "profiles", profile, "agent"), nil

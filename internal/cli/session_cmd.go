@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
@@ -302,7 +301,7 @@ agent, and a session whose agent sends more events becomes active again.`,
 	return cmd
 }
 
-var claudeSessionID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{7,63}$`)
+var validClaudeSessionID = textutil.LazyMatcher(`^[A-Za-z0-9][A-Za-z0-9-]{7,63}$`)
 
 // findClaudeTranscript looks for a session in Claude Code's own store.
 func findClaudeTranscript(sessionID string) (string, error) {
@@ -340,7 +339,7 @@ attached session can be searched and read but not rewound to. Undo it with
 trace undo.`,
 		RunE: func(c *cobra.Command, args []string) error {
 			sid := args[0]
-			if !claudeSessionID.MatchString(sid) {
+			if !validClaudeSessionID(sid) {
 				return fmt.Errorf("invalid Claude Code session ID %q", sid)
 			}
 			e, err := openHistory(*repoPath)

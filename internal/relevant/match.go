@@ -208,6 +208,11 @@ func (x *index) look(test companions.Test) (Outcome, string) {
 	var all []result
 	runner, _, _ := strings.Cut(test.Runner, ":")
 	if runner == "go" {
+		// JUnit can omit its class or suite. A missing Go package must
+		// never use that empty key to claim another test's outcome.
+		if strings.TrimSpace(test.Package) == "" {
+			return TestUnclear, "the Go package for this test is unknown"
+		}
 		all = x.packages[test.Package]
 	} else {
 		all = x.files[test.File]

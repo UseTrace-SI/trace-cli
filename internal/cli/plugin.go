@@ -6,17 +6,17 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/UseTrace-SI/trace-cli/internal/companions"
 	"github.com/UseTrace-SI/trace-cli/internal/platform"
+	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 	"github.com/spf13/cobra"
 )
 
 // pathPluginName is the subcommand names that may map to a trace-<name>
 // executable: no path separators, dots or leading dash.
-var pathPluginName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+var validPathPluginName = textutil.LazyMatcher(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
 // pathPluginDenylist names trace-<name> programs that are unrelated system
 // tools rather than Trace plugins, such as trace-cmd, the Linux ftrace front
@@ -70,7 +70,7 @@ func pathPluginCandidate(root *cobra.Command, args []string) (string, bool) {
 			name = arg
 		}
 	}
-	if name == "" || cobraBuiltins[name] || pathPluginDenylist[name] || !pathPluginName.MatchString(name) {
+	if name == "" || cobraBuiltins[name] || pathPluginDenylist[name] || !validPathPluginName(name) {
 		return "", false
 	}
 	for _, command := range root.Commands() {

@@ -46,6 +46,23 @@ While waiting for approval, `enter` opens the browser again, `c` copies the
 code, `u` copies the link and `Esc` cancels. Over SSH, open the link on any
 device. Signing in is optional; everything else works offline.
 
+### Review an upload
+
+`P`, `/push`, `/sync push`, `/checkpoint push` and **Sync now** run a local
+preview first. Turning automatic uploads on for a project also asks first.
+Press `y` to proceed, or `n` or `Esc` to cancel. Pressing `Enter` does
+nothing here. If the preview fails or you cancel it, Trace stops the action.
+Trace checks the saved project, service, account connection and mode again
+before sending or enabling uploads. If the destination changed, review the new
+preview. Turning automatic uploads off takes effect without a preview.
+
+Use `p` on the Sync screen or `/sync-preview` for the preview alone. Counts
+cover local history, including data already sent. They can change as you work.
+The scan checks up to 1 MiB per distinct file version and 20 MiB in total.
+Review the paths it flags. A clean scan cannot guarantee the absence of secrets.
+Source files are sent as recorded. Cancelling a manual push leaves any existing
+automatic uploads enabled.
+
 ## Prompt
 
 The prompt understands six forms of input:
@@ -56,8 +73,16 @@ The prompt understands six forms of input:
 | `@path/to/file` | Fuzzy repository file picker — inspect file history, blame, Brain memories, and Graph symbols |
 | `#step` | Step picker — jump directly to a Timeline keyframe (or `#N diff`, `#N rewind`, `#N resume`, `#N fork`) |
 | `$symbol` | Graph symbol picker — jump straight to callers and transitive blast radius in `5 Graph` |
-| `!command` | Sandboxed shell execution in the repository (64 KiB cap, 20s timeout, automatic secret redaction, `Esc`-cancelable) |
+| `!command` | Run a command in the system shell with your permissions, starting in the repository. Output has a 64 KiB cap and best-effort redaction. Press `Esc` to cancel. The timeout is 20 seconds |
 | Plain text | Parallel unified search across History + Brain + Graph; highlight any result and press `Enter` to jump directly into Timeline, Brain, or Graph |
+
+Only run shell commands you trust. They can access files outside the repository
+and use the network. For example, `!trace sync push` runs the CLI directly
+and skips the terminal UI's upload confirmation.
+
+A search can still show results when a source is missing or fails. The notice
+under the results names which parts of the search were incomplete. For example,
+a missing Graph index leaves matches from History and Brain selectable.
 
 The prompt supports full cursor editing (`←`/`→`, `Home`/`End`, `Ctrl+A`/`Ctrl+E`,
 `Ctrl+W`, `Ctrl+U`, `Backspace`/`Delete`, safe bracketed paste) and deduplicated

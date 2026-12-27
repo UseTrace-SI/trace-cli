@@ -169,7 +169,7 @@ trace context --path main.go "authentication"
 trace tui
 ```
 
-A terminal view of the timeline, diffs, line lookups, Brain, Graph, sync and statistics, with a `/command` bar. Bare `trace` opens it in an interactive terminal. See [terminal UI](docs/tui.md).
+A terminal view of the timeline, diffs, line lookups, Brain, Graph, sync and statistics, with a `/command` bar. Bare `trace` opens it in an interactive terminal. The [terminal UI](docs/tui.md) previews local history and asks for `y` before a manual push or turning on automatic uploads for a project.
 
 ## Supported agents
 
@@ -199,7 +199,7 @@ How to enable one depends on its row: `trace init --agent NAME` records one repo
 ## Privacy and security
 
 - History lives in `.trace/` inside the repository and is excluded from Git. The daemon listens only on a Unix socket with mode `0600` (on Windows, file access is not restricted or checked by Trace; see [Windows](docs/windows.md#known-limitations)).
-- Prompts and responses are redacted before they are stored: API keys and tokens, private keys, credentialed URLs and text you wrap in `<private>` tags.
+- Trace masks known API keys, tokens, private keys, credentialed URLs and text wrapped in `<private>` tags before storing prompts and responses. The next preview compiles each credential rule on its first possible match to reduce hook startup work. Review your history before sharing it. Unrecognized secrets can remain.
 - Credential files such as `.env*`, key files and cloud credentials are never read. A `.traceignore` file excludes more paths.
 - No telemetry. On its own, Trace uses the network only to check for a new release: at most once a day, when you run a command in a terminal, it fetches `https://usetrace.si/stack.json`, sending no identifiers. The automatic check never runs in CI or for `--json` output, and `TRACE_NO_UPDATE_CHECK=1` turns it off. Otherwise it uses the network only for `trace update-check`, the sign-in, sync and hosted commands you run, and the ones that share notes through your Git remote.
 - `trace init` writes `.mcp.json` and, for Claude Code, `.claude/settings.local.json` into the repository. They contain paths of your machine; decide whether to commit them.
@@ -212,6 +212,12 @@ Read [privacy](docs/privacy.md) for the details. Report vulnerabilities as descr
 trace status    # is the daemon running, what was recorded last
 trace doctor    # checks the setup and prints the fix for each failed check
 ```
+
+In the next preview, a session-start hook can restart the recorder after a
+crash leaves a stale spool marker. During restart, `trace init` waits for
+the recorder to accept events. If `trace status` still reports that the
+recorder is down, run `trace daemon start` from the initialized repository.
+Keep `.trace/` intact so the recorder can process pending events.
 
 Common causes of missing history are an agent whose hooks still need to be trusted or reloaded, and a repository recorded through user-level hooks that was never initialized with `trace init` (line attribution then cannot follow Git rewrites). [Troubleshooting](docs/troubleshooting.md) lists error messages and fixes.
 

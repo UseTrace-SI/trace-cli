@@ -101,7 +101,7 @@ type SearchResultsMsg struct {
 	Query    string
 	FilePath string
 	Results  []UnifiedResult
-	Body     string
+	Notice   string
 	Meta     string
 	Err      error
 }
@@ -184,6 +184,8 @@ type ConfirmPreviewMsg struct {
 	Body        string
 	ConfirmCmd  string
 	ConfirmArgs []string
+	Upload      bool // require an explicit y, never Enter
+	IntoHub     bool
 	Reload      bool
 	Cancelled   bool
 	Err         error

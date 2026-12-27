@@ -64,6 +64,32 @@ func TestDaemonIdentityAndStartTime(t *testing.T) {
 	}
 }
 
+func TestIsRunningRecognizesDurableDeliveryWhenSocketIsUnreachable(t *testing.T) {
+	dir := t.TempDir()
+	if err := WriteDaemonIdentity(dir); err != nil {
+		t.Fatal(err)
+	}
+	cleanup := markBatchReady(dir)
+	defer cleanup()
+	if IsRunning(dir) {
+		t.Fatal("a durable marker and an unlocked daemon are insufficient")
+	}
+	lock, acquired, err := TryAcquireDaemonLock(dir)
+	if err != nil || !acquired {
+		t.Fatalf("taking daemon lock: acquired=%t err=%v", acquired, err)
+	}
+	defer ReleaseDaemonLock(lock)
+	if !IsRunning(dir) {
+		t.Fatal("durable recorder with a live identity and lock reported down")
+	}
+	if err := WriteStateFile(filepath.Join(dir, "durable.ready"), []byte("0")); err != nil {
+		t.Fatal(err)
+	}
+	if IsRunning(dir) {
+		t.Fatal("accepted a different recorder's readiness marker")
+	}
+}
+
 func TestSpoolReadyRejectsRecycledPID(t *testing.T) {
 	if _, ok := processStartTime(os.Getpid()); !ok {
 		t.Skip("process start time is unavailable on this platform")
@@ -104,5 +130,76 @@ func TestProcessIsTraceDaemonChecksStartTime(t *testing.T) {
 	}
 	if ProcessIsTraceDaemon(os.Getpid(), root) {
 		t.Fatal("a stale process start time was accepted")
+	}
+}
+
+func TestSpoolReadyWaitsForNewRecorder(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "spool.ready")
+	if err := WriteStateFile(path, []byte("1\n")); err != nil {
+		t.Fatal(err)
+	}
+	lock, acquired, err := TryAcquireDaemonLock(dir)
+	if err != nil || !acquired {
+		t.Fatalf("taking lock: acquired=%t err=%v", acquired, err)
+	}
+	defer ReleaseDaemonLock(lock)
+	if SpoolReady(dir) || IsRunning(dir) {
+		t.Error("startup lock and stale marker were accepted before a PID was published")
+	}
+	if err := WriteDaemonIdentity(dir); err != nil {
+		t.Fatal(err)
+	}
+	if SpoolReady(dir) || IsRunning(dir) {
+		t.Error("new recorder inherited the old spool marker")
+	}
+	if err := WriteStateFile(path, []byte("1\n")); err != nil {
+		t.Fatal(err)
+	}
+	if !SpoolReady(dir) || !IsRunning(dir) {
+		t.Fatal("new recorder published readiness but still appears down")
+	}
+}
+
+func TestStartupDoesNotMistakeItsOwnLockForASpoolDaemon(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, ".trace")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "spool.ready"), []byte("1\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	starts := 0
+	start := func(path string) error {
+		starts++
+		if path != root || !daemonLockHeld(dir) {
+			t.Fatal("daemon must be started under the repository lock")
+		}
+		return os.ErrPermission
+	}
+	// The recorder crashed before it could remove the marker. A failed
+	// start must surface its error and leave another hook free to retry.
+	if err := startIfNeeded(root, start); err != os.ErrPermission || starts != 1 || daemonLockHeld(dir) {
+		t.Fatalf("stale marker: starts=%d err=%v", starts, err)
+	}
+	// A live identity still protects older spool-only daemons without a lock.
+	if err := WriteDaemonIdentity(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteStateFile(filepath.Join(dir, "spool.ready"), []byte("1\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := startIfNeeded(root, start); err != nil || starts != 1 {
+		t.Fatalf("live identity: starts=%d err=%v", starts, err)
+	}
+	RemoveDaemonIdentity(dir)
+	lock, acquired, err := TryAcquireDaemonLock(dir)
+	if err != nil || !acquired {
+		t.Fatalf("taking lock: acquired=%t err=%v", acquired, err)
+	}
+	defer ReleaseDaemonLock(lock)
+	if err := startIfNeeded(root, start); err != nil || starts != 1 {
+		t.Fatalf("concurrent startup: starts=%d err=%v", starts, err)
 	}
 }

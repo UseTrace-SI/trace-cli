@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"sort"
 	"time"
 
@@ -31,10 +33,14 @@ type uploadPreview struct {
 }
 
 func previewUpload(ctx context.Context, e *engine.Engine) (uploadPreview, error) {
-	out := uploadPreview{PotentialSecrets: []string{}, ExcludedHistory: []string{}, LeftOut: []string{}, StillUploaded: []string{}, Disclosure: "Approval uploads existing and future history and derived context. Source bytes remain exact and may contain credentials. Hosted personal history is server-encrypted and readable by the service. Earlier snapshots of files matching Trace's built-in credential exclusions are left out of uploads; .traceignore changes do not erase earlier snapshots. Secret scanning is best effort."}
+	out := uploadPreview{PotentialSecrets: []string{}, ExcludedHistory: []string{}, LeftOut: []string{}, StillUploaded: []string{}, Disclosure: "Counts cover local history, including data already uploaded. Sync can send prompts, messages, source and derived context. Automatic uploads include future turns. Source files are sent as recorded and may contain credentials. The service can read hosted personal history. Built-in credential exclusions apply to earlier snapshots too. Changing .traceignore only affects future captures. Secret scanning is best effort."}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	rows, err := e.DB.QueryContext(ctx, "SELECT manifest_hash FROM keyframes")
+	excluded, err := manifest.PathExclusions(e.Root)
+	if err != nil {
+		return out, err
+	}
+	rows, err := e.DB.QueryContext(ctx, "SELECT manifest_hash FROM keyframes ORDER BY seq")
 	if err != nil {
 		return out, err
 	}
@@ -68,7 +74,8 @@ func previewUpload(ctx context.Context, e *engine.Engine) (uploadPreview, error)
 		if err != nil {
 			return out, err
 		}
-		for path, entry := range m {
+		for _, path := range slices.Sorted(maps.Keys(m)) {
+			entry := m[path]
 			// Uploads leave built-in exclusions out entirely (see
 			// syncclient.referencedHashes), so they are neither counted nor
 			// scanned.
@@ -76,18 +83,19 @@ func previewUpload(ctx context.Context, e *engine.Engine) (uploadPreview, error)
 				leftOut[path] = true
 				continue
 			}
-			files[path] = true
-			omit, err := manifest.CaptureExcluded(e.Root, path)
-			if err != nil {
-				return out, err
-			}
-			if omit {
+			if !files[path] && excluded(path) {
 				stillUploaded[path] = true
 			}
-			if scanned[entry.Hash] {
+			files[path] = true
+			// Identical content can occur under many paths. Scan it once,
+			// but warn about every path containing a possible credential.
+			if sensitive, seen := scanned[entry.Hash]; seen {
+				if sensitive {
+					suspect[path] = true
+				}
 				continue
 			}
-			scanned[entry.Hash] = true
+			scanned[entry.Hash] = false
 			if out.SampledBytes >= 20<<20 {
 				out.ScanIncomplete = true
 				continue
@@ -96,7 +104,8 @@ func previewUpload(ctx context.Context, e *engine.Engine) (uploadPreview, error)
 			if err != nil {
 				return out, err
 			}
-			b, readErr := io.ReadAll(io.LimitReader(r, min(1<<20, 20<<20-out.SampledBytes)+1))
+			limit := min(1<<20, 20<<20-out.SampledBytes)
+			b, readErr := io.ReadAll(io.LimitReader(r, limit+1))
 			closeErr := r.Close()
 			if readErr != nil {
 				return out, readErr
@@ -104,12 +113,13 @@ func previewUpload(ctx context.Context, e *engine.Engine) (uploadPreview, error)
 			if closeErr != nil {
 				return out, closeErr
 			}
-			if len(b) > 1<<20 {
+			if int64(len(b)) > limit {
 				out.ScanIncomplete = true
-				b = b[:1<<20]
+				b = b[:limit]
 			}
 			out.SampledBytes += int64(len(b))
 			if e.Redactor.Text(string(b)) != string(b) {
+				scanned[entry.Hash] = true
 				suspect[path] = true
 			}
 		}
@@ -153,26 +163,30 @@ func printUploadPreview(ctx context.Context, root string, out io.Writer, jsonOut
 	if jsonOutput {
 		return json.NewEncoder(out).Encode(preview)
 	}
-	if _, err := fmt.Fprintf(out, "Upload preview: %d files, %d file versions, %d history rows.\n%s\n", preview.Files, preview.Objects, preview.Rows, preview.Disclosure); err != nil {
+	summary := fmt.Sprintf("%d possible credential paths", len(preview.PotentialSecrets))
+	if preview.ScanIncomplete {
+		summary += ", partial scan"
+	}
+	if _, err := fmt.Fprintf(out, "Upload preview: %s\n%d files, %d file versions, %d history rows.\n%s\n", summary, preview.Files, preview.Objects, preview.Rows, preview.Disclosure); err != nil {
 		return err
 	}
 	for _, path := range preview.PotentialSecrets {
-		if _, err := fmt.Fprintf(out, "Potential credential in historical file: %s\n", path); err != nil {
+		if _, err := fmt.Fprintf(out, "Potential credential in historical file: %q\n", path); err != nil {
 			return err
 		}
 	}
 	for _, path := range preview.LeftOut {
-		if _, err := fmt.Fprintf(out, "Credential file in earlier history, left out of uploads: %s\n", path); err != nil {
+		if _, err := fmt.Fprintf(out, "Credential file in earlier history, left out of uploads: %q\n", path); err != nil {
 			return err
 		}
 	}
 	for _, path := range preview.StillUploaded {
-		if _, err := fmt.Fprintf(out, "Excluded by .traceignore from future capture, earlier snapshots still uploaded: %s\n", path); err != nil {
+		if _, err := fmt.Fprintf(out, "Excluded by .traceignore from future capture, earlier snapshots still uploaded: %q\n", path); err != nil {
 			return err
 		}
 	}
 	if preview.ScanIncomplete {
-		_, err = fmt.Fprintln(out, "Secret scan sampled bounded content; inspect other source files before connecting.")
+		_, err = fmt.Fprintln(out, "Only part of the source was scanned. Review it before uploading.")
 	}
 	return err
 }

@@ -4,6 +4,21 @@ Trace records coding agents through adapters in `internal/adapters`. This page
 lists every integration, how to enable it and what is known about its limits.
 [Status](status.md) summarizes what has been verified.
 
+For hooks, the latency target is under 20 ms at the 95th percentile,
+including process startup. `make perf` times Antigravity CLI invocations,
+Cursor global reads and two session starts with a brief. It checks the JSON
+returned to the agent on every invocation. See the
+[local timing notes](status.md#hook-timing) before relying on this target.
+
+At session start Trace tries to restart a stopped recorder. Hooks can leave
+events in the local spool while the daemon starts. A successful hook response
+alone does not confirm that a turn was recorded. Check `trace status` and
+`trace log` for the recorded step.
+
+When starting a recorder, `trace init` waits for the socket or a live
+spool reader. The new recorder clears any previous spool readiness file
+before publishing its PID. Pending events remain in the spool.
+
 - [Status labels](#status-labels)
 - [Ways to enable an agent](#ways-to-enable-an-agent)
 - [All integrations](#all-integrations)

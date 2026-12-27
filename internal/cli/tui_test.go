@@ -381,9 +381,9 @@ func TestTUIServiceFindingStatusStorageWatermarkSeverityAndRedaction(t *testing.
 		}
 	}
 
-	results, body, err := svc.SearchUnified(ctx, "Deploy", "", 10)
-	if err != nil || len(results) == 0 || strings.Contains(body, secret) {
-		t.Fatalf("SearchUnified leaked secret or failed: err=%v results=%+v body=%q", err, results, body)
+	results, notice, err := svc.SearchUnified(ctx, "Deploy", "", 10)
+	if err != nil || len(results) == 0 || strings.Contains(results[0].Title+results[0].Detail+notice, secret) {
+		t.Fatalf("SearchUnified leaked secret or failed: err=%v results=%+v notice=%q", err, results, notice)
 	}
 
 	// #10: loadCLIStatsInfo counts sharded .trace/objects + trace.db (+ wal).
@@ -491,5 +491,25 @@ func TestTUIServiceFindingStatusStorageWatermarkSeverityAndRedaction(t *testing.
 	// #13: LookupWhy inserts "--" before position so a leading-dash filename is not parsed as a flag.
 	if _, err := svc.LookupWhy(ctx, "-weird-file.go:1"); err != nil && strings.Contains(err.Error(), "unknown shorthand flag") {
 		t.Fatalf("LookupWhy parsed leading-dash filename as flag: %v", err)
+	}
+}
+
+func TestTUISearchReportsMissingSources(t *testing.T) {
+	root := searchRepo(t)
+	t.Setenv("TRACE_BRAIN_BIN", filepath.Join(root, "missing-brain"))
+	t.Setenv("TRACE_GRAPH_BIN", filepath.Join(root, "missing-graph"))
+	svc := newCLITUIService(root, false, nil)
+	for _, tc := range []struct {
+		query, filePath, want string
+		hits                  int
+	}{
+		{"!!!", "", "History search failed", 0},
+		{"auth", "", "trace-brain not installed", 1},
+		{"", "app.go", "Graph not installed", 0},
+	} {
+		hits, notice, err := svc.SearchUnified(t.Context(), tc.query, tc.filePath, 10)
+		if err != nil || len(hits) != tc.hits || !strings.Contains(notice, tc.want) {
+			t.Errorf("search %q %q: %v, %q, %v", tc.query, tc.filePath, hits, notice, err)
+		}
 	}
 }

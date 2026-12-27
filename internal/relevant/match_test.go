@@ -229,3 +229,18 @@ func TestTitles(t *testing.T) {
 		t.Error("the start of a name must be the whole title")
 	}
 }
+
+func TestUnknownGoPackageCannotClaimOtherSuites(t *testing.T) {
+	for _, c := range []testreport.Case{
+		{Class: "other.module", Name: "TestRetry", Status: testreport.Passed},
+		{Suite: "something", Name: "TestRetry", Status: testreport.Failed},
+	} {
+		report := testreport.Report{Format: testreport.JUnit, Cases: []testreport.Case{c}}
+		x := newIndex([]testreport.Report{report}, newTree(shop))
+		test := goTest("TestRetry")
+		test.Package = ""
+		if got, why := x.look(test); got != TestUnclear || !strings.Contains(why, "package") {
+			t.Errorf("result from %+v: %s (%s), want unclear", c, got, why)
+		}
+	}
+}

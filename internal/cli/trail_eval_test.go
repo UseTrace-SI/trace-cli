@@ -160,3 +160,22 @@ func TestTrailGateTextReportsReason(t *testing.T) {
 		t.Fatalf("gate text = %q, %v", out, err)
 	}
 }
+
+func TestTrailEvalNamesAnUncommittedFileOnlyInLocalText(t *testing.T) {
+	r, trailID := evalRepo(t)
+	r.write(".mcp.json", "{}")
+	args := []string{"eval", trailID, "--name", "unit", "--", "sh", "-c", "exit 0"}
+	text, err := runTrail(t, r.root, false, args...)
+	if err != nil || !strings.Contains(text, `".mcp.json"`) || !strings.Contains(text, "--isolated") {
+		t.Fatalf("missing diagnostic: %q, %v", text, err)
+	}
+	out, err := runTrail(t, r.root, true, args...)
+	if err != nil || strings.Contains(out, ".mcp.json") || decodeEval(t, out).InputState != "dirty" {
+		t.Fatalf("unexpected JSON: %q, %v", out, err)
+	}
+	r.write(".env", "")
+	text, err = runTrail(t, r.root, false, args...)
+	if err != nil || strings.Contains(text, ".env") || !strings.Contains(text, "uncommitted changes") {
+		t.Fatalf("secret path in diagnostic: %q, %v", text, err)
+	}
+}

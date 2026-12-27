@@ -49,6 +49,9 @@ func RenderStatusBar(app *App) string {
 	case OverlayForm:
 		return render(" Tab/↑/↓ field   ←/→/Space toggle   enter submit   esc cancel")
 	case OverlayConfirm:
+		if app.Confirm != nil && app.Confirm.Upload {
+			return render(" y confirm   n/esc cancel   ↑/↓ review")
+		}
 		return render(" y/enter confirm   n/esc cancel")
 	case OverlayAccount:
 		switch app.Account.Phase {
@@ -129,7 +132,7 @@ func RenderStatusBar(app *App) string {
 			return render(" / commands   [/] sub-tabs   f query   enter impact tree   e html report   R re-index   Y copy   ? help")
 		}
 	case WsSync:
-		return render(" / commands   P push   p preview   u pull   a auto-sync   v check   A account   X sign out   w/N/V notes   S daemon   W dashboard")
+		return render(" / commands   P review upload   p preview   u pull   a auto-sync   v check   A account   X sign out   w/N/V notes   S daemon   W dashboard")
 	case WsSystem:
 		switch app.SubTab[WsSystem] {
 		case 1:

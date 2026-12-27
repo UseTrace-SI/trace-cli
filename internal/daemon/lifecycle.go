@@ -103,8 +103,23 @@ func startProcess(root string) error {
 
 // WriteDaemonIdentity records the PID and, where available, the process start
 // time so a stale pid file cannot be mistaken for a live daemon after PID reuse.
-func WriteDaemonIdentity(dir string) error {
-	pid := os.Getpid()
+func WriteDaemonIdentity(dir string) error { return WriteDaemonIdentityFor(dir, os.Getpid()) }
+
+// WriteDaemonIdentityFor records pid (and, where available, its process
+// start time) as the daemon identity for dir. Tests use it to publish a
+// sacrificial helper process instead of the test process itself.
+func WriteDaemonIdentityFor(dir string, pid int) error {
+	if err := checkStateDir(dir); err != nil {
+		return err
+	}
+	ready := filepath.Join(dir, "spool.ready")
+	if info, err := os.Lstat(ready); err == nil && info.Mode().IsRegular() {
+		if err := os.Remove(ready); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("clearing stale spool marker: %w", err)
+		}
+	} else if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("checking stale spool marker: %w", err)
+	}
 	if err := WriteStateFile(filepath.Join(dir, daemonPIDName), []byte(strconv.Itoa(pid))); err != nil {
 		return fmt.Errorf("writing pid file: %w", err)
 	}
@@ -156,21 +171,8 @@ func EnsureRunning(root string) error {
 	if err := CheckTraceDir(root); err != nil {
 		return err
 	}
-	lock, acquired, err := TryAcquireDaemonLock(dir)
-	if err != nil {
+	if err := startIfNeeded(root, startProcess); err != nil {
 		return err
-	}
-	if acquired {
-		if SpoolReady(dir) || socketReady(dir) {
-			ReleaseDaemonLock(lock)
-			return nil
-		}
-		err = startProcess(root)
-		// Release before polling: the new daemon needs the same lock.
-		ReleaseDaemonLock(lock)
-		if err != nil {
-			return err
-		}
 	}
 	for i := 0; i < daemonStartPolls; i++ {
 		if SpoolReady(dir) || socketReady(dir) {
@@ -185,35 +187,53 @@ func EnsureRunning(root string) error {
 // use it on SessionStart so an idle-exited or crashed daemon recovers without
 // blocking the agent. If another starter holds the lock, it does nothing.
 func StartAsync(root string) {
+	_ = startIfNeeded(root, startProcess)
+}
+
+// The resident daemon holds its lock for its lifetime. On that common
+// path a hook can return without opening an empty socket connection.
+// When we own the lock, check older daemons that may not hold it. Never
+// count our own lock as evidence that a stale spool marker is live.
+func startIfNeeded(root string, start func(string) error) error {
 	dir := filepath.Join(root, ".trace")
-	if SpoolReady(dir) || socketReady(dir) {
-		return
-	}
 	lock, acquired, err := TryAcquireDaemonLock(dir)
 	if err != nil || !acquired {
-		return
+		return err
 	}
 	defer ReleaseDaemonLock(lock)
 	if SpoolReady(dir) || socketReady(dir) {
-		return
+		return nil
 	}
-	_ = startProcess(root)
+	return start(root)
 }
 
 // IsRunning reports whether a daemon is currently accepting events for dir.
 func IsRunning(dir string) bool {
-	return SpoolReady(dir) || socketReady(dir)
+	if checkStateDir(dir) != nil {
+		return false
+	}
+	if SpoolReady(dir) || socketReady(dir) {
+		return true
+	}
+	// Current daemons ingest the durable spool even when a busy socket
+	// misses the short probe. Require the matching marker, a live process
+	// and the lifetime lock. A marker left over after a crash isn't enough.
+	return markerMatches(dir, "durable.ready") && liveDaemonIdentity(dir) && daemonLockHeld(dir)
 }
 
 func SpoolReady(dir string) bool {
-	if _, err := os.Stat(filepath.Join(dir, "spool.ready")); err != nil {
+	// A starter can hold the same lock as a serving daemon. Check that
+	// the marker still exists after checking the identity, so a concurrent
+	// restart cannot pair an old marker with a new PID.
+	path := filepath.Join(dir, "spool.ready")
+	if _, err := os.Lstat(path); err != nil || !liveDaemonIdentity(dir) {
 		return false
 	}
-	// A live daemon holds its lock for the whole process lifetime. This is
-	// authoritative even if the pid file points at a recycled PID.
-	if daemonLockHeld(dir) {
-		return true
-	}
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode().IsRegular()
+}
+
+func liveDaemonIdentity(dir string) bool {
 	b, err := readStateFile(filepath.Join(dir, daemonPIDName))
 	if err != nil {
 		return false
@@ -266,6 +286,10 @@ func CheckTraceDaemon(pid int, root string) DaemonIdentity {
 		if actual != expected {
 			return DaemonAbsent
 		}
+		// A matching start time identifies the exact process instance;
+		// no command-line check is needed (or possible for a process
+		// whose argv does not look like a daemon invocation).
+		return DaemonConfirmed
 	}
 	command, err := readCommandLine(pid)
 	if err != nil {

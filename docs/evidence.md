@@ -11,7 +11,8 @@ and give it to somebody. `trace sync` is separate: it uploads your own history
 to your own account and never carries these statements.
 
 ```sh
-trace evidence push --dry-run    # exactly what would be shared, and what stays
+trace evidence push --dry-run    # summary of what would be shared and what stays
+trace evidence push --dry-run --json  # inspect the statements
 trace evidence push              # to the repository's own remote
 trace evidence fetch             # what others shared
 trace evidence list              # what is known about this change
@@ -38,9 +39,28 @@ not open it. Whether somebody may read the turn is decided where it is kept.
 What people and agents wrote themselves (titles, reasons, rule and test names)
 goes through the same [redaction](privacy.md#text-redaction) as prompts, and
 paths of your computer are cut to `.` and `~`. Redaction knows many kinds of
-secrets, not all. Look at `--dry-run` before the first push. `--without-text`
-leaves out titles, reasons and the names of failed tests, and the statement says
-that it did.
+secrets, but can miss others. Review each statement before sharing.
+
+### Check what text will leave your computer
+
+`--without-text` omits finding titles, reasons and failed test names from
+**newly signed statements**. File paths, reviewer names, rules and check names
+can still appear. The `withheld` field lists the fields Trace omitted.
+
+By default Trace reuses your unexpired repository statements with their original
+text, audience and expiry. Use `--again` to sign your statements with the current
+options. Repeat any expiry or text restrictions you still want. This does not
+erase earlier copies. **Statements forwarded from other signers keep their
+original text, audience and expiry even with `--again`.**
+
+Inspect each entry in `shares.statements` before sharing. The preview's
+top-level audience and expiry apply to new signatures. To preview a file
+instead of a push, replace `push` with `export` and include the same options
+you intend to use.
+
+```sh
+trace evidence push --without-text --again --dry-run --json
+```
 
 ### Files that nobody should read about
 
@@ -67,17 +87,21 @@ whoever loses access to the repository can no longer fetch new ones. A plain
 To give statements to somebody in particular, write a file and send it yourself:
 
 ```sh
-trace evidence export --recipients-only --out review.jsonl
+trace evidence export --recipients-only --without-text --again --dry-run --json
+trace evidence export --recipients-only --without-text --again --out review.jsonl
 trace evidence import review.jsonl          # on the other computer
 ```
 
-With `--recipients-only`, the receiver's Trace keeps the statements, and what its
-user says about them, out of every push, export for the repository and history
-bundle. That is a rule Trace follows, not a lock: whoever has the file can copy
-it.
+With `--recipients-only`, Trace marks newly signed statements for the readers
+of the file. The receiver's Trace keeps statements marked this way, and what its
+user says about them, out of pushes, exports for the repository and history
+bundles. Reused and forwarded statements may still be marked for the repository.
+Check the audience of each entry before sending the file. Anyone with a copy
+can share it manually.
 
-`--expires 30d` sets an end date. Afterwards receivers drop the statement, and
-the next push by anyone removes it from the notes.
+`--expires 30d` sets an end date for new signatures except withdrawals.
+Afterwards receivers drop the statement and the next push by anyone removes
+it from the notes.
 
 `trace evidence withdraw ID | TRAIL/FINDING | --all` takes back your own
 statements. The next push removes them from the notes and tells the others to
@@ -144,8 +168,10 @@ the report says why.
 
 ## Format
 
-One statement is one line of JSON. `trace evidence push --dry-run --json` and
-`trace evidence export` print the real ones:
+`trace evidence export` writes one JSON statement per line.
+`trace evidence push --dry-run --json` lists the statements in
+`shares.statements`. If you have no signing key yet, the preview shows
+your new statements without signatures.
 
 ```json
 {"trace_evidence":1,"kind":"finding","id":"5d0c1f8a4b7e6d32","repository":"github.com/acme/shop",

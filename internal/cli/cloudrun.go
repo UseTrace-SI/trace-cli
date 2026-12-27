@@ -25,12 +25,13 @@ import (
 	"github.com/UseTrace-SI/trace-cli/internal/platform"
 	"github.com/UseTrace-SI/trace-cli/internal/redact"
 	"github.com/UseTrace-SI/trace-cli/internal/syncclient"
+	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 	"github.com/spf13/cobra"
 )
 
-var cloudIDPattern = regexp.MustCompile(`^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`)
-var cloudSecretPart = regexp.MustCompile(`(?i)^(?:\.git|\.trace(?:-brain|-graph)?|\.ssh|\.aws|\.codex|\.agents|node_modules|vendor|\.env(?:\..*)?|credentials(?:\..*)?|secrets?(?:\..*)?|id_(?:rsa|ed25519)(?:\.pub)?)$`)
-var cloudSecretSuffix = regexp.MustCompile(`(?i)\.(?:pem|key|p12|pfx|keystore)$`)
+var validCloudID = textutil.LazyMatcher(`^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`)
+var isCloudSecretPart = textutil.LazyMatcher(`(?i)^(?:\.git|\.trace(?:-brain|-graph)?|\.ssh|\.aws|\.codex|\.agents|node_modules|vendor|\.env(?:\..*)?|credentials(?:\..*)?|secrets?(?:\..*)?|id_(?:rsa|ed25519)(?:\.pub)?)$`)
+var hasCloudSecretSuffix = textutil.LazyMatcher(`(?i)\.(?:pem|key|p12|pfx|keystore)$`)
 
 // Reject symbolic links in every component and verify each opened identity
 // against Lstat before reading. Root resolves links itself on some platforms,
@@ -111,11 +112,11 @@ func cloudFiles(root string, paths []string) ([]cloudFile, int, error) {
 		if !utf8.ValidString(rel) || len(rel) > 512 || rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || strings.ContainsAny(rel, "\\:") || strings.ContainsFunc(rel, func(r rune) bool { return r < 32 || r == 127 }) {
 			return nil, 0, fmt.Errorf("unsafe include path")
 		}
-		if cloudSecretSuffix.MatchString(rel) {
+		if hasCloudSecretSuffix(rel) {
 			return nil, 0, fmt.Errorf("file is excluded from cloud jobs")
 		}
 		for _, part := range strings.Split(rel, "/") {
-			if cloudSecretPart.MatchString(part) {
+			if isCloudSecretPart(part) {
 				return nil, 0, fmt.Errorf("file is excluded from cloud jobs")
 			}
 		}
@@ -264,10 +265,10 @@ func cloudRunCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var timeout int
 	var dryRun bool
 	cmd := &cobra.Command{Use: "cloud-run --project ID [--include FILE] -- COMMAND [ARGS...]", Short: "Run a command on explicitly selected files as a remote job", SilenceUsage: true, Args: cobra.MinimumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-		if !cloudIDPattern.MatchString(project) {
+		if !validCloudID(project) {
 			return fmt.Errorf("--project requires the dashboard project ID")
 		}
-		if requestID != "" && !cloudIDPattern.MatchString(requestID) {
+		if requestID != "" && !validCloudID(requestID) {
 			return fmt.Errorf("--request-id must be a UUID")
 		}
 		if timeout < 1 || timeout > 600 {
@@ -353,10 +354,10 @@ func cloudRunCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	for _, action := range []string{"status", "cancel", "forget", "list"} {
 		action := action
 		child := &cobra.Command{Use: action + " <job-id>", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-			if action == "list" && !cloudIDPattern.MatchString(project) {
+			if action == "list" && !validCloudID(project) {
 				return fmt.Errorf("--project requires the dashboard project ID")
 			}
-			if action != "list" && !cloudIDPattern.MatchString(args[0]) {
+			if action != "list" && !validCloudID(args[0]) {
 				return fmt.Errorf("invalid job ID")
 			}
 			root, err := rootFromFlag(*repoPath)
