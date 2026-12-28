@@ -102,6 +102,11 @@ class Trial:
         if not self.live:
             self.hook('SessionStart')
             self.hook('UserPromptSubmit', prompt=REQUEST)
+            # Hooks may return as soon as their events are spooled. Simulate
+            # a tool call inside the turn, not while the prompt is in transit.
+            self.check('pending handoff shows the active turn', wait(lambda: any(
+                row.get('agent') == self.agent and row.get('request', '').startswith(REQUEST[:25])
+                for row in json.loads(self.run(self.trace, 'brief', '--json'))['unfinished'])))
             write(self.path, AGENT)
             self.hook('PostToolUse', tool_name='Write', tool_input={'file_path': str(self.path)})
             self.hook('Stop', last_assistant_message='Done')
@@ -131,6 +136,25 @@ class Trial:
         self.check('agent turn recorded', wait(lambda: any(
             e.get('step') == 1 and e.get('agent') == self.agent
             for e in json.loads(self.run(self.trace, 'log', '--json')))))
+        first = self.blame(self.author)[0]
+        self.check('agent line matches before the outside edit',
+                   first.get('agent') == self.agent and first.get('step') == 1
+                   and first.get('confidence') == 'exact' and bool(first.get('turn_id')))
+        self.turn = first['turn_id']
+
+    def check_committed_lines(self, label, confidence):
+        # Git returns before the recorder has necessarily processed its
+        # post-commit event. Wait for both lines from this specific checkout.
+        head = self.run('git', 'rev-parse', 'HEAD').strip()
+
+        def matches():
+            first, second, *_ = self.blame(self.author)
+            return (first.get('commit') == head and first.get('agent') == self.agent
+                    and first.get('step') == 1 and first.get('turn_id') == self.turn
+                    and first.get('confidence') == confidence and second.get('agent') == 'human'
+                    and not second.get('step') and not second.get('turn_id'))
+
+        self.check(label, wait(matches))
 
     def prepare(self, evidence=None, *, format_line=True):
         self.run('git', 'init', '-qb', 'main')
@@ -148,11 +172,7 @@ class Trial:
             self.check('adjacent outside edit recorded', wait(lambda: self.blame(self.author)[1].get('agent') == 'human'))
             self.run('git', 'add', FILE)
             self.run('git', 'commit', '-qm', 'Change retries and timeout in adjacent lines')
-            rows = self.blame(self.author)
-            self.check('agent and outside edit distinguished', rows[0].get('agent') == self.agent
-                       and rows[0].get('step') == 1 and rows[0].get('confidence') == 'exact'
-                       and rows[1].get('agent') == 'human' and not rows[1].get('step'))
-            self.turn = rows[0]['turn_id']
+            self.check_committed_lines('agent and outside edit distinguished', 'exact')
             brief = json.loads(self.run(self.trace, 'brief', '--step', '1', '--json'))
             self.check('handoff identifies file', FILE in json.dumps(brief))
             before = self.path.read_bytes()
@@ -173,9 +193,7 @@ class Trial:
                 write(self.path, FORMATTED)
                 self.run('git', 'add', FILE)
                 self.run('git', 'commit', '-qm', 'Format the edited line')
-                rows = self.blame(self.author)
-                self.check('formatting retains the turn', rows[0].get('confidence') == 'normalized'
-                           and rows[0].get('turn_id') == self.turn and rows[1].get('agent') == 'human')
+                self.check_committed_lines('formatting retains the turn', 'normalized')
             self.run(self.trace, 'notes', 'write', '--rev', 'main..delivery')
             for rev in (['HEAD', 'HEAD^'] if format_line else ['HEAD']):
                 note = self.run(self.trace, 'notes', 'show', rev)
