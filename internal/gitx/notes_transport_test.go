@@ -3,6 +3,7 @@ package gitx
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +11,23 @@ import (
 	"strings"
 	"testing"
 )
+
+func TestOvertaken(t *testing.T) {
+	for _, tt := range []struct {
+		message string
+		want    bool
+	}{
+		{"! [remote rejected] a34224b -> refs/notes/trace-evidence (incorrect old value provided)", true},
+		{"! [rejected] f37edff -> refs/notes/trace (fetch first)", true},
+		{"! [rejected] f37edff -> refs/notes/trace (non-fast-forward)", true},
+		{"! [remote rejected] f37edff -> refs/notes/trace (pre-receive hook declined)", false},
+		{"error: failed to push some refs to 'origin'", false},
+	} {
+		if got := overtaken(errors.New(tt.message)); got != tt.want {
+			t.Errorf("overtaken(%q) = %v, want %v", tt.message, got, tt.want)
+		}
+	}
+}
 
 func notesGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
