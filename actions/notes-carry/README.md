@@ -4,6 +4,8 @@ GitHub gives a squash a new commit ID. This action finds the merged pull request
 
 ## Set up a repository
 
+With the Trace source preview, run `trace notes github` to inspect this workflow and `trace notes github --write` to create it in `.github/workflows/trace-notes.yml`. Select a different target with `--branch`. The command makes no network requests, leaves existing files in place and does not stage changes.
+
 1. Pick a trusted bot identity for this repository. Store its 64-hex-digit Ed25519 seed in the Actions secret `TRACE_NOTES_SIGNING_KEY` through your secret manager. Use `trace keys export` in an isolated environment configured with that identity to obtain the **public** line. Add it and each contributor’s public line to the root `.trace-keys`. Review and commit the public file only.
 2. Add the workflow below on your trusted target branch. Pin the action to a reviewed full commit ID. Use a runner with Git, Python 3, the GitHub CLI and permission to update `refs/notes/trace`. The checkout must retain push access and match the exact event SHA.
 3. Before merging, contributors publish signed notes. For example, run `trace notes write --rev origin/main..HEAD` and `trace notes push origin`. To generate future notes locally, use `trace config set notes on`. Publishing is explicit. Review any optional shared intent first.
@@ -13,7 +15,7 @@ GitHub gives a squash a new commit ID. This action finds the merged pull request
 name: Trace attribution
 on:
   push:
-    branches: [main]
+    branches: ['main']
 permissions:
   contents: write
   pull-requests: read
@@ -25,8 +27,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
-      - uses: UseTrace-SI/trace-cli/actions/notes-carry@REVIEWED_COMMIT
+      - uses: UseTrace-SI/trace-cli/actions/notes-carry@87f6e6bbe308ff2089acf2f8bb826c72a1fcc5ab
         with:
+          trace-version: v0.0.3
           signing-key: ${{ secrets.TRACE_NOTES_SIGNING_KEY }}
           require-signed: "true"
 ```

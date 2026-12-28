@@ -49,6 +49,19 @@ if args.manifest:
  receipt['stack_version']=manifest['version']
  receipt['sources']={name:source['commit'] for name,source in manifest['sources'].items()}
 
+
+def agy_requires_login(cwd, env):
+ # Older clients may not support --status. An unknown result must still
+ # reach the interactive runner. Never copy status output into the receipt.
+ try:
+  result=subprocess.run([agent,'login','--status'],cwd=cwd,env=env,stdin=subprocess.DEVNULL,
+                        stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=min(args.timeout,15))
+ except subprocess.TimeoutExpired:
+  return False
+ return result.returncode!=0 and any(text in result.stdout.lower() for text in
+                                      (b'not signed in',b'not logged in',b'not authenticated'))
+
+
 with tempfile.TemporaryDirectory(prefix='trace-live-') as directory:
  root=pathlib.Path(directory)/'repo';root.mkdir()
  tools=pathlib.Path(directory)/'bin';tools.mkdir();shutil.copy2(binary,tools/'trace')
@@ -71,7 +84,7 @@ with tempfile.TemporaryDirectory(prefix='trace-live-') as directory:
   # agy -p exits before its final PostInvocation and Stop hooks (1.5.26), so
   # agy runs interactively in a pseudo-terminal. Folder trust for this fixture
   # alone is passed as session-only settings, which agy never saves.
-  'agy':[agent,'--mode','auto','--settings',json.dumps({'trustedWorkspaces':[str(root)]}),'-i',prompt],
+  'agy':[agent,'--mode','accept-edits','--settings',json.dumps({'trustedWorkspaces':[str(root)]}),'-i',prompt],
  }[args.agent]
  if args.model:
   if args.agent not in ('factory','opencode','agy'):parser.error('--model applies to factory, opencode and agy')
@@ -131,22 +144,35 @@ with tempfile.TemporaryDirectory(prefix='trace-live-') as directory:
    receipt['checks']['adapter_started']=ready.is_file()
    if not ready.is_file():raise subprocess.TimeoutExpired('Codex capture adapter startup',30)
   if args.agent=='agy':
-   interactive(command)
+   if agy_requires_login(root,env):
+    receipt['reason']='login_required'
+    receipt['checks']['agent_exited_successfully']=False
+   else:
+    interactive(command)
   else:
-   process=subprocess.Popen(command,cwd=root,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
-   process.wait(timeout=args.timeout)
+   # Droid may use more than one authentication method. Try the real edit,
+   # then classify only a confirmed login error. Discard all diagnostics.
+   diagnostic=subprocess.PIPE if args.agent=='factory' else subprocess.DEVNULL
+   process=subprocess.Popen(command,cwd=root,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=diagnostic,start_new_session=True)
+   _,message=process.communicate(timeout=args.timeout)
+   if process.returncode and message and any(text in message.lower() for text in
+                                            (b'please log in',b'not logged in',b'login required',b'please login')):
+    receipt['reason']='login_required'
+   del message
    receipt['checks']['agent_exited_successfully']=process.returncode==0
-  receipt['checks']['expected_file_bytes']=(root/'acceptance.txt').read_text()=='trace acceptance passed\n'
+  target=root/'acceptance.txt'
+  receipt['checks']['expected_file_bytes']=not target.is_symlink() and target.is_file() and target.read_bytes()==b'trace acceptance passed\n'
   deadline=time.time()+5
   while time.time()<deadline:
    with sqlite3.connect(root/'.trace/trace.db') as db:
     turns=db.execute('SELECT count(*) FROM turns WHERE ended_at IS NOT NULL').fetchone()[0]
     frames=db.execute('SELECT count(*) FROM keyframes WHERE seq>0').fetchone()[0]
-   if turns and frames:break
+   if turns and frames or receipt.get('reason')=='login_required':break
    time.sleep(.1)
   receipt['checks']['completed_turn_recorded']=turns>0
   receipt['checks']['keyframe_recorded']=frames>0
   receipt['status']='passed' if all(receipt['checks'].values()) else 'failed'
+  if receipt.get('reason')=='login_required':receipt['status']='blocked'
  except subprocess.TimeoutExpired:
   receipt['status']='blocked';receipt['reason']='agent_timeout_or_authentication_unavailable'
  finally:

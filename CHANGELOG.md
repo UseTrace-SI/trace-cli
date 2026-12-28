@@ -11,6 +11,13 @@ flags and file formats.
 
 ### Added
 
+- **Keep attribution on GitHub squash merges.** `trace notes github`
+  previews the workflow. `--write` creates it locally. The action checks the
+  target commit and bot signature, reports missing source notes, retries
+  delayed pull request lookups and skips publication on reruns.
+- Live checks recognize explicit Factory and Antigravity login failures
+  and compare file contents byte for byte.
+
 - **Inspect a line in VS Code.** The optional [Trace Line History
   extension](editors/vscode/README.md) shows the saved line, its recorded
   turn, a handoff and a file revert preview. A separate committed view

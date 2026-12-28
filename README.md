@@ -118,6 +118,12 @@ trace policy check --rev origin/main..HEAD   # rules in a committed .trace-polic
 
 A teammate's clone answers `trace why` and `trace blame` from the notes, without `.trace/`. `trace notes carry` keeps attribution through a squash or rebase merge made by a hosting service, and the [`actions/pull-request`](actions/pull-request/README.md) GitHub Action comments the report on each pull request and runs the policy check. See [commit notes](docs/cli.md#commit-notes), [AI-share report](docs/cli.md#ai-share-report) and [policy check](docs/cli.md#policy-check).
 
+In the source preview, run `trace notes github` to inspect the [automatic
+squash workflow](actions/notes-carry/README.md). Use `--write` to create it
+locally. Set up the signing key, review the public keys and publish source
+notes before merging. A teammate can then fetch the new note and see the
+original turn on the squash commit. Carried matches are labeled inferred.
+
 ### Rewind and fork
 
 ```sh

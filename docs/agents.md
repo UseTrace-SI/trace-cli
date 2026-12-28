@@ -4,6 +4,12 @@ Trace records coding agents through adapters in `internal/adapters`. This page
 lists every integration, how to enable it and what is known about its limits.
 [Status](status.md) summarizes what has been verified.
 
+The Linux live check needs a signed-in CLI. Use `droid doctor --checks auth`
+for Factory and `agy login --status` for Antigravity in the terminal running
+`scripts/live_acceptance.py`. An explicit login error produces a blocked
+receipt with `login_required`. It carries no client diagnostics. A pass
+requires a successful exit, exact file bytes, a completed turn and a keyframe.
+
 To pick up another agent's work in the **0.0.4 source preview**, start with
 [`trace brief --json`](cli.md#read-a-handoff) or the read-only MCP tool
 [`get_brief`](mcp.md#read-a-handoff). Check the selected turn, unfinished

@@ -141,6 +141,7 @@ commands about one thing; the flat commands above keep working.
 | `trace export --format bundle --out FILE [--include-excluded-history]` / `trace handoff [--out FILE] [--include-excluded-history]` | Write a portable history bundle. Earlier snapshots of since-excluded credential files are left out and listed unless the flag keeps them |
 | `trace notes write [--rev COMMIT\|A..B] [--dry-run] [--force]` | Attach each commit's attribution as a Git note under `refs/notes/trace`; see [commit notes](#commit-notes) |
 | `trace notes show [COMMIT]` | Print a commit's Trace note |
+| `trace notes github [--branch NAME] [--write]` | Preview or create a signed GitHub Actions workflow for squash attribution (source preview) |
 | `trace notes fetch [REMOTE]` | Fetch a remote's Trace notes (default `origin`) and merge them into yours; a local note wins on conflict |
 | `trace notes push [REMOTE] [--dry-run]` | Fetch and merge the remote's notes, then push `refs/notes/trace` to it without forcing |
 | `trace notes verify [--rev COMMIT\|A..B] [--strict]` | Check the signatures of commits' notes; fails on an invalid signature, and with `--strict` on unsigned notes or untrusted keys |
@@ -266,6 +267,17 @@ Notes are signed. The first note an install writes creates `~/.trace/notes-signi
 A repository says whose notes it trusts in a committed `.trace-keys` file at its root: one `ed25519 BASE64-PUBLIC-KEY [comment]` line per key, `#` for comments. `trace keys export` prints this install's line. Your own key is always trusted on your machine. `why` and `blame` check every note against these keys: a note whose signature does not match is dropped (and listed by `trace notes verify`); a note that is unsigned or signed by an unlisted key is still shown but labeled, as `signature` `unsigned` or `unknown-key` and `signer` in `--json`, `unverified` instead of `trace note` in `blame`, and `(unsigned)` or `(signed by untrusted key …)` in `why`. Anyone who can push notes can also strip a signature, so only `valid` (signed by a trusted key) means the note is what its signer wrote; use `trace notes verify --strict` in CI to require it. The key ID is the same in every repository the install writes notes in, so it links those notes to one install.
 
 `trace notes carry` keeps attribution through merges made on a hosting service. A squash or rebase merge creates commits no Trace install recorded; carry builds their notes from the notes of the pull request's commits (`--from BASE..HEAD`, or `--from HEAD` with `BASE` taken as the merge base of `HEAD` and the first target's parent). For each line a target commit (`--to`, default `HEAD`; `A..B` for a rebase merge's commits) added, it finds the same line in the pull request head by diff and takes the attribution of the pull request commit that last changed it there (`git blame BASE..HEAD`). Lines the merge changed, lines older than `BASE` and lines two notes disagree on are not carried. Each carried conversation names its source in `related` (`trace.carried-from`), and the note records `scope` `carry` and `carried.confidence` `inferred`; `blame` shows such lines as `carried`, `why` adds `carried from COMMIT (inferred)`, and `--json` gives the source as `imported.carried_from`. Only notes signed by a trusted key are used; the others are listed as skipped. `--include-unverified` uses them too, and the note is then left unsigned, so a carry never makes a range look more trusted than its source. A merge commit or fast-forward reports `reachable`: its history already holds the pull request's notes. Statuses are otherwise those of `trace notes write`, and `--dry-run` prints the record. The [`actions/notes-carry`](../actions/notes-carry/README.md) GitHub Action runs carry on pushes to the default branch. In CI, set `TRACE_NOTES_SIGNING_KEY` to a 64-hex-digit Ed25519 seed from a secret: Trace then signs with that key instead of a key file, and `trace keys export` prints its `.trace-keys` line.
+
+In the source preview, run `trace notes github` to inspect the [GitHub
+workflow](../actions/notes-carry/README.md) for `main`. Select another trusted
+target with `--branch release/v2`. Add `--write` to create
+`.github/workflows/trace-notes.yml` locally. The command preserves existing
+files and leaves the index unchanged. With `--json` the result includes the
+workflow, branch, path and a status of `preview`, `created` or `unchanged`.
+After configuring the bot secret and reviewing the public keys in
+`.trace-keys`, commit the workflow. Push signed source notes before merging.
+Each push to the selected branch then runs the action. Its summary shows
+how many ranges were skipped and how many lines were carried.
 
 The [notes design](notes-design.md) lists what comes next.
 
