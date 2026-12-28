@@ -6,6 +6,8 @@ const pageSize = 50;
 // The companion demo can save its own synthetic history in a single
 // offline file. A live dashboard always uses the authenticated API.
 const example = $("trace-example") ? JSON.parse($("trace-example").textContent) : null;
+const noteReview = document.body.hasAttribute("data-notes");
+let launchLine = Number(document.body.dataset.line) || 0;
 let turns = [], hasOlder = false, current = null, view = "handoff";
 let detailRequest, listRequest, toastTimer;
 
@@ -65,12 +67,14 @@ async function read(path, signal) {
   if (example) {
     if (path === "stats") return example.stats;
     if (path.startsWith("log?")) return example.turns;
+    if (path.startsWith("line")) return exampleLines(path);
     const key = new URLSearchParams(path.split("?")[1]).get("step") || "latest";
     if (!Object.hasOwn(example.briefs, key)) throw new Error("There is no saved agent turn at this step.");
     return example.briefs[key];
   }
   const response = await fetch("/api/" + path, {signal, cache: "no-store"});
   if (response.status === 403) throw new Error("Reopen the URL printed by trace dashboard.");
+  if (!response.ok && path.startsWith("line")) throw new Error(lineProblem(path, response.status));
   if (response.status === 404) throw new Error("There is no saved agent turn at this step.");
   if (!response.ok) throw new Error("Trace could not read this repository. Try refreshing.");
   return response.json();
@@ -189,6 +193,7 @@ async function loadDetail() {
   current = null;
   $("report").hidden = true;
   $("dialog").close();
+  $("inspector").close();
   $("notice").hidden = false;
   $("notice").textContent = "Reading local history…";
   $("branch").hidden = true;
@@ -201,6 +206,10 @@ async function loadDetail() {
     markSelection(true);
     $("notice").hidden = true;
     $("report").hidden = false;
+    if (launchLine && step === null) {
+      inspectLines(null, null, launchLine);
+      launchLine = 0;
+    }
   } catch (err) {
     if (signal.aborted) return;
     current = null;
@@ -296,8 +305,9 @@ function handoff(b) {
   }
   const files = section(panel, "Files in this turn", "file", t.paths.length, t.more_paths);
   for (const path of t.paths) {
-    const row = node("div", "file");
-    row.append(icon("file"), node("code", "", path));
+    const row = button("", "file file-link", () => inspectLines(path, t.step));
+    row.setAttribute("aria-haspopup", "dialog");
+    row.append(icon("file"), node("code", "", path), node("span", "group", "View lines"), icon("arrow"));
     files.append(row);
   }
   if (!t.paths.length) files.append(node("p", "muted", "No visible file operations recorded for this turn."));
@@ -460,7 +470,7 @@ $("older").onclick = () => loadTurns(true);
 $("search").oninput = renderTurns;
 for (const tab of $("sections").children) tab.onclick = () => show(tab.dataset.view);
 document.addEventListener("keydown", event => {
-  if ($("dialog").open || event.metaKey || event.ctrlKey || event.altKey) return;
+  if (noteReview || $("dialog").open || $("inspector").open || event.metaKey || event.ctrlKey || event.altKey) return;
   if (event.key === "/" && event.target !== $("search")) {
     event.preventDefault();
     if (compact.matches) setHistory(true);
@@ -505,9 +515,10 @@ if (example) {
   $("refresh").onclick = refresh;
 }
 addEventListener("popstate", () => {
+  if (noteReview) return;
   view = "handoff";
   setHistory(false);
   $("detail").scrollTop = 0;
   loadDetail();
 });
-refresh();
+if (!noteReview) refresh();

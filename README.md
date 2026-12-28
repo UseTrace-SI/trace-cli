@@ -129,6 +129,25 @@ trace fork 3 --no-launch   # a new Git worktree at step 3
 
 A rewind saves a safety step first and changes working files only; your branch, commits and index stay in place. See the [safe restore workflow](docs/cli.md#safe-restore-workflow).
 
+### Find the turn behind a line
+
+In the **0.0.4 source preview**, open a line in the local dashboard.
+Run this from a repository with saved Trace turns, using your own file
+and line number.
+
+```sh
+trace dashboard --line src/parser.go:42 --port 0
+```
+
+Select a line to see the recorded request, agent and strength of the
+match. Open the step to read its handoff. **Preview revert** shows what
+removing that step's edit to the whole file would change, including
+conflicts with later edits. The browser leaves your files alone.
+
+For a teammate's [shared notes](#share-attribution-with-your-team), use
+`trace dashboard --review` to inspect committed lines and signatures
+without opening your own sessions. See [line history](docs/cli.md#line-history).
+
 ### Resume and hand off between agents
 
 In the **0.0.4 source preview**, catch up before switching agents. The local

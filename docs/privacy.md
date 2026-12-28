@@ -65,6 +65,22 @@ grants access to local history while the dashboard is running. Keep it out
 of issue reports and chat. History is displayed as text, and copying a
 brief puts it on your device's clipboard. Stop the server with Ctrl+C.
 
+[Line history](cli.md#line-history) can show working source, including
+unsaved changes, from a file edited in a saved turn. Opening a handoff
+alone does not load that source. Trace applies the current exclusions
+and masks recognized secrets across the complete file before it selects
+lines or builds a displayed patch. A short recorded request can still
+contain private text. The source and patch stay out of the copied brief.
+The launch URL omits the selected path. Requests for a file travel to the
+local server and may include its name. The browser cannot apply a revert.
+
+Shared review uses a temporary database of locally available Trace notes.
+It reads committed source and the committed trust list. It does not open
+the recorder's history, include note intent in the view or start a fetch.
+The active checkout and the selected commit can both exclude a path. A
+key ID and a turn reference may identify related work across repositories.
+Temporary review data is removed on normal shutdown.
+
 Resume previews and rewind dry runs can compare file contents without
 saving drafts. A selective revert preview needs the draft and proposed
 contents to prepare a patch. It uses a private temporary directory and

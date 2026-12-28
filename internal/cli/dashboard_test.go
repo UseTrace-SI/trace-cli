@@ -18,6 +18,10 @@ import (
 
 const testDashboardToken = "test-token-0123456789"
 
+func newDashboardHandler(e *engine.Engine, port int, token string) http.Handler {
+	return dashboardStart{}.localHandler(e, port, token)
+}
+
 func dashboardTestHandler(t *testing.T) http.Handler {
 	t.Helper()
 	db, err := store.Open(filepath.Join(t.TempDir(), "trace.db"))

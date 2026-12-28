@@ -11,6 +11,12 @@ flags and file formats.
 
 ### Added
 
+- **Trace a line in the local dashboard.** Start at `trace dashboard --line
+  FILE:LINE`, read the evidence, open the matching handoff and preview
+  removing a step's edit to the selected file. Changes still require the CLI.
+- **Review shared attribution.** `trace dashboard --review` shows committed
+  source and local Trace note signatures without opening personal history.
+  Clones with only Trace notes open this view automatically.
 - **Read a handoff before switching agents.** `trace brief` and the MCP tool
   `get_brief` show a session's goal, recent turns, files and possible
   follow-ups alongside today's checkout, unfinished requests, open findings
@@ -167,6 +173,10 @@ flags and file formats.
 
 ### Fixed
 
+- A file saved during attribution could show the origin of a different
+  line on disk. Git now checks the supplied text for supported files.
+- Revert patches for files in a new directory no longer include the
+  temporary restore bookkeeping file.
 - `trace agent-help --write FILE` creates a new file and refuses to replace
   existing project instructions.
 - Simultaneous evidence and notes pushes retry after Git rejects a stale

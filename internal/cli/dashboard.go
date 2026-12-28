@@ -16,13 +16,16 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/UseTrace-SI/trace-cli/internal/attribution"
 	"github.com/UseTrace-SI/trace-cli/internal/brief"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
+	"github.com/UseTrace-SI/trace-cli/internal/explain"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	traceotel "github.com/UseTrace-SI/trace-cli/internal/otel"
 	"github.com/UseTrace-SI/trace-cli/internal/textutil"
@@ -31,16 +34,22 @@ import (
 
 func dashboardCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 	var port int
-	cmd := &cobra.Command{Use: "dashboard", Short: "Serve a local read-only web dashboard", RunE: func(c *cobra.Command, _ []string) error {
-		root, err := initializedRoot(*repoPath)
+	var review bool
+	var line string
+	cmd := &cobra.Command{Use: "dashboard", Short: "Serve a local read-only web dashboard", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
+		start := dashboardStart{review: review}
+		if c.Flags().Changed("line") {
+			target, err := explain.ParseTarget(line)
+			path := strings.TrimPrefix(filepath.ToSlash(target.File), "./")
+			if err != nil || target.Link != nil || !manifest.Portable(path) || target.Line > attribution.MaxTextBytes {
+				return errors.New("use --line FILE:LINE with a repository-relative path and a positive line number")
+			}
+			start.path, start.line = path, target.Line
+		}
+		root, err := rootFromFlag(*repoPath)
 		if err != nil {
 			return err
 		}
-		e, err := engine.OpenReadOnly(root)
-		if err != nil {
-			return err
-		}
-		defer e.Close()
 		ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 		if err != nil {
 			return fmt.Errorf("listening for the dashboard: %w", err)
@@ -51,8 +60,13 @@ func dashboardCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return err
 		}
 		actual := ln.Addr().(*net.TCPAddr).Port
+		handler, closeHistory, err := start.open(c.Context(), root, actual, token)
+		if err != nil {
+			return err
+		}
+		defer closeHistory()
 		server := &http.Server{
-			Handler:           newDashboardHandler(e, actual, token),
+			Handler:           handler,
 			ReadHeaderTimeout: 5 * time.Second,
 			ReadTimeout:       10 * time.Second,
 			WriteTimeout:      30 * time.Second,
@@ -81,7 +95,15 @@ func dashboardCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		return nil
 	}}
 	cmd.Flags().IntVar(&port, "port", 8787, "port to listen on")
+	cmd.Flags().StringVar(&line, "line", "", "open the line inspector at repository-relative FILE:LINE")
+	cmd.Flags().BoolVar(&review, "review", false, "show committed lines and locally available Trace notes only")
 	return cmd
+}
+
+type dashboardStart struct {
+	review bool
+	path   string
+	line   int
 }
 
 func newDashboardToken() (string, error) {
@@ -92,23 +114,10 @@ func newDashboardToken() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
-// newDashboardHandler serves the dashboard on 127.0.0.1:port. Every request
-// must name this server in its Host header, which defeats DNS rebinding: a
-// page on attacker.example that rebinds its name to 127.0.0.1 still sends
-// Host: attacker.example. History is only served to a browser holding this
-// launch's token cookie, so other local pages and processes cannot read it.
-func newDashboardHandler(e *engine.Engine, port int, token string) http.Handler {
+func (start dashboardStart) localHandler(e *engine.Engine, port int, token string) http.Handler {
 	db, redactor := e.DB.DB, e.Redactor
-	cookieName := "trace_dashboard_" + strconv.Itoa(port)
-	allowedHosts := map[string]bool{}
-	for _, host := range []string{"127.0.0.1", "localhost", "[::1]"} {
-		allowedHosts[host+":"+strconv.Itoa(port)] = true
-	}
-	authorized := func(r *http.Request) bool {
-		cookie, err := r.Cookie(cookieName)
-		return err == nil && subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(token)) == 1
-	}
 	api := http.NewServeMux()
+	dashboardLineRoutes(api, e, token)
 	api.HandleFunc("/api/brief", func(w http.ResponseWriter, r *http.Request) {
 		in := brief.Selection{}
 		if q := r.URL.Query(); q.Has("step") {
@@ -274,6 +283,32 @@ func newDashboardHandler(e *engine.Engine, port int, token string) http.Handler 
 		}
 		writeDashboardJSON(w, trees)
 	})
+	return start.protectDashboard(api, port, token)
+}
+
+// protectDashboard serves the dashboard on 127.0.0.1:port. Every request
+// must name this server in its Host header, which defeats DNS rebinding: a
+// page on attacker.example that rebinds its name to 127.0.0.1 still sends
+// Host: attacker.example. History is only served to a browser holding this
+// launch's token cookie, so other local pages and processes cannot read it.
+func (start dashboardStart) protectDashboard(api http.Handler, port int, token string) http.Handler {
+	attributes := ""
+	if start.review {
+		attributes += " data-notes"
+	}
+	if start.line > 0 {
+		attributes += fmt.Sprintf(` data-line="%d"`, start.line)
+	}
+	page := strings.Replace(dashboardHTML, "<body>", "<body"+attributes+">", 1)
+	cookieName := "trace_dashboard_" + strconv.Itoa(port)
+	allowedHosts := map[string]bool{}
+	for _, host := range []string{"127.0.0.1", "localhost", "[::1]"} {
+		allowedHosts[host+":"+strconv.Itoa(port)] = true
+	}
+	authorized := func(r *http.Request) bool {
+		cookie, err := r.Cookie(cookieName)
+		return err == nil && subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(token)) == 1
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
@@ -324,7 +359,7 @@ func newDashboardHandler(e *engine.Engine, port int, token string) http.Handler 
 			}
 			h.Set("Content-Type", "text/html; charset=utf-8")
 			h.Set("Content-Security-Policy", "default-src 'none'; script-src 'sha256-"+dashboardScriptHash+"'; style-src 'unsafe-inline'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
-			fmt.Fprint(w, dashboardHTML)
+			fmt.Fprint(w, page)
 			return
 		}
 		if !strings.HasPrefix(r.URL.Path, "/api/") {
@@ -334,6 +369,12 @@ func newDashboardHandler(e *engine.Engine, port int, token string) http.Handler 
 		if !authorized(r) {
 			http.Error(w, "dashboard token required", http.StatusForbidden)
 			return
+		}
+		// Keep the launch path out of the URL, the HTML and browser history.
+		// The initial lookup has the same access checks as a manual selection.
+		if start.line > 0 && r.URL.Path == "/api/lines" && r.URL.RawQuery == "start=1" {
+			r = r.Clone(r.Context())
+			r.URL.RawQuery = url.Values{"path": {start.path}, "line": {strconv.Itoa(start.line)}}.Encode()
 		}
 		api.ServeHTTP(w, r)
 	})
@@ -381,7 +422,12 @@ var dashboardPage string
 var dashboardStyle string
 
 //go:embed dashboard/app.js
-var dashboardScript string
+var dashboardApp string
+
+//go:embed dashboard/lines.js
+var dashboardLines string
+
+var dashboardScript = dashboardApp + "\n" + dashboardLines
 
 var dashboardScriptHash = func() string {
 	sum := sha256.Sum256([]byte(dashboardScript))

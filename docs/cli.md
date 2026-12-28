@@ -90,7 +90,7 @@ adapter; `trace uninstall` removes all integrations of the repository.
 | `trace context [QUERY] [--path FILE]` | Combine history, memory and code context; see [companions](companions.md) |
 | `trace brief [--session ID\|--step N\|--path FILE] [--limit N]` | [Read a handoff](#read-a-handoff) for a saved session alongside the current checkout, open work and local checks |
 | `trace tui` | Open the [terminal UI](tui.md) |
-| `trace dashboard [--port N]` | Serve a read-only web view on 127.0.0.1; open the printed URL, whose one-launch token is required for history and is set as an HttpOnly, SameSite=Lax cookie. Requests naming any other host are refused, and history is rendered as text |
+| `trace dashboard [--port N] [--line FILE:LINE] [--review]` | Open [line history](#line-history), handoffs or shared attribution on 127.0.0.1. The printed URL sets an HttpOnly, SameSite=Lax cookie for this launch. The server checks the host and renders history as text. |
 
 ### Command groups
 
@@ -443,6 +443,68 @@ alone. For a fuller file comparison or a local branch, use
 `trace resume --preview --no-rewind -- "$target"`. **Preparing** a handoff
 with `--no-launch` alone can still close a turn, restore files and write
 context. See [cross-agent resume](#cross-agent-resume).
+
+## Line history
+
+Use **Trace a line** on a handoff, choose **View lines** beside a file,
+or start with a path relative to the repository root. Line numbers start
+at 1. The examples use a free local port.
+
+```sh
+trace dashboard --port 0 --line src/parser.go:42
+trace dashboard --port 0 --review --line src/parser.go:42
+```
+
+### Investigate your working file
+
+Choose a recent file or enter the path of another file changed in a saved
+turn. The picker looks at the 100 most recently edited paths. The source
+is the current working file, even when you opened an older handoff. Use
+**Go**, the arrow keys, Home or End to move between lines. A page contains
+up to 100 lines. Both views support regular UTF-8 text files up to 1 MiB.
+
+When a turn matches, Trace shows the agent, a short request, the model
+when recorded and the [evidence for the match](attribution-limits.md).
+A normalized match ignores formatting. An inferred match needs more
+scrutiny. A line present at the baseline, a change outside a turn and an
+unknown origin have distinct labels. **Open step** takes you to the
+handoff. The list below the line shows up to 20 recent edits to that file,
+including steps whose changes may already be gone.
+
+**Preview revert** considers the selected step's entire edit to this one
+file. It can show a clean patch, a conflict, a proposed deletion or no
+remaining change. Check adjacent edits even in a clean patch. Displayed
+patches are redacted and can be shortened. A changed file needs a reload.
+For a rename involving more than one path or an unavailable preview,
+inspect the turn in the terminal. When a copyable command is available it
+only previews, for example `trace revert 7 --file=src/parser.go --preview`.
+Applying a plan and undoing it remain separate terminal actions.
+
+### Review another developer's attribution
+
+Use `--review` to read locally available Trace notes for the committed
+file. This view also opens automatically in a clone with notes and no local
+history database. The dashboard does not fetch anything. If the team
+publishes notes on the default remote, fetch them with `trace notes fetch`
+before launching. Restart the server after fetching more notes or switching
+commits. Review keeps the launch commit and its notes fixed and checks
+current path exclusions on each read.
+
+The review shows the key, note commit and turn reference when present.
+Trace checks the signature against the committed `.trace-keys` on the
+locally known default branch, falling back to the launch commit when no
+base branch is available. Check the displayed trust commit. An uncommitted
+key list cannot grant trust here. A verified signature identifies the key
+that signed a claim. Authorship can still be disputed. Unknown keys and
+unsigned claims are labelled unverified. Invalid notes are skipped. An
+uncovered line stays unknown. This view has no handoff or revert controls.
+
+A hosting service can create new commits during a squash or rebase. Notes
+on the original branch alone may leave the new lines unknown. If you have
+the original branch and its notes, preview how they would map to the new
+commit with `trace notes carry --from origin/feature --to HEAD --dry-run`.
+Substitute the actual branch and target. Shared review labels these links
+as inferred even when the new note has a verified signature.
 
 ## Session brief
 

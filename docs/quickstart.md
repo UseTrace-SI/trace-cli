@@ -96,6 +96,11 @@ Open the printed local URL, choose a turn and select **Preview brief**.
 Review for private information before copying. Press Ctrl+C to stop the
 server. Agents can call [`get_brief`](mcp.md#read-a-handoff) directly.
 
+For a regression, choose **Trace a line**. Select the affected line and
+check the evidence before opening its step. **Preview revert** shows
+what removing that step's change to this file would do. See
+[line history and shared review](cli.md#line-history).
+
 The commands below **create a worktree or restore files**. Use only the
 one that matches how you want to continue.
 

@@ -12,6 +12,13 @@ history even when the original agent is unavailable. The dashboard offers
 the same handoff for manual review. Adding an integration preserves an
 explicitly disabled automatic session brief.
 
+If you know the affected line, open [line history](cli.md#line-history)
+with `trace dashboard --line src/parser.go:42`. Inspect the evidence and
+open the matching step before sharing a brief with another agent. A
+revert preview covers that step's edit to the selected file. For committed
+code shared by a teammate, `trace dashboard --review` reads local Git
+notes without opening personal conversations or starting an agent.
+
 Run `trace agent-help` for a guide to the commands and MCP tools in the
 installed build. With the 0.0.4 source preview, you can save a copy with
 `trace agent-help --write TRACE-GUIDE.md`. Choose a new file. If the path

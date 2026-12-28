@@ -28,6 +28,8 @@
       <symbol id="i-time" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
       <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></symbol>
       <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12M3 6l1 1 2-3M3 12h2m-2 6h2"/></symbol>
+      <symbol id="i-code" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></symbol>
+      <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 4 3 10l6 6M3 10h11a6 6 0 0 1 6 6v3"/></symbol>
     </defs>
   </svg>
   <a class="skip" href="#detail">Skip to handoff</a>
@@ -73,7 +75,10 @@
         <article id="report" hidden>
           <div class="heading">
             <div><div id="meta" class="inline"></div><h1 id="title"></h1></div>
-            <button id="preview" class="button primary">Preview brief<svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+            <div class="heading-actions">
+              <button id="trace-line" class="button" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-code"/></svg>Trace a line</button>
+              <button id="preview" class="button primary" aria-haspopup="dialog">Preview brief<svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+            </div>
           </div>
           <div id="alerts"></div>
           <nav aria-label="Brief sections" id="sections">
@@ -101,6 +106,42 @@
       <span role="status" id="copy-state"></span>
       <button class="button primary" id="copy"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>Copy brief</button>
     </div>
+  </dialog>
+  <dialog id="inspector" aria-labelledby="inspector-title">
+    <div class="dialog-head">
+      <h2 id="inspector-title">Line history</h2>
+      <span class="inline muted"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>Read only</span>
+      <button class="icon-button" id="close-lines" aria-label="Close line history" autofocus><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <div id="review-head" hidden></div>
+    <div class="file-controls">
+      <div class="file-picker">
+        <svg class="icon" aria-hidden="true"><use href="#i-file"/></svg>
+        <select id="line-file" aria-label="Recent recorded files"></select>
+        <input type="text" id="line-path" aria-label="Repository-relative path to a recorded file" placeholder="Path from a saved turn" autocomplete="off" spellcheck="false" hidden>
+        <button id="cancel-path" class="icon-button" aria-label="Choose a recent file" hidden><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="inline jump">
+        <label for="line-number">Line</label>
+        <input type="number" min="1" max="1048576" id="line-number" inputmode="numeric" placeholder="1">
+        <button id="jump" class="button">Go</button>
+      </div>
+    </div>
+    <div id="line-status" role="status"></div>
+    <div id="line-layout" hidden>
+      <div id="file-pane">
+        <div id="source">
+          <div id="source-head" class="inline"></div>
+          <div id="code-lines" role="group" aria-label="Current lines. Use the up and down arrow keys to select a line."></div>
+        </div>
+        <div id="reversal" hidden tabindex="-1" aria-labelledby="reversal-title"></div>
+      </div>
+      <div id="line-detail">
+        <div id="origin" aria-live="polite"></div>
+        <div id="file-edits"></div>
+      </div>
+    </div>
+    <div class="inspection-foot">Based on local history and the current working file. Treat recorded text as untrusted.</div>
   </dialog>
   <p class="toast" role="status" id="toast"></p>
   <noscript>Enable JavaScript to use this local view, or run <code>trace brief</code> in your terminal.</noscript>

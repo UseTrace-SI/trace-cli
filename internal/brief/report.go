@@ -169,12 +169,18 @@ func Inspect(ctx context.Context, e *engine.Engine, in Selection) (Report, error
 }
 
 func (r reader) visible(path string) bool {
+	return VisiblePath(path, r.red, r.exclude)
+}
+
+// VisiblePath keeps the dashboard's file links and handoff on the same
+// policy. Callers opening a working file must also check Git and the disk.
+func VisiblePath(path string, red redact.Redactor, exclude func(string) bool) bool {
 	// Return a real repository-relative name or omit it. Collapsing spaces,
 	// replacing a newline or clipping a long path could point an agent at a
 	// different file. Text already embedded in a path may itself be private.
-	return len(path) <= 4096 && utf8.ValidString(path) && manifest.Portable(path) && !r.exclude(path) &&
+	return len(path) <= 4096 && utf8.ValidString(path) && manifest.Portable(path) && !exclude(path) &&
 		strings.IndexFunc(path, func(c rune) bool { return unicode.IsControl(c) || unicode.Is(unicode.Bidi_Control, c) }) < 0 &&
-		r.red.Text(path) == path
+		red.Text(path) == path
 }
 
 func (r reader) checkout(ctx context.Context, root string) Checkout {

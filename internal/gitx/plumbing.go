@@ -106,6 +106,48 @@ func ResolveCommit(ctx context.Context, root, rev string) (string, error) {
 // ErrNoFile means that a commit has no regular file at a path.
 var ErrNoFile = errors.New("the commit does not contain a regular file at that path")
 
+// RegularFileSizes looks up literal paths in a commit in batches. It reads
+// only the tree entries and sizes. Deleted paths, links, submodules and
+// directories are absent, just as they would be for RegularFile.
+func RegularFileSizes(ctx context.Context, root, sha string, paths []string) (map[string]int64, error) {
+	if !ValidSHA(sha) {
+		return nil, errors.New("invalid commit")
+	}
+	sizes := make(map[string]int64, len(paths))
+	for len(paths) > 0 {
+		// Leave room for Git's own options and for quoting on Windows.
+		n, size := 0, 0
+		for n < len(paths) && size < 8<<10 {
+			if paths[n] == "" || len(paths[n]) > 4096 {
+				return nil, errors.New("invalid path")
+			}
+			size += len(paths[n]) + 1
+			n++
+		}
+		args := []string{"--literal-pathspecs", "ls-tree", "--full-tree", "-lz", sha, "--"}
+		cmd := gitCommandContext(ctx, root, append(args, paths[:n]...)...)
+		out, truncated, err := boundedOutput(cmd, int64(size+n*256))
+		if err != nil {
+			return nil, fmt.Errorf("listing committed files: %w", err)
+		}
+		if truncated {
+			return nil, errors.New("oversized tree listing")
+		}
+		for entry := range strings.SplitSeq(string(out), "\x00") {
+			meta, name, ok := strings.Cut(entry, "\t")
+			fields := strings.Fields(meta)
+			if !ok || len(fields) != 4 || (fields[0] != "100644" && fields[0] != "100755") || fields[1] != "blob" {
+				continue
+			}
+			if bytes, err := strconv.ParseInt(fields[3], 10, 64); err == nil && bytes >= 0 {
+				sizes[name] = bytes
+			}
+		}
+		paths = paths[n:]
+	}
+	return sizes, nil
+}
+
 // RegularFile returns up to limit bytes of a file as committed. A link, a
 // directory or a submodule in its place is ErrNoFile.
 func RegularFile(ctx context.Context, root, sha, path string, limit int64) (content []byte, truncated bool, err error) {

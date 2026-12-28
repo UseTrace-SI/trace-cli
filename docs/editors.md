@@ -43,6 +43,27 @@ choose one that is free:
 }
 ```
 
+### Open the local dashboard at the cursor
+
+For the 0.0.4 source preview, open the repository root as the workspace
+folder. The optional [dashboard tasks](dashboard-tasks.json) run Trace
+directly with the [relative file and cursor line](https://code.visualstudio.com/docs/reference/variables-reference).
+Add the two entries to your existing [VS Code tasks](https://code.visualstudio.com/docs/debugtest/tasks)
+or use the file as `.vscode/tasks.json` in a project without one. Keep
+the repository root as the task's working directory. Select **Run Task**
+and choose one of the following.
+
+- **Trace: inspect this working line** opens [line history](cli.md#line-history).
+  Save the file first. Choose a file changed in a recorded turn.
+- **Trace: review this committed line** opens shared attribution. It uses
+  the same line number in the launch commit. If local edits moved the
+  line, verify the displayed code before relying on the claim.
+
+Open the private localhost URL in the task terminal. Stop the task with
+Ctrl+C when finished. These are manual tasks. The CLI arguments have
+been exercised with substituted variables on Linux. The commands have
+not been run inside VS Code.
+
 ## Cursor
 
 Cursor is based on VS Code and can import its settings and keyboard shortcuts.

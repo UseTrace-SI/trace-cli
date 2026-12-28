@@ -979,7 +979,10 @@ func (r *resolver) explainWorking(file, current string, lines []int, cutoff int6
 	var err error
 	readable := len(current) <= MaxTextBytes && !strings.ContainsRune(current, 0)
 	imported = imported && readable
-	if imported || cutoff > 0 && readable {
+	// Bind blame to the bytes the caller inspected. A working file can
+	// change again between opening it and asking Git about its lines,
+	// including a replacement with an identical line count.
+	if readable {
 		blamed, err = gitx.BlameContents(r.root, file, current)
 	} else {
 		blamed, err = gitx.Blame(r.root, "", file)

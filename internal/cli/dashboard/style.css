@@ -208,3 +208,152 @@ dialog p, #copy-state { color: var(--muted); font-size: 14px; margin-top: 6px }
   .search input { font-size: 16px }
   kbd { display: none }
 }
+
+/* Line inspection stays separate from the brief and its clipboard action. */
+.heading-actions, .file-controls, .file-picker, .line-actions { display: flex; align-items: center; gap: 10px }
+.heading-actions { flex-wrap: wrap; flex: none; max-width: 100% }
+.heading .heading-actions { flex: none }
+.heading-actions .button { height: 44px; margin: 0 }
+.heading-actions #preview { margin: 0 }
+.file-link { width: 100%; text-align: left; min-height: 45px; font-size: 13px }
+.file-link:hover { background: var(--soft) }
+.file-link .group { font-weight: 600 }
+.file-link code { overflow-wrap: anywhere }
+.file-link:hover .group { text-decoration: underline; text-underline-offset: 3px }
+#inspector { width: min(1110px, 96vw); padding: 0; overflow-wrap: anywhere }
+#inspector[open] { display: block; overscroll-behavior: contain; scrollbar-width: thin }
+#inspector .dialog-head { position: sticky; top: 0; z-index: 1; background: white }
+#inspector .dialog-head { padding: 18px 24px 12px; gap: 14px }
+#inspector .dialog-head .muted { margin-right: auto; gap: 5px }
+#inspector .dialog-head .muted .icon { width: 14px }
+.file-controls { padding: 4px 24px 18px; gap: 20px }
+.file-picker { flex: 1; min-width: 0; gap: 7px; padding: 0 10px; border: 1px solid #d9dcd2; border-radius: 8px; color: var(--muted) }
+.file-picker select, #line-path, #line-number { font: 13px var(--mono); color: var(--ink); height: 38px }
+.file-picker select, #line-path { width: 100%; min-width: 0; border: 0; background: white; text-overflow: ellipsis }
+.file-picker select { cursor: pointer }
+.file-picker:focus-within { outline: 2px solid #876700; outline-offset: 2px }
+.file-picker select:focus, #line-path:focus { outline: none }
+#cancel-path { padding: 4px }
+.jump { color: var(--muted); font-size: 14px }
+.jump .button { color: var(--ink); height: 40px }
+#line-number { padding: 0 4px 0 9px; width: 84px; border: 1px solid #d9dcd2; border-radius: 7px; height: 40px }
+#line-status { margin: 2px 24px 28px; color: var(--muted); text-align: left; font-size: 14px }
+#line-status:empty { display: none }
+#line-layout { display: grid; grid-template-columns: minmax(0, 1fr) 330px; min-height: min(360px, 45vh); border-block: 1px solid var(--rule) }
+#file-pane { min-width: 0; background: #fff }
+#source-head, .preview-head { padding: 0 20px; min-height: 44px; border-bottom: 1px solid var(--rule); font-size: 14px }
+#source-head strong, .preview-head h3 { margin-right: auto; font-weight: 600 }
+#source-head .icon-button { border: 1px solid var(--rule); padding: 4px }
+#source-head .icon-button:disabled { cursor: default }
+.back { transform: rotate(180deg) }
+#code-lines { padding: 8px 0; max-height: 53vh; max-height: 53dvh; overflow: auto; scrollbar-width: thin }
+.code-row { display: grid; grid-template-columns: 4.4em minmax(0, 1fr) 100px; gap: 14px; align-items: baseline; width: 100%; padding: 6px 14px 6px 0; text-align: left; scroll-margin-top: 65px }
+.code-row:focus-visible { outline-offset: -2px }
+.code-row:hover { background: var(--soft) }
+.code-row[aria-current] { background: #fff5cd; box-shadow: inset 3px 0 #efbd09 }
+.code-row code, .patch { font: 13px/1.65 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4 }
+.line-no { text-align: right; font: 12px/1.7 var(--mono); color: var(--muted); padding-right: 14px; border-right: 1px solid var(--rule); user-select: none }
+.code-row[aria-current] .line-no { color: var(--ink); border-color: #e5ca78; font-weight: 700 }
+.stamp { justify-self: end; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted) }
+.stamp .agent-dot { width: 7px; height: 7px }
+.stamp.origin-turn { font: 12px var(--mono); color: var(--ink) }
+.stamp.origin-unknown { color: var(--warm) }
+#code-lines .empty-file { padding: 12px 20px; margin: 0 }
+#line-detail { min-width: 0; border-left: 1px solid var(--rule); background: var(--soft); max-height: calc(53dvh + 44px); overflow: auto; scrollbar-width: thin }
+#origin { padding: 18px 20px 22px }
+#inspector h3 { font-size: 15px; font-weight: 650; letter-spacing: -.25px }
+.origin-head { justify-content: space-between; margin-bottom: 14px }
+.author { font-weight: 600; font-size: 14px }
+.author .step { font: 12px var(--mono); color: var(--muted); flex: none }
+#origin .request { font-size: 16px; line-height: 1.45; color: var(--ink); margin: 8px 0; font-weight: 550 }
+#origin .model, #origin .scope, .commit-ref { font-size: 12px; color: var(--muted); line-height: 1.5 }
+#line-layout:has(#reversal:not([hidden])) .scope { display: none }
+#origin .evidence { font-size: 13px; line-height: 1.5 }
+.commit-ref { margin-top: 10px; flex-wrap: wrap; gap: 6px }
+.line-actions { margin-top: 18px; gap: 6px; flex-wrap: wrap }
+#origin .button { gap: 6px; padding: 10px; font-size: 13px; flex: 1 }
+#origin .button .icon { width: 15px; height: 15px }
+.back-line { margin-top: 10px; width: 100% }
+#file-edits { border-top: 1px solid var(--rule); padding: 18px 20px }
+#file-edits:empty { display: none }
+#file-edits h3 { margin-bottom: 9px }
+.edit-row { display: flex; width: 100%; align-items: baseline; gap: 10px; font-size: 13px; line-height: 1.45; padding: 8px; border-radius: 6px; text-align: left; overflow-wrap: anywhere }
+.edit-row .step { color: var(--muted); font-size: 12px }
+.edit-row:hover { background: #edece7 }
+.edit-row[aria-current] { background: #fff2bf }
+#reversal:focus { outline: none }
+.preview-head { min-height: 54px }
+.preview-head .button { font-size: 13px; padding: 7px 10px }
+.preview-body { padding: 18px 20px 22px; max-height: calc(53dvh - 10px); overflow: auto; scrollbar-width: thin }
+.outcome { font-weight: 600; font-size: 16px }
+.outcome.blocked, .preview-body p.caution { color: var(--warm) }
+.outcome.clean, .more { color: var(--positive) }
+.diff-stats { font: 600 13px var(--mono); margin-left: auto }
+.less { color: var(--danger) }
+.preview-body .patch-path { font: 13px var(--mono); margin-top: 10px }
+.patch { border: 1px solid var(--rule); border-radius: 7px; overflow: hidden; margin: 14px 0 0 }
+.patch span { display: block; padding: 2px 10px }
+.patch .hunk { background: #f0f2f5; color: #495467; font-size: 12px; padding: 5px 10px }
+.patch .remove { color: #8d281e; background: #ffe9e5 }
+.patch .add { color: #125840; background: #dff6e9 }
+.preview-body .preview-note { color: var(--ink); margin-top: 17px; font-size: 13px }
+.preview-body .command code { min-width: 0; white-space: pre-wrap }
+.preview-body .reload-file { margin-top: 12px }
+.inspection-foot { padding: 14px 24px; color: var(--muted); font-size: 12px }
+@media (max-width: 890px) {
+  #line-layout { grid-template-columns: minmax(0, 1fr) 292px }
+  .code-row { grid-template-columns: 3.5em minmax(0, 1fr) 80px; padding-right: 9px; gap: 10px }
+  .line-no { padding-right: 8px }
+  #origin, #file-edits { padding: 14px }
+}
+@media (max-width: 760px) {
+  #inspector { max-width: 100%; width: 100%; max-height: 100dvh; margin: auto; border-radius: 0 }
+  #inspector[open] { height: 100dvh; scroll-padding-top: 60px }
+  #inspector .dialog-head { padding: 12px 16px 8px }
+  #inspector h2 { font-size: 20px }
+  .file-controls { padding: 4px 16px 12px; gap: 10px }
+  #line-status { margin: 4px 16px 18px }
+  #line-layout { display: block }
+  #line-detail { border-left: 0; border-top: 1px solid var(--rule); max-height: none }
+  #origin, #file-edits { padding: 16px }
+  #code-lines { max-height: 32dvh }
+  .preview-body { max-height: none; padding: 14px 16px }
+  .inspection-foot { padding: 10px 16px }
+  .preview-head, #source-head { padding: 0 16px }
+  #origin .button, .edit-row { min-height: 42px }
+  .code-row { font-size: 13px; padding-block: 9px }
+  .code-row code, .patch { font-size: 12px }
+}
+@media (max-width: 490px) {
+  .file-controls { flex-wrap: wrap }
+  .file-picker { flex: 1 0 100% }
+  .jump { width: 100% }
+  #line-number { flex: 1; font-size: 16px }
+  #line-path { font-size: 16px }
+  .heading-actions { gap: 7px; width: 100% }
+  .heading-actions .button, .heading-actions .button.primary { flex: 1; font-size: 13px; padding: 9px 7px; gap: 6px }
+  .heading-actions .button .icon { width: 15px }
+  .code-row { grid-template-columns: 3.4em minmax(0, 1fr) 68px; gap: 7px; padding-right: 8px }
+  .stamp, .stamp.origin-turn { font-size: 11px }
+  .stamp { justify-content: end; text-align: right }
+  .stamp .agent-dot { display: none }
+  #inspector .dialog-head { gap: 10px }
+  .preview-head .button { font-size: 12px }
+}
+
+body[data-notes] { background: var(--soft) }
+body[data-notes] .workspace { display: none }
+body[data-notes] .bar { background: white }
+body[data-notes] #inspector[open] { position: relative; inset: auto; flex: none; margin: 4vh auto; height: auto; max-height: none; border: 1px solid var(--rule); box-shadow: 0 4px 16px #1b1b1410; overflow: visible }
+body[data-notes] #inspector .dialog-head { padding-bottom: 0; border-radius: 16px 16px 0 0; position: static }
+body[data-notes] #inspector .dialog-head .muted { display: none }
+body[data-notes] #inspector .author { font-size: 17px }
+#review-head { margin: 0 24px 16px }
+#review-head .commit-ref { margin-top: 6px }
+#inspector p.caution { color: var(--warm) }
+.note-fact { display: grid; gap: 2px; margin-top: 14px; font-size: 13px; color: var(--muted) }
+.note-fact code { font-size: 12px; color: var(--ink); user-select: all }
+@media (max-width: 760px) {
+  body[data-notes] #inspector[open] { margin: 0; border: 0 }
+  #review-head { margin: 0 16px 12px }
+}
