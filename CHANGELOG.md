@@ -11,6 +11,11 @@ flags and file formats.
 
 ### Added
 
+- **Read a handoff before switching agents.** `trace brief` and the MCP tool
+  `get_brief` show a session's goal, recent turns, files and possible
+  follow-ups alongside today's checkout, unfinished requests, open findings
+  and local check results. Select a step, session or path. The local
+  `trace dashboard` filters turn history and previews the text before copying.
 - **`trace agent show`.** What Trace records for each of the 31 agents, its
   main limit, and the latest live check with the real agent on each system.
   The same facts are in `docs/capabilities.json`, with the release each command
@@ -162,6 +167,20 @@ flags and file formats.
 
 ### Fixed
 
+- `trace agent-help --write FILE` creates a new file and refuses to replace
+  existing project instructions.
+- Simultaneous evidence and notes pushes retry after Git rejects a stale
+  reference with `incorrect old value provided`. Trace fetches and merges
+  the other writer's changes before trying again.
+- Resume previews, rewind dry runs and selective revert previews leave
+  unsaved drafts out of the repository's object store. The local dashboard
+  and MCP server open both history and recorded objects read-only.
+- Adding another integration keeps the automatic session brief off when
+  disabled. The cache respects updated path exclusions. Follow-ups skip
+  completed boxes, code fences, labelled thinking and tool output.
+- `init --if-needed` checks for the recorder and missing integrations.
+  Initialization keeps manual MCP registrations. Uninstall preserves
+  entries edited after installation.
 - A stale spool marker no longer prevents the recorder from restarting.
   During startup, `trace init` waits for fresh readiness even if the new
   process already holds the lock or has published its PID.

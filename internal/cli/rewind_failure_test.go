@@ -146,7 +146,11 @@ func TestRewindUndoPreservesUnrelatedEditsAndRefusesConflicts(t *testing.T) {
 		}
 		return result, nil
 	}
+	before := objectCount(t, root)
 	plan, err := run("0", "--files", "app.txt", "--dry-run")
+	if got := objectCount(t, root); got != before {
+		t.Fatalf("rewind preview stored drafts: %d objects before, %d after", before, got)
+	}
 	if err != nil || len(plan.Plan) != 64 || plan.Repo == "" {
 		t.Fatalf("rewind preview: %+v, %v", plan, err)
 	}
@@ -162,7 +166,11 @@ func TestRewindUndoPreservesUnrelatedEditsAndRefusesConflicts(t *testing.T) {
 	}
 	write("notes.txt", "edited later")
 	write("added.txt", "new file")
+	before = objectCount(t, root)
 	preview, err := run("--undo", "--dry-run")
+	if got := objectCount(t, root); got != before {
+		t.Fatalf("undo preview stored drafts: %d objects before, %d after", before, got)
+	}
 	if err != nil || preview.Step != rewound.Safety || !preview.Undo || preview.Interrupted || preview.Safety != 0 || len(preview.Plan) != 64 || !slices.Equal(preview.Changed, []string{"app.txt"}) {
 		t.Fatalf("undo preview: %+v, %v", preview, err)
 	}

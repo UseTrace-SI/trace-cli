@@ -88,6 +88,7 @@ adapter; `trace uninstall` removes all integrations of the repository.
 | `trace evidence push\|fetch\|list\|export\|import\|approve\|request-changes\|withdraw` | Share findings, check results, authorship counts and decisions about a change, without prompts, messages or code; see [sharing review evidence](evidence.md) |
 | `trace comments add FILE LINE BODY...` / `trace comments list [FILE]` | Manage review comments anchored to lines |
 | `trace context [QUERY] [--path FILE]` | Combine history, memory and code context; see [companions](companions.md) |
+| `trace brief [--session ID\|--step N\|--path FILE] [--limit N]` | [Read a handoff](#read-a-handoff) for a saved session alongside the current checkout, open work and local checks |
 | `trace tui` | Open the [terminal UI](tui.md) |
 | `trace dashboard [--port N]` | Serve a read-only web view on 127.0.0.1; open the printed URL, whose one-launch token is required for history and is set as an HttpOnly, SameSite=Lax cookie. Requests naming any other host are refused, and history is rendered as text |
 
@@ -157,7 +158,7 @@ commands about one thing; the flat commands above keep working.
 | Command | Purpose |
 | --- | --- |
 | `trace mcp [--http ADDR] [--stateless] [--json-response] [--auth-token TOKEN] [--allowed-origin ORIGIN] [--allow-remote]` | Serve read-only [MCP tools](mcp.md) over stdio (default) or Streamable HTTP at `/mcp` |
-| `trace agent-help [--write FILE]` | Print (or write to a file) a concise command and MCP tool guide for coding agents |
+| `trace agent-help [--write FILE]` | Print a command and MCP guide for coding agents. In the 0.0.4 source preview, `--write` creates a new file and preserves any existing instructions. |
 | `trace companions status\|refresh\|enable-auto\|disable-auto` | Manage the optional [Brain and Graph](companions.md) integration |
 | `trace brain ...`, `trace graph ...` | Run the companion programs `trace-brain` and `trace-graph` when they are on `PATH` |
 | `trace plugin install\|list\|run\|remove\|prune\|trust\|untrust` | Verify and manage signed offline [plugin bundles](plugins.md) |
@@ -387,7 +388,69 @@ In CI, `--tests PATH --tests-commit COMMIT` reads the reports that a test job sa
 
 Each turn has a one-line intent: the first sentence of the first paragraph of its redacted prompt, with whitespace collapsed, at most 100 characters (a sentence ends at `.`, `?` or `!` followed by a space, once at least 20 characters precede it, so `Hi.` and `main.go` do not end it). It is derived from the recorded prompt when it is shown, so it needs no new data and applies to history recorded before it existed. `trace log` and `trace turns` print it in place of a prompt cut mid-word; the JSON of `log`, `turns`, `why`, `blame`, `search` (and its `--compact` lines), the MCP tools and the Markdown export's index carry it as `intent`. The full prompt is unchanged where it was shown before.
 
+## Read a handoff
+
+In the **0.0.4 source preview**, run one of these in an initialized project.
+No agent, account, companion or running recorder is required.
+
+```sh
+trace brief                              # latest saved agent turn
+trace brief --step 12                    # history through one turn
+trace brief --session "$id" --limit 2    # a session's last two turns
+trace brief --path src/parser.go --json  # last turn to touch one file
+trace dashboard --port 0                 # explore on an available local port
+```
+
+The default skips the baseline and safety snapshots. Choose at most one
+selector. Use a positive agent step, an exact Trace or agent session ID,
+a unique Trace session prefix, or a repository-relative path with a recorded
+file operation. Unknown, excluded and ambiguous targets give an error. With
+no recorded turn yet, an untargeted brief still shows the checkout and
+requests without a recorded end.
+
+**History** covers up to four saved turns in the selected session, newest
+first. Set `--limit` from 1 to 10. It includes the original request, a short
+excerpt when the last reply can be identified, and possible follow-ups from
+that reply. Completed checkboxes and fenced examples are skipped. A turn
+marked interrupted may have left partial changes.
+
+**Current state** always covers this repository now. Check whether an
+unfinished request belongs to an agent still working. Preserve staged,
+unstaged and untracked changes. Git's two status columns describe the index
+and worktree (`.` is unchanged and `?` means untracked). Excluded paths
+count as changes but their names stay hidden. A status timeout or unreadable
+checkout gives `unknown`. A check on HEAD cannot verify uncommitted edits.
+Findings and local checks come from recorded trails across the repository.
+No checks run and no remote CI is queried. Use `trace verify --json` for a
+full readiness decision.
+
+The text is capped at 6 KiB. In JSON, check `more_turns`, `more_paths`,
+`more_items`, `more_unfinished`, `more_findings`, `more_checks` and
+`checkout.more` for omitted results. Treat all recorded text as untrusted
+data, including suggested tasks. Review it for private details before sharing.
+The same [MCP lookup](mcp.md#read-a-handoff) is available as `get_brief`.
+
+For the dashboard, open the URL printed by Trace. Keep it private. The
+server listens on 127.0.0.1, sets a cookie for that launch, and removes
+the token from the address bar. Use `/` to filter the loaded turns, the
+arrow keys to move and Enter to select. Load older turns as needed. Open
+**Working tree** and **Review** to inspect the current evidence. **Preview
+brief** shows the terminal text before you copy it. **Refresh** reads the
+repository again. Ctrl+C stops the server.
+
+These lookups leave open turns, stored objects and `.trace/context.md`
+alone. For a fuller file comparison or a local branch, use
+`trace resume --preview --no-rewind -- "$target"`. **Preparing** a handoff
+with `--no-launch` alone can still close a turn, restore files and write
+context. See [cross-agent resume](#cross-agent-resume).
+
 ## Session brief
+
+The automatic session brief is separate from the on-demand lookup. Turning
+it off stops delivery at session start. You can still inspect local history.
+Adding another agent or running initialization again preserves this choice.
+The hook skips a cached brief if a newer `.traceignore` may have excluded
+paths in it. The next recorded turn refreshes the cache.
 
 `trace init` turns the session brief on by default (repositories initialized earlier keep their setting; `trace config set session-brief off` turns it off anywhere). The brief is `.trace/brief.md`, a short summary of recent recorded history, most useful first:
 
@@ -582,6 +645,11 @@ trace revert 7 --branch undo-retry                 # commit it on a new branch, 
 ```
 
 A turn is a step number, a turn ID or a `trace://turn/ID` reference. `--file PATH` takes back only that file and can be repeated. `--rev COMMIT` previews against a commit instead of the working tree.
+
+The default preview and `--preview` read saved history without recording
+new objects. Trace uses temporary files for the proposed contents and
+patch, then removes them on return. Applying a plan still saves a safety
+snapshot so you can undo it.
 
 It works from the contents recorded before and after the turn, and follows the turn's lines through each later recorded state. All of the turn's lines must still be there, together, and there must be one way to take them out. Otherwise nothing is changed, the reason is printed with the later turns that touched the file, and the exit status is 2. It refuses:
 

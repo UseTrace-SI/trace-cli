@@ -57,7 +57,7 @@ func TestCapturePolicyExcludesTrackedFilesAndBoundsReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	grown := fileStore{root: root, policy: policy, blobs: bs}
+	grown := fileStore{root: root, policy: policy, save: bs.Put}
 	if err := grown.put(Manifest{}, "keep.txt", info); err != nil || !reflect.DeepEqual(grown.skipped, []Skipped{{"keep.txt", TooLarge}}) {
 		t.Fatalf("a file that grew: skipped %v, %v", grown.skipped, err)
 	}

@@ -144,7 +144,7 @@ func TestOTLPExportConfigAndSessionsTreeCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer e2.Close()
-	h := newDashboardHandler(e2.DB.DB, 8787, "tok")
+	h := newDashboardHandler(e2, 8787, "tok")
 	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8787/api/waterfall", nil)
 	req.Host = "127.0.0.1:8787"
 	req.AddCookie(&http.Cookie{Name: "trace_dashboard_8787", Value: "tok"})

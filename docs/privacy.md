@@ -51,6 +51,26 @@ findings and, with Trace Brain, recorded decisions. That text becomes part of th
 agent's context, so it is sent to the agent's model provider like the rest of
 the session.
 
+In the 0.0.4 source preview, `trace brief` reads local history and current
+Git status on demand, independently of the session-start setting. It can
+include excerpts of requests and replies, file names, unfinished requests
+from other sessions, local checks and review findings. Trace applies text
+redaction and the project's current path exclusions. A file exclusion
+cannot remove every mention of that file from free text. Inspect the brief
+before sharing it. The MCP tool `get_brief` returns this information to the
+calling client, which can include it in an agent conversation.
+
+The local handoff dashboard listens on 127.0.0.1. The printed launch URL
+grants access to local history while the dashboard is running. Keep it out
+of issue reports and chat. History is displayed as text, and copying a
+brief puts it on your device's clipboard. Stop the server with Ctrl+C.
+
+Resume previews and rewind dry runs can compare file contents without
+saving drafts. A selective revert preview needs the draft and proposed
+contents to prepare a patch. It uses a private temporary directory and
+removes it on return. A forced stop can leave temporary files behind.
+Applying a restore records a safety snapshot under `.trace/`.
+
 ## Text redaction
 
 Prompt text is redacted before it reaches the event spool or SQLite. Trace masks common API keys and tokens (including AWS, GitHub, GitLab, Google, OpenAI, Anthropic, Slack, Stripe, SendGrid, npm, PyPI, Hugging Face, DigitalOcean, Twilio, Shopify, Azure AD, Atlassian, Docker, xAI, Groq, Linear, Notion, Supabase, Databricks, Vault, age, Telegram and Discord formats), HTTP `Authorization` header credentials and cookies, passwords after `--password` and similar flags, `curl -u`, `mysql -p`, `machine … password` in a netrc file, `<password>` elements, `Pwd=` in connection strings and `passphrase:`, private-key blocks, credentialed URLs, high-entropy values near secret labels or directly after a masked provider credential (such as an AWS secret after its access key), and environment variable values with secret-like names, including JSON values under secret-like names when that JSON is itself escaped inside a string (`{\"password\": \"…\"}`). Provider tokens are also caught directly after a digit or underscore (`build7ghp_…`, `AUTH_AKIA…`), except Hugging Face `hf_` tokens after an underscore, which look like snake_case identifiers; a preceding letter still rules a match out. A variable reference such as `$DB_PASS` and a placeholder such as `--password VALUE` stay readable. Detection works by format, so a secret that looks like an ordinary word and has no telling name or flag beside it is not recognized. Optional PII masking covers email addresses and phone numbers.

@@ -4,6 +4,19 @@ Trace records coding agents through adapters in `internal/adapters`. This page
 lists every integration, how to enable it and what is known about its limits.
 [Status](status.md) summarizes what has been verified.
 
+To pick up another agent's work in the **0.0.4 source preview**, start with
+[`trace brief --json`](cli.md#read-a-handoff) or the read-only MCP tool
+[`get_brief`](mcp.md#read-a-handoff). Check the selected turn, unfinished
+requests and current checkout before editing. This works with recorded
+history even when the original agent is unavailable. The dashboard offers
+the same handoff for manual review. Adding an integration preserves an
+explicitly disabled automatic session brief.
+
+Run `trace agent-help` for a guide to the commands and MCP tools in the
+installed build. With the 0.0.4 source preview, you can save a copy with
+`trace agent-help --write TRACE-GUIDE.md`. Choose a new file. If the path
+already exists, Trace leaves it alone.
+
 For hooks, the latency target is under 20 ms at the 95th percentile,
 including process startup. `make perf` times Antigravity CLI invocations,
 Cursor global reads and two session starts with a brief. It checks the JSON

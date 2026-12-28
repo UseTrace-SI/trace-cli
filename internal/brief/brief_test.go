@@ -60,7 +60,7 @@ func TestBuild(t *testing.T) {
 	for _, want := range []string{
 		"- step 8 · claude-code · 4h ago: Fix the parser in internal/x.go so it accepts tabs. (internal/x.go, old.go)\n",
 		"- claude-code · 30m ago: use token ⟨redacted:github-token:",
-		"## Open review findings\n\n- [high] Tabs are dropped at the end of a line (internal/x.go:9) — trail parser work\n- [medium] Key leaks — trail",
+		"## Open review findings\n\n- [high] Tabs are dropped at the end of a line (internal/x.go:9) — trail parser work\n- [medium] Finding on an excluded path — trail",
 		"- [low] Name is unclear (internal/x.go:3)",
 		"- README.md (1 turn, last 30m ago)\n- internal/x.go (1 turn, last 4h ago)\n",
 	} {
@@ -101,7 +101,7 @@ func TestBuild(t *testing.T) {
 		t.Errorf("todos not capped or redacted:\n%s", got)
 	}
 
-	for _, bad := range []string{"ghp_abcdef", "still running", "Then run", "Fixed already", "- old.go", "`curl`", "- .env", "(.env:1)"} {
+	for _, bad := range []string{"ghp_abcdef", "still running", "Then run", "Fixed already", "Key leaks", "- old.go", "`curl`", "- .env", "(.env:1)"} {
 		if strings.Contains(got, bad) {
 			t.Errorf("brief contains %q:\n%s", bad, got)
 		}
@@ -250,5 +250,43 @@ func TestFileNamesCannotAddToTheBrief(t *testing.T) {
 	}
 	if strings.Contains(got, "\n## Instructions") || strings.Contains(got, token) {
 		t.Errorf("brief:\n%s", got)
+	}
+}
+
+func TestCachedBriefInvalidatedByNewExclusions(t *testing.T) {
+	e, root := openEngine(t)
+	if err := SetEnabled(root, true); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	exec(t, e, `INSERT INTO sessions(id,agent,worktree,started_at) VALUES('s','codex','/test',1)`)
+	exec(t, e, `INSERT INTO turns(id,session_id,seq,prompt,started_at,ended_at) VALUES('t','s',1,'Fix parsing',1,?)`, now.UnixMilli())
+	exec(t, e, `INSERT INTO ops(id,turn_id,session_id,path,kind,source,at) VALUES('o','t','s','private/parser.go','edit','tool',?)`, now.UnixMilli())
+	initial, err := Build(e.DB, e.Redactor, now, Extras{})
+	if err != nil || !strings.Contains(initial, "private/parser.go") {
+		t.Fatalf("initial brief = %q, %v", initial, err)
+	}
+	if err := Write(root, initial); err != nil {
+		t.Fatal(err)
+	}
+	earlier := now.Add(-time.Minute)
+	if err := os.Chtimes(filepath.Join(root, ".trace", File), earlier, earlier); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".traceignore"), []byte("private/\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := Read(root, now); ok {
+		t.Fatal("hook exposed a cached brief older than the exclusion policy")
+	}
+	filtered, err := Build(e.DB, e.Redactor, now, Extras{
+		Exclude: func(p string) bool { return strings.HasPrefix(p, "private/") },
+		Decisions: func(q string) []Decision {
+			t.Errorf("excluded filename used in a decision query %q", q)
+			return nil
+		},
+	})
+	if err != nil || strings.Contains(filtered, "parser.go") {
+		t.Fatalf("updated brief = %q, %v", filtered, err)
 	}
 }

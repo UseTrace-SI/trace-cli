@@ -72,6 +72,7 @@ func newRootCommand(repoPath *string, jsonOutput *bool, version, commit, date st
 	root.AddCommand(acpCommand(repoPath))
 	root.AddCommand(uninstallCommand(repoPath, jsonOutput))
 	root.AddCommand(logCommand(repoPath, jsonOutput))
+	root.AddCommand(briefCommand(repoPath, jsonOutput))
 	root.AddCommand(sessionsCommand(repoPath, jsonOutput))
 	root.AddCommand(sessionCommand(repoPath, jsonOutput))
 	root.AddCommand(turnsCommand(repoPath, jsonOutput))

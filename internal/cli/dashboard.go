@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
+	_ "embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -20,10 +21,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/UseTrace-SI/trace-cli/internal/brief"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	traceotel "github.com/UseTrace-SI/trace-cli/internal/otel"
-	"github.com/UseTrace-SI/trace-cli/internal/redact"
+	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 	"github.com/spf13/cobra"
 )
 
@@ -34,7 +36,7 @@ func dashboardCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		e, err := engine.Open(root)
+		e, err := engine.OpenReadOnly(root)
 		if err != nil {
 			return err
 		}
@@ -50,7 +52,7 @@ func dashboardCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}
 		actual := ln.Addr().(*net.TCPAddr).Port
 		server := &http.Server{
-			Handler:           newDashboardHandler(e.DB.DB, actual, token),
+			Handler:           newDashboardHandler(e, actual, token),
 			ReadHeaderTimeout: 5 * time.Second,
 			ReadTimeout:       10 * time.Second,
 			WriteTimeout:      30 * time.Second,
@@ -95,7 +97,8 @@ func newDashboardToken() (string, error) {
 // page on attacker.example that rebinds its name to 127.0.0.1 still sends
 // Host: attacker.example. History is only served to a browser holding this
 // launch's token cookie, so other local pages and processes cannot read it.
-func newDashboardHandler(db *sql.DB, port int, token string) http.Handler {
+func newDashboardHandler(e *engine.Engine, port int, token string) http.Handler {
+	db, redactor := e.DB.DB, e.Redactor
 	cookieName := "trace_dashboard_" + strconv.Itoa(port)
 	allowedHosts := map[string]bool{}
 	for _, host := range []string{"127.0.0.1", "localhost", "[::1]"} {
@@ -106,6 +109,30 @@ func newDashboardHandler(db *sql.DB, port int, token string) http.Handler {
 		return err == nil && subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(token)) == 1
 	}
 	api := http.NewServeMux()
+	api.HandleFunc("/api/brief", func(w http.ResponseWriter, r *http.Request) {
+		in := brief.Selection{}
+		if q := r.URL.Query(); q.Has("step") {
+			step, err := strconv.ParseInt(q.Get("step"), 10, 64)
+			if err != nil || step < 1 || len(q["step"]) != 1 {
+				http.Error(w, "invalid step", http.StatusBadRequest)
+				return
+			}
+			in.Step = &step
+		}
+		report, err := brief.Inspect(r.Context(), e, in)
+		if errors.Is(err, brief.ErrSelection) {
+			http.Error(w, "no saved agent turn at this step", http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			http.Error(w, "could not read the brief", http.StatusInternalServerError)
+			return
+		}
+		writeDashboardJSON(w, struct {
+			Brief brief.Report `json:"brief"`
+			Text  string       `json:"text"`
+		}{report, report.Text()})
+	})
 	api.HandleFunc("/api/stats", func(w http.ResponseWriter, r *http.Request) {
 		counts := map[string]int64{}
 		for _, table := range []string{"sessions", "turns", "keyframes", "ops"} {
@@ -118,8 +145,12 @@ func newDashboardHandler(db *sql.DB, port int, token string) http.Handler {
 		}
 		writeDashboardJSON(w, counts)
 	})
-	redactor := redact.Redactor{}
 	api.HandleFunc("/api/comments", func(w http.ResponseWriter, r *http.Request) {
+		exclude, err := manifest.PathExclusions(e.Root)
+		if err != nil {
+			http.Error(w, "could not read project exclusions", http.StatusInternalServerError)
+			return
+		}
 		type comment struct {
 			ID   string `json:"id"`
 			File string `json:"file"`
@@ -141,21 +172,27 @@ func newDashboardHandler(db *sql.DB, port int, token string) http.Handler {
 		}
 		filtered := make([]comment, 0, len(out))
 		for _, c := range out {
-			if c.File != "" && manifest.Excluded(c.File) {
+			if c.File != "" && (!manifest.Portable(c.File) || exclude(c.File)) {
 				continue
 			}
+			c.File = redactor.Text(c.File)
 			filtered = append(filtered, c)
 		}
 		writeDashboardJSON(w, filtered)
 	})
 	api.HandleFunc("/api/timeline", func(w http.ResponseWriter, r *http.Request) {
+		exclude, err := manifest.PathExclusions(e.Root)
+		if err != nil {
+			http.Error(w, "could not read project exclusions", http.StatusInternalServerError)
+			return
+		}
 		type op struct {
 			At     int64  `json:"at"`
 			Path   string `json:"path"`
 			Kind   string `json:"kind"`
 			Source string `json:"source"`
 		}
-		out, err := dashboardRows(r, db, "SELECT at,path,kind,source FROM ops ORDER BY at ASC LIMIT 200", nil, func(rows *sql.Rows) (op, error) {
+		out, err := dashboardRows(r, db, "SELECT at,path,kind,source FROM ops ORDER BY at ASC,id ASC LIMIT 200", nil, func(rows *sql.Rows) (op, error) {
 			var o op
 			return o, rows.Scan(&o.At, &o.Path, &o.Kind, &o.Source)
 		})
@@ -165,29 +202,57 @@ func newDashboardHandler(db *sql.DB, port int, token string) http.Handler {
 		}
 		filtered := make([]op, 0, len(out))
 		for _, o := range out {
-			if o.Path != "" && manifest.Excluded(o.Path) {
+			if o.Path != "" && (!manifest.Portable(o.Path) || exclude(o.Path)) {
 				continue
 			}
+			o.Path = redactor.Text(o.Path)
 			filtered = append(filtered, o)
 		}
 		writeDashboardJSON(w, filtered)
 	})
 	api.HandleFunc("/api/log", func(w http.ResponseWriter, r *http.Request) {
-		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		q := r.URL.Query()
+		limit, _ := strconv.Atoi(q.Get("limit"))
 		if limit <= 0 || limit > 100 {
 			limit = 20
 		}
-		type step struct {
-			Step   int64  `json:"step"`
-			Agent  string `json:"agent"`
-			Prompt string `json:"prompt"`
+		// The original log includes safety and baseline snapshots. The
+		// handoff picker only needs a short intent for steps with a turn.
+		turns := q.Get("turns") == "1"
+		where := " WHERE 1"
+		var args []any
+		if q.Has("before") {
+			before, err := strconv.ParseInt(q.Get("before"), 10, 64)
+			if err != nil || before <= 0 || len(q["before"]) != 1 {
+				http.Error(w, "invalid cursor", http.StatusBadRequest)
+				return
+			}
+			where += " AND k.seq<?"
+			args = append(args, before)
 		}
-		out, err := dashboardRows(r, db, "SELECT k.seq,COALESCE(s.agent,''),COALESCE(t.prompt,'') FROM keyframes k LEFT JOIN turns t ON t.id=k.turn_id LEFT JOIN sessions s ON s.id=t.session_id ORDER BY k.seq DESC LIMIT ?", []any{limit}, func(rows *sql.Rows) (step, error) {
+		if turns {
+			where += " AND t.id IS NOT NULL"
+		}
+		type step struct {
+			Step        int64  `json:"step"`
+			Agent       string `json:"agent"`
+			Prompt      string `json:"prompt"`
+			At          int64  `json:"at"`
+			Interrupted bool   `json:"interrupted"`
+		}
+		out, err := dashboardRows(r, db, `SELECT k.seq,COALESCE(s.agent,''),COALESCE(t.prompt,''),k.created_at,COALESCE(k.tag,'')='interrupted'
+			FROM keyframes k LEFT JOIN turns t ON t.id=k.turn_id LEFT JOIN sessions s ON s.id=t.session_id`+
+			where+" ORDER BY k.seq DESC LIMIT ?", append(args, limit), func(rows *sql.Rows) (step, error) {
 			var st step
-			if err := rows.Scan(&st.Step, &st.Agent, &st.Prompt); err != nil {
+			if err := rows.Scan(&st.Step, &st.Agent, &st.Prompt, &st.At, &st.Interrupted); err != nil {
 				return st, err
 			}
 			st.Prompt = redactor.Text(st.Prompt)
+			st.Agent = textutil.Printable(redactor.Text(st.Agent))
+			if turns {
+				st.Agent = textutil.Truncate(st.Agent, 60)
+				st.Prompt = textutil.Intent(textutil.Printable(st.Prompt))
+			}
 			return st, nil
 		})
 		if err != nil {
@@ -306,38 +371,25 @@ func writeDashboardJSON(w http.ResponseWriter, value any) {
 	_ = json.NewEncoder(w).Encode(value)
 }
 
-// dashboardScript renders history with textContent only: prompts and agent
-// names are untrusted text and must never be parsed as HTML.
-const dashboardScript = `
-fetch('/api/stats').then(r=>r.json()).then(d=>{
-  const s=document.getElementById('stats');
-  for(const [k,v] of Object.entries(d)){const el=document.createElement('div');el.className='stat';el.textContent=k+': '+v;s.appendChild(el);}
-});
-fetch('/api/log?limit=50').then(r=>r.json()).then(d=>{
-  const tb=document.querySelector('#log tbody');
-  for(const row of d||[]){
-    const tr=document.createElement('tr');
-    for(const text of [String(row.step),String(row.agent||''),String(row.prompt||'').slice(0,80)]){const td=document.createElement('td');td.textContent=text;tr.appendChild(td);}
-    tb.appendChild(tr);
-  }
-});
-`
+// Keep the entire local view offline and in the single CLI binary. Only
+// static assets are embedded in the HTML. Recorded text arrives as JSON.
+//
+//go:embed dashboard/index.html
+var dashboardPage string
+
+//go:embed dashboard/style.css
+var dashboardStyle string
+
+//go:embed dashboard/app.js
+var dashboardScript string
 
 var dashboardScriptHash = func() string {
 	sum := sha256.Sum256([]byte(dashboardScript))
 	return base64.StdEncoding.EncodeToString(sum[:])
 }()
 
-const dashboardHTML = `<!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="manifest" href="/manifest.json"><title>Trace dashboard</title>
-<style>body{font-family:system-ui,sans-serif;margin:1rem;background:#111;color:#eee} h1{color:#7cf} table{border-collapse:collapse;width:100%} td,th{border:1px solid #333;padding:.5rem;text-align:left} .stat{display:inline-block;margin:.5rem;padding:.75rem;background:#222;border-radius:.5rem} @media(max-width:600px){body{margin:.5rem} table{font-size:.85rem} .stat{display:block;margin:.25rem 0}}</style>
-</head><body>
-<h1>Trace dashboard</h1>
-<div id="stats"></div>
-<h2>Recent steps</h2>
-<table id="log"><thead><tr><th>Step</th><th>Agent</th><th>Prompt</th></tr></thead><tbody></tbody></table>
-<script>` + dashboardScript + `</script></body></html>`
+var dashboardHTML = strings.NewReplacer("/* trace-style */", dashboardStyle, "/* trace-script */", dashboardScript).Replace(dashboardPage)
 
-const dashboardManifest = `{"name":"Trace dashboard","short_name":"Trace","start_url":"/","display":"standalone","background_color":"#111","theme_color":"#7cf"}`
+const dashboardManifest = `{"name":"Trace dashboard","short_name":"Trace","start_url":"/","display":"standalone","background_color":"#faf9f5","theme_color":"#171713"}`
 
 const dashboardSW = `self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.registration.unregister()));`

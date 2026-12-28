@@ -114,7 +114,12 @@ func runRevert(c *cobra.Command, repoPath string, jsonOutput bool, o revertOptio
 	if err != nil {
 		return err
 	}
-	e, err := engine.Open(root)
+	preview := !o.apply && !o.worktree && o.branch == ""
+	open := engine.Open
+	if preview {
+		open = engine.OpenReadOnly
+	}
+	e, err := open(root)
 	if err != nil {
 		return err
 	}
@@ -145,6 +150,16 @@ func runRevert(c *cobra.Command, repoPath string, jsonOutput bool, o revertOptio
 			return err
 		}
 		r.Target = o.rev
+	}
+	if preview {
+		// Computing the merge and its patch requires both draft and proposed
+		// contents. Only an explicit restore may save them in this history.
+		scratch, err := e.Blobs.Scratch()
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(scratch.Dir())
+		e.Blobs = scratch
 	}
 	switch {
 	case o.apply:

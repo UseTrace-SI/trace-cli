@@ -6,10 +6,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/UseTrace-SI/trace-cli/internal/brief"
+	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/store"
 )
 
@@ -28,14 +31,14 @@ func dashboardTestHandler(t *testing.T) http.Handler {
 		args  []any
 	}{
 		{"INSERT INTO sessions(id,agent,worktree,started_at) VALUES('s1',?,'/w',1)", []any{`<b>agent</b>`}},
-		{"INSERT INTO turns(id,session_id,seq,prompt,started_at) VALUES('t1','s1',1,?,1)", []any{prompt}},
+		{"INSERT INTO turns(id,session_id,seq,prompt,started_at,ended_at) VALUES('t1','s1',1,?,1,2)", []any{prompt}},
 		{"INSERT INTO keyframes(id,seq,manifest_hash,turn_id,created_at) VALUES('k1',1,'h','t1',1)", nil},
 	} {
 		if _, err := db.Exec(stmt.query, stmt.args...); err != nil {
 			t.Fatalf("%s: %v", stmt.query, err)
 		}
 	}
-	return newDashboardHandler(db.DB, 8787, testDashboardToken)
+	return newDashboardHandler(&engine.Engine{DB: db, Root: t.TempDir()}, 8787, testDashboardToken)
 }
 
 func dashboardRequest(h http.Handler, method, target, host string, cookie *http.Cookie) *httptest.ResponseRecorder {
@@ -81,6 +84,7 @@ func TestDashboardRequiresLaunchToken(t *testing.T) {
 	}{
 		{"page without cookie", "/", nil, http.StatusForbidden},
 		{"API without cookie", "/api/log", nil, http.StatusForbidden},
+		{"brief without cookie", "/api/brief", nil, http.StatusForbidden},
 		{"comments without cookie", "/api/comments", nil, http.StatusForbidden},
 		{"API with a wrong cookie", "/api/log", &http.Cookie{Name: "trace_dashboard_8787", Value: "wrong"}, http.StatusForbidden},
 		{"API with another port's cookie", "/api/log", &http.Cookie{Name: "trace_dashboard_9999", Value: testDashboardToken}, http.StatusForbidden},
@@ -139,8 +143,8 @@ func TestDashboardRendersHistoryAsText(t *testing.T) {
 	if strings.Contains(dashboardHTML, "innerHTML") || strings.Contains(dashboardHTML, "outerHTML") || strings.Contains(dashboardHTML, "insertAdjacentHTML") || strings.Contains(dashboardHTML, "document.write") {
 		t.Fatal("dashboard page parses data as HTML")
 	}
-	if !strings.Contains(dashboardScript, "td.textContent=text") {
-		t.Fatal("dashboard page does not render cells as text")
+	if !strings.Contains(dashboardScript, "el.textContent = text") {
+		t.Fatal("dashboard page does not render content as text")
 	}
 	if strings.Contains(dashboardHTML, "serviceWorker") {
 		t.Fatal("dashboard registers a service worker on a shared localhost port")
@@ -189,8 +193,9 @@ func TestDashboardRedactsSecretsAndHidesExcludedPaths(t *testing.T) {
 			t.Fatalf("%s: %v", stmt.query, err)
 		}
 	}
-	h := newDashboardHandler(db.DB, 8787, testDashboardToken)
-	for _, endpoint := range []string{"/api/log", "/api/comments", "/api/timeline"} {
+	root := t.TempDir()
+	h := newDashboardHandler(&engine.Engine{DB: db, Root: root}, 8787, testDashboardToken)
+	for _, endpoint := range []string{"/api/log", "/api/log?turns=1", "/api/comments", "/api/timeline", "/api/brief"} {
 		rec := dashboardRequest(h, http.MethodGet, endpoint, "127.0.0.1:8787", validDashboardCookie())
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s: status %d", endpoint, rec.Code)
@@ -202,5 +207,48 @@ func TestDashboardRedactsSecretsAndHidesExcludedPaths(t *testing.T) {
 		if strings.Contains(body, `".env"`) {
 			t.Fatalf("%s exposed excluded credential path: %s", endpoint, body)
 		}
+	}
+	if err := os.WriteFile(filepath.Join(root, ".traceignore"), []byte("main.go\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, endpoint := range []string{"/api/comments", "/api/timeline", "/api/brief"} {
+		rec := dashboardRequest(h, http.MethodGet, endpoint, "127.0.0.1:8787", validDashboardCookie())
+		if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "main.go") {
+			t.Fatalf("policy change not reflected in %s: %s", endpoint, rec.Body)
+		}
+	}
+}
+
+func TestDashboardBrief(t *testing.T) {
+	h := dashboardTestHandler(t)
+	get := func(path string) *httptest.ResponseRecorder {
+		t.Helper()
+		return dashboardRequest(h, http.MethodGet, path, "127.0.0.1:8787", validDashboardCookie())
+	}
+	for _, path := range []string{"/api/brief", "/api/brief?step=1"} {
+		rec := get(path)
+		var data struct {
+			Brief brief.Report
+			Text  string
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &data); err != nil || rec.Code != http.StatusOK {
+			t.Fatalf("reading %s: %v, %s", path, err, rec.Body)
+		}
+		if len(data.Brief.Turns) != 1 || data.Brief.Turns[0].Step != 1 || data.Brief.ContentTrust != "untrusted" ||
+			data.Brief.Agent != "<b>agent</b>" || data.Text != data.Brief.Text() || !strings.Contains(data.Text, "<img") ||
+			strings.Contains(rec.Body.String(), "<img") {
+			t.Fatalf("incorrect or unsafe brief at %s: %s", path, rec.Body)
+		}
+	}
+	for _, path := range []string{"/api/brief?step=1&step=2", "/api/brief?step=-1", "/api/brief?step=abc", "/api/log?before=0"} {
+		if rec := get(path); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: want 400, got %d", path, rec.Code)
+		}
+	}
+	if rec := get("/api/brief?step=2"); rec.Code != http.StatusNotFound {
+		t.Errorf("missing step: want 404, got %d", rec.Code)
+	}
+	if rec := get("/api/log?turns=1&before=1"); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "[]" {
+		t.Errorf("exclusive step cursor: %d, %s", rec.Code, rec.Body)
 	}
 }

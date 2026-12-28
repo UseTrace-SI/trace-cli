@@ -18,6 +18,16 @@ func TestInitializationComplete(t *testing.T) {
 		want bool
 	}{
 		{"all artifacts", nil, true},
+		{"missing mcp registration", func(t *testing.T, root, _ string) {
+			if err := os.Remove(filepath.Join(root, ".mcp.json")); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+		{"missing agent hook", func(t *testing.T, root, _ string) {
+			if err := os.Remove(filepath.Join(root, ".claude", "settings.local.json")); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
 		{"missing database", func(t *testing.T, _, traceDir string) {
 			if err := os.Remove(filepath.Join(traceDir, "trace.db")); err != nil {
 				t.Fatal(err)
@@ -69,6 +79,15 @@ func TestInitializationComplete(t *testing.T) {
 			if err := addExclude(root); err != nil {
 				t.Fatal(err)
 			}
+			if err := installMCP(root); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Join(root, ".claude"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, ".claude", "settings.local.json"), []byte(`{"command":"trace hook claude-code Stop"}`), 0600); err != nil {
+				t.Fatal(err)
+			}
 			if tc.skip != nil {
 				tc.skip(t, root, traceDir)
 			}
@@ -114,6 +133,19 @@ func TestInitEnablesSessionBriefByDefault(t *testing.T) {
 	}
 	if brief.Enabled(root) {
 		t.Fatal("trace config set session-brief off path (SetEnabled) did not turn the brief off")
+	}
+	// Adding another adapter is a common handoff workflow. It must not
+	// silently opt the user back into automatic context injection.
+	cmd = initCommand(&rp, &jo)
+	cmd.SetArgs([]string{"--agent", "codex"})
+	out.Reset()
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	if err := cmd.Execute(); err != nil && !bytes.Contains(out.Bytes(), []byte("daemon did not start")) {
+		t.Fatalf("adding Codex: %v\n%s", err, out.String())
+	}
+	if brief.Enabled(root) {
+		t.Fatal("adding Codex re-enabled the disabled session brief")
 	}
 }
 

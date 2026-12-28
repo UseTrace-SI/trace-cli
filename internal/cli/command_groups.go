@@ -16,12 +16,12 @@ var commandGroups = []struct {
 	id, title string
 	commands  []string
 }{
-	{"start", "Start here:", []string{"init", "setup", "enable", "disable", "status", "run", "tui", "agent", "agents", "doctor"}},
+	{"start", "Start here:", []string{"init", "setup", "enable", "disable", "status", "run", "tui", "agent", "agents", "doctor", "brief", "dashboard"}},
 	{"history", "Look at history:", []string{"session", "checkpoint", "search", "explain", "why", "blame", "recap", "log", "show", "diff", "messages",
 		"sessions", "turns", "activity", "dispatch", "timeline", "context", "stats", "tokens", "report", "experts", "dag", "anchor"}},
 	{"restore", "Go back or continue:", []string{"rewind", "revert", "undo", "op", "resume", "fork", "handoff"}},
 	{"review", "Review changes:", []string{"verify", "evidence", "trail", "review", "comments", "policy", "notes", "keys"}},
-	{"account", "Account and sync:", []string{"login", "logout", "whoami", "auth", "connect", "sync", "dashboard", "api"}},
+	{"account", "Account and sync:", []string{"login", "logout", "whoami", "auth", "connect", "sync", "api"}},
 	{"tools", "Agents and tools:", []string{"mcp", "acp", "agent-help", "companions", "plugin", "export", "import"}},
 	{"system", "Settings and upkeep:", []string{"config", "configure", "gc", "clean", "upgrade", "update-check", "version", "changelog",
 		"uninstall", "completion", "help"}},

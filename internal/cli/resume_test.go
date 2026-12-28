@@ -241,6 +241,61 @@ func TestResumeNoLaunchPrintsPlan(t *testing.T) {
 	}
 }
 
+// Asking about a session must leave the live recorder in charge. The
+// checkout might contain drafts that have never been part of a checkpoint.
+func TestResumePreviewLeavesDraftsAndOpenTurnAlone(t *testing.T) {
+	root, sid := resumeRepo(t)
+	e, err := engine.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	if err := e.Process(event.Event{Agent: "claude-code", AgentSessionID: "cc-1", Worktree: root,
+		Kind: event.TurnStart, Prompt: "Finish the tests", At: time.Now().UnixMilli() + 10}); err != nil {
+		t.Fatal(err)
+	}
+	objects := func() map[string]time.Time {
+		t.Helper()
+		files := map[string]time.Time{}
+		err := filepath.WalkDir(e.Blobs.Dir(), func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			info, err := d.Info()
+			if err == nil {
+				files[path] = info.ModTime()
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return files
+	}
+	before := objects()
+	for file, data := range map[string]string{"parser.go": "work in progress", "testdata.txt": strings.Repeat("draft", 30000), ".trace/context.md": "keep this handoff"} {
+		if err := os.WriteFile(filepath.Join(root, file), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, option := range []string{"--no-rewind", "--fork"} {
+		out, err := runResumeCmd(t, root, true, "--preview", option, "--session", sid)
+		if err != nil || !strings.Contains(out, "testdata.txt") || !strings.Contains(out, "Finish the tests") {
+			t.Fatalf("preview %s: %v\n%s", option, err, out)
+		}
+		if got := objects(); !reflect.DeepEqual(got, before) {
+			t.Errorf("%s changed the object store (%d files before, %d after)", option, len(before), len(got))
+		}
+	}
+	if data, err := os.ReadFile(filepath.Join(root, ".trace", "context.md")); err != nil || string(data) != "keep this handoff" {
+		t.Fatalf("preview replaced the previous context: %q, %v", data, err)
+	}
+	var open int
+	if err := e.DB.QueryRow("SELECT COUNT(*) FROM turns WHERE ended_at IS NULL").Scan(&open); err != nil || open != 1 {
+		t.Fatalf("open turns = %d, %v", open, err)
+	}
+}
+
 // An agent without a launch capability is refused before the tree changes.
 func TestResumeRefusesAgentWithoutLauncher(t *testing.T) {
 	root, _ := resumeRepo(t)

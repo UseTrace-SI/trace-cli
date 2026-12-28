@@ -51,11 +51,15 @@ func TestRevertCommand(t *testing.T) {
 		}
 	}
 
+	objects := objectCount(t, p.root)
 	preview, text, err := p.revert(p.badTurn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	unchanged("a preview")
+	if got := objectCount(t, p.root); got != objects {
+		t.Fatalf("preview captured a draft: %d objects became %d", objects, got)
+	}
 	if preview.Status != "clean" || preview.TurnID != p.badTurn || len(preview.Files) != 1 || preview.Files[0].Path != file || preview.Applied {
 		t.Fatalf("preview = %+v", preview)
 	}
@@ -144,6 +148,32 @@ func TestRevertCommand(t *testing.T) {
 	}
 	if r, _, err := p.revert(p.badTurn, "--rev", "HEAD"); err != nil || r.Status != "clean" || r.ID != "" {
 		t.Fatalf("at the commit before the later edit: %+v %v", r, err)
+	}
+}
+
+func TestRevertPreviewPreservesUnsavedWork(t *testing.T) {
+	p := newPullRequest(t)
+	const file = "billing/retry.go"
+	draft := p.read(file) + "\n// Unrelated change still in progress.\n"
+	p.write(file, draft)
+	p.write("large-draft.txt", strings.Repeat("unsaved\n", 20000))
+	objects := objectCount(t, p.root)
+	preview, _, err := p.revert(p.badTurn, "--preview")
+	if err != nil || preview.Status != "clean" || preview.ID == "" || !strings.Contains(preview.Patch, "return n * 2") {
+		t.Fatalf("preview: %v, %+v", err, preview)
+	}
+	if _, _, err := p.revert(p.badTurn, "--rev", "HEAD"); err != nil {
+		t.Fatal(err)
+	}
+	if got := objectCount(t, p.root); got != objects || p.read(file) != draft {
+		t.Fatalf("preview changed the draft or object count: %d to %d", objects, got)
+	}
+	applied, _, err := p.revert(p.badTurn, "--apply", "--expect-plan", preview.ID)
+	if err != nil || !applied.Applied || applied.SafetyStep == 0 || applied.Patch != preview.Patch || applied.ID != preview.ID {
+		t.Fatalf("apply did not match preview: %v, %+v", err, applied)
+	}
+	if got := p.read(file); got != strings.Replace(draft, "return n * 2", "return n", 1) {
+		t.Fatalf("unrelated changes lost: %s", got)
 	}
 }
 

@@ -46,22 +46,39 @@ type Engine struct {
 }
 
 func Open(root string) (*Engine, error) {
+	return openEngine(root, false)
+}
+
+// OpenReadOnly is for history queries and previews. These do not require a
+// current recorder manifest or permission to create or migrate local state.
+func OpenReadOnly(root string) (*Engine, error) {
+	return openEngine(root, true)
+}
+
+func openEngine(root string, readOnly bool) (*Engine, error) {
 	dir := repo.TraceDir(root)
 	if info, err := os.Lstat(dir); err == nil && !info.IsDir() {
 		return nil, fmt.Errorf("trace state path is not a real directory")
 	} else if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
-	db, err := store.Open(filepath.Join(dir, "trace.db"))
+	openDB, openBlobs := store.Open, blob.Open
+	if readOnly {
+		openDB, openBlobs = store.OpenReadOnly, blob.OpenReadOnly
+	}
+	db, err := openDB(filepath.Join(dir, "trace.db"))
 	if err != nil {
 		return nil, err
 	}
-	bs, err := blob.Open(filepath.Join(dir, "objects"))
+	bs, err := openBlobs(filepath.Join(dir, "objects"))
 	if err != nil {
 		db.Close()
 		return nil, err
 	}
 	e := &Engine{Root: root, DB: db, Blobs: bs}
+	if readOnly {
+		return e, nil
+	}
 	var lastHash string
 	err = db.QueryRow("SELECT manifest_hash FROM keyframes ORDER BY seq DESC LIMIT 1").Scan(&lastHash)
 	if err == nil {
@@ -1042,15 +1059,18 @@ func mergeTurnContext(recorded, transcript string) string {
 // contextNotes splits the text of a turn into its messages and thoughts.
 func contextNotes(text string) []string {
 	var notes []string
+	// Slice the original text at labelled boundaries. Rebuilding a note for
+	// every paragraph makes long replies with many blank lines quadratic.
+	start, pos := 0, 0
 	for part := range strings.SplitSeq(text, "\n\n") {
 		label, _, _ := strings.Cut(part, ": ")
-		if len(notes) == 0 || label == "Assistant response" || label == "Thinking" || label == "Agent output" {
-			notes = append(notes, part)
-		} else {
-			notes[len(notes)-1] += "\n\n" + part
+		if pos > 0 && (label == "Assistant response" || label == "Thinking" || label == "Agent output") {
+			notes = append(notes, text[start:pos-2])
+			start = pos
 		}
+		pos += len(part) + 2
 	}
-	return notes
+	return append(notes, text[start:])
 }
 
 func (e *Engine) dirtyForTurn(turnID string) ([]string, bool, error) {
@@ -1269,7 +1289,7 @@ func (e *Engine) RewindApproved(seq int64, glob string, dryRun bool, approval *R
 		}
 		defer lock.Close()
 	}
-	current, err := manifest.Scan(e.Root, nil, e.Blobs)
+	current, err := e.rewindTree(dryRun)
 	if err != nil {
 		return 0, nil, err
 	}

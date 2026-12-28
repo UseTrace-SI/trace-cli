@@ -76,7 +76,11 @@ func encodeZstd(data []byte) ([]byte, error) {
 }
 
 type Hash string
-type Store struct{ dir string }
+type Store struct {
+	dir      string
+	readOnly bool
+	source   *Store // an optional read-through source for a temporary preview
+}
 
 // Dir returns the root directory where this blob store keeps objects and chunks.
 func (s *Store) Dir() string {
@@ -133,7 +137,24 @@ func OpenReadOnly(dir string) (*Store, error) {
 	} else if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
-	return &Store{dir: dir}, nil
+	return &Store{dir: dir, readOnly: true}, nil
+}
+
+// Scratch creates a private temporary store for previewing a change. Reads
+// can use recorded objects, but new objects and changes to retention times
+// stay in the temporary store. The caller must remove the returned Dir.
+func (s *Store) Scratch() (*Store, error) {
+	dir, err := os.MkdirTemp("", "trace-preview-")
+	if err != nil {
+		return nil, fmt.Errorf("creating temporary object store: %w", err)
+	}
+	tmp, err := Open(dir)
+	if err != nil {
+		os.RemoveAll(dir)
+		return nil, err
+	}
+	tmp.source = s
+	return tmp, nil
 }
 
 const chunkThreshold = 64 * 1024
@@ -181,6 +202,9 @@ func (s *Store) Chunks(h Hash) ([]Hash, error) {
 		return nil, err
 	}
 	f, err := os.Open(p)
+	if os.IsNotExist(err) && s.source != nil {
+		return s.source.Chunks(h)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("reading blob metadata: %w", err)
 	}
@@ -222,6 +246,9 @@ func (s *Store) Chunks(h Hash) ([]Hash, error) {
 }
 
 func (s *Store) Put(r io.Reader) (Hash, error) {
+	if s.readOnly {
+		return "", os.ErrPermission
+	}
 	prefix, err := io.ReadAll(io.LimitReader(r, chunkThreshold))
 	if err != nil {
 		return "", fmt.Errorf("reading blob: %w", err)
@@ -251,17 +278,19 @@ func (s *Store) storeStream(r io.Reader) (Hash, error) {
 		}
 		digest := sha256.Sum256(data)
 		ch := Hash(hex.EncodeToString(digest[:]))
-		chunkPath, err := s.chunkPath(ch)
-		if err != nil {
-			return err
-		}
-		kept, _, err := keep(chunkPath)
-		if err != nil {
-			return err
-		}
-		if !kept {
-			if err := writeObject(chunkPath, encoder.EncodeAll(data, nil)); err != nil {
+		if s.source == nil || !s.source.HasChunk(ch) {
+			chunkPath, err := s.chunkPath(ch)
+			if err != nil {
 				return err
+			}
+			kept, _, err := keep(chunkPath)
+			if err != nil {
+				return err
+			}
+			if !kept {
+				if err := writeObject(chunkPath, encoder.EncodeAll(data, nil)); err != nil {
+					return err
+				}
 			}
 		}
 		manifest.Chunks = append(manifest.Chunks, string(ch))
@@ -303,6 +332,9 @@ func (s *Store) storeStream(r io.Reader) (Hash, error) {
 		}
 	}
 	h := Hash(hex.EncodeToString(sum.Sum(nil)))
+	if s.source != nil && s.source.Has(h) {
+		return h, nil
+	}
 	p, err := s.objectPath(h)
 	if err != nil {
 		return "", err
@@ -366,8 +398,14 @@ func (s *Store) keepChunks(h Hash) (bool, error) {
 }
 
 func (s *Store) PutBytes(b []byte) (Hash, error) {
+	if s.readOnly {
+		return "", os.ErrPermission
+	}
 	sum := sha256.Sum256(b)
 	h := Hash(hex.EncodeToString(sum[:]))
+	if s.source != nil && s.source.Has(h) {
+		return h, nil
+	}
 	return s.storeBytes(h, b)
 }
 
@@ -409,6 +447,9 @@ func (s *Store) Get(h Hash) (io.ReadCloser, error) {
 		return nil, err
 	}
 	file, err := os.Open(p)
+	if os.IsNotExist(err) && s.source != nil {
+		return s.source.Get(h)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -550,6 +591,9 @@ func (s *Store) GetChunk(h Hash) (io.ReadCloser, error) {
 		return nil, err
 	}
 	f, err := os.Open(path)
+	if os.IsNotExist(err) && s.source != nil {
+		return s.source.GetChunk(h)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -563,6 +607,9 @@ func (s *Store) GetChunk(h Hash) (io.ReadCloser, error) {
 
 // PutChunk stores a network chunk only after validating its content hash.
 func (s *Store) PutChunk(h Hash, data []byte) error {
+	if s.readOnly {
+		return os.ErrPermission
+	}
 	if len(data) > 64*1024 {
 		return errors.New("chunk exceeds 64 KiB")
 	}
@@ -584,6 +631,9 @@ func (s *Store) PutChunk(h Hash, data []byte) error {
 // PutChunked verifies every referenced chunk and the whole-file hash before
 // making a recovered blob visible. Existing history is never overwritten.
 func (s *Store) PutChunked(h Hash, chunks []Hash) error {
+	if s.readOnly {
+		return os.ErrPermission
+	}
 	if len(chunks) == 0 {
 		return errors.New("empty chunk manifest")
 	}
@@ -727,7 +777,7 @@ func (s *Store) Has(h Hash) bool {
 		return false
 	}
 	_, err = os.Stat(p)
-	return err == nil
+	return err == nil || (os.IsNotExist(err) && s.source != nil && s.source.Has(h))
 }
 
 // HasChunk reports whether chunk h of a chunked blob is stored.
@@ -737,5 +787,5 @@ func (s *Store) HasChunk(h Hash) bool {
 		return false
 	}
 	_, err = os.Stat(p)
-	return err == nil
+	return err == nil || (os.IsNotExist(err) && s.source != nil && s.source.HasChunk(h))
 }

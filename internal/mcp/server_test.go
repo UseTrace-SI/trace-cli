@@ -6,10 +6,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/UseTrace-SI/trace-cli/internal/brief"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/event"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -59,8 +61,15 @@ func TestReadOnlyTools(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	// Serve from a genuinely read-only connection while the recorder stays
+	// open. Later calls must still observe newly recorded messages.
+	reader, err := engine.OpenReadOnly(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
-	serverSession, err := New(e).Connect(ctx, serverTransport, nil)
+	serverSession, err := New(reader).Connect(ctx, serverTransport, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,6 +86,9 @@ func TestReadOnlyTools(t *testing.T) {
 	}{
 		{"list_checkpoints", map[string]any{"limit": 5}},
 		{"get_turn", map[string]any{"step": 1}},
+		{"get_brief", map[string]any{"step": 1}},
+		{"get_brief", map[string]any{"session": "fixture"}},
+		{"get_brief", map[string]any{"path": "main.go"}},
 		{"get_context", map[string]any{"path": "main.go"}},
 		{"why_line", map[string]any{"path": "main.go", "line": 1}},
 		{"explain_line", map[string]any{"path": "main.go", "line": 1}},
@@ -102,6 +114,20 @@ func TestReadOnlyTools(t *testing.T) {
 			}
 			if strings.Contains(string(b), "abcdefghijklmnopqrstuvwxyz012345") {
 				t.Fatal("secret leaked")
+			}
+			if tc.name == "get_brief" && (!strings.Contains(string(b), `"step":1`) || !strings.Contains(string(b), `"agent":"codex"`) || !strings.Contains(string(b), `"content_trust":"untrusted"`)) {
+				t.Fatalf("missing brief data: %s", b)
+			}
+			if tc.name == "get_brief" {
+				var data struct {
+					Report brief.Report `json:"structuredContent"`
+				}
+				if err := json.Unmarshal(b, &data); err != nil || len(result.Content) != 1 {
+					t.Fatalf("expected a brief and one text fallback: %v", err)
+				}
+				if text, ok := result.Content[0].(*mcp.TextContent); !ok || text.Text != data.Report.Text() {
+					t.Fatal("MCP text did not match the terminal brief")
+				}
 			}
 		})
 	}
@@ -459,8 +485,20 @@ func TestTimelineAndCommentsFilterExcludedPaths(t *testing.T) {
 		}
 	}
 
-	// ToolNames returns all 20 registered read-only tools.
-	if names := ToolNames(); len(names) != 20 {
-		t.Fatalf("ToolNames() returned %d tools (%v), want 20", len(names), names)
+	if names := ToolNames(); len(names) != 21 || !slices.Contains(names, "get_brief") {
+		t.Fatalf("ToolNames() returned %d tools (%v), want 21 including get_brief", len(names), names)
+	}
+}
+
+func TestBriefRejectsInvalidSelectors(t *testing.T) {
+	client, ctx := connectTestServer(t)
+	for _, args := range []map[string]any{
+		{"session": ""}, {"path": ""}, {"step": 0}, {"limit": 0}, {"limit": 11},
+		{"path": ".env"}, {"step": 1, "session": "other"},
+	} {
+		result, err := client.CallTool(ctx, &mcp.CallToolParams{Name: "get_brief", Arguments: args})
+		if err != nil || !result.IsError || result.StructuredContent != nil {
+			t.Errorf("get_brief(%v) expected a tool error with no history, got %+v, %v", args, result, err)
+		}
 	}
 }

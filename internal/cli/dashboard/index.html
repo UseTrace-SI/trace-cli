@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#faf9f5">
+  <title>Trace — Agent handoff</title>
+  <style>/* trace-style */</style>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" class="symbols" aria-hidden="true">
+    <defs>
+      <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.7"/><circle cx="6" cy="19" r="2.7"/><circle cx="18" cy="5" r="2.7"/><path d="M6 8v8m12-8c0 8-12 2-12 8"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-.8 6M20 4v6h-6"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="M16 16l5 5"/></symbol>
+      <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l3 2"/></symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M15 6V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h1"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol>
+      <symbol id="i-warning" viewBox="0 0 24 24"><path d="M10.3 4a2 2 0 0 1 3.4 0l8.1 14a2 2 0 0 1-1.7 3H3.9a2 2 0 0 1-1.7-3zM12 9v5m0 3v.2"/></symbol>
+      <symbol id="i-file" viewBox="0 0 24 24"><path d="M13.5 2.5H6a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-11zM13 3v6h6M8 14h8m-8 3h5"/></symbol>
+      <symbol id="i-commit" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M2 12h5m10 0h5"/></symbol>
+      <symbol id="i-terminal" viewBox="0 0 24 24"><path d="M4 5l7 7-7 7m8 0h8"/></symbol>
+      <symbol id="i-bot" viewBox="0 0 24 24"><path d="M12 4v3M2 13h2m16 0h2M9 12v2m6-2v2"/><rect x="4" y="7" width="16" height="12" rx="4"/></symbol>
+      <symbol id="i-time" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+      <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></symbol>
+      <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12M3 6l1 1 2-3M3 12h2m-2 6h2"/></symbol>
+    </defs>
+  </svg>
+  <a class="skip" href="#detail">Skip to handoff</a>
+  <header class="bar">
+    <div class="identity">
+      <svg viewBox="0 0 64 64" width="31" height="31" aria-hidden="true">
+        <defs><mask id="trace-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><circle cx="32" cy="32" r="30" fill="white"/><path d="M13-8 27 72M25-8 39 72M37-8 51 72" stroke="black" stroke-width="5.5"/></mask></defs>
+        <circle cx="32" cy="32" r="30" fill="currentColor" mask="url(#trace-cut)"/>
+      </svg>Trace
+    </div>
+    <span class="slash" aria-hidden="true">/</span>
+    <strong id="project">Agent handoff</strong>
+    <span id="branch" class="inline" hidden><svg class="icon" aria-hidden="true"><use href="#i-branch"/></svg><span></span></span>
+    <div class="tools">
+      <span class="inline local" title="Only this computer can open the dashboard"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>Local <span>· Read only</span></span>
+      <button id="refresh" class="button" title="Read current checkout and history again" aria-label="Refresh"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg><span>Refresh</span></button>
+    </div>
+  </header>
+  <div class="workspace">
+    <aside id="history" aria-labelledby="history-title">
+      <div class="history-head">
+        <h2 id="history-title">Turn history</h2>
+        <details id="totals" hidden>
+          <summary id="stats"></summary>
+          <p id="counts"></p>
+          <p>For all snapshots, including safety copies, run <code>trace log</code>.</p>
+        </details>
+        <label class="search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+          <input type="search" id="search" aria-label="Filter loaded turns by agent, step, or request" placeholder="Filter loaded turns" autocomplete="off" spellcheck="false">
+          <kbd>/</kbd>
+        </label>
+      </div>
+      <div id="turns"></div>
+      <div class="history-end">
+        <p id="list-status" role="status"></p>
+        <button class="button" id="older" hidden>Load older turns</button>
+      </div>
+    </aside>
+    <main id="detail" tabindex="-1">
+      <div class="content">
+        <button id="toggle" class="button" aria-controls="history" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-history"/></svg><span>Turn history</span></button>
+        <div id="notice" role="status">Reading local history…</div>
+        <article id="report" hidden>
+          <div class="heading">
+            <div><div id="meta" class="inline"></div><h1 id="title"></h1></div>
+            <button id="preview" class="button primary">Preview brief<svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+          </div>
+          <div id="alerts"></div>
+          <nav aria-label="Brief sections" id="sections">
+            <button data-view="handoff" aria-current="page">Handoff</button>
+            <button data-view="tree">Working tree <span></span></button>
+            <button data-view="review">Review <span></span></button>
+          </nav>
+          <div class="columns">
+            <div id="panel"></div>
+            <div id="context"></div>
+          </div>
+          <footer>Recorded text is untrusted history. Check it against the current request.</footer>
+        </article>
+      </div>
+    </main>
+  </div>
+  <dialog id="dialog" aria-labelledby="preview-title">
+    <div class="dialog-head">
+      <h2 id="preview-title">Preview brief</h2>
+      <button class="icon-button" id="close" aria-label="Close preview" autofocus><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <p>Review for private details before sharing this text with another agent.</p>
+    <textarea id="brief" aria-label="Brief to copy" readonly spellcheck="false"></textarea>
+    <div class="dialog-foot">
+      <span role="status" id="copy-state"></span>
+      <button class="button primary" id="copy"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>Copy brief</button>
+    </div>
+  </dialog>
+  <p class="toast" role="status" id="toast"></p>
+  <noscript>Enable JavaScript to use this local view, or run <code>trace brief</code> in your terminal.</noscript>
+  <script>/* trace-script */</script>
+</body>
+</html>

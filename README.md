@@ -131,6 +131,20 @@ A rewind saves a safety step first and changes working files only; your branch, 
 
 ### Resume and hand off between agents
 
+In the **0.0.4 source preview**, catch up before switching agents. The local
+dashboard lets you filter turns, inspect work in progress and preview the
+exact brief you can copy. The MCP tool `get_brief` gives an agent the same
+context. Neither closes an active turn or rewrites the checkout.
+
+```sh
+trace brief
+trace brief --path src/parser.go --json
+trace dashboard --port 0
+```
+
+See [read a handoff](docs/cli.md#read-a-handoff) for selectors and privacy.
+To **restore files and start Codex** at a particular step, use
+
 ```sh
 trace resume 7 --agent codex
 ```
