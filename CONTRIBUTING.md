@@ -54,6 +54,7 @@ make test      # go test -race -p 1 ./...
 | `make test-structure` | Engine and parser tests with the `treesitter` tag | When you touch `internal/structure` or `internal/engine` |
 | `make test-sync` | Sync client tests | When you touch `internal/syncclient` |
 | `make build e2e` | `scripts/e2e.sh` against the built binary | When behavior visible on the command line changes |
+| `node editors/vscode/test/client.test.js` and `python3 -B editors/vscode/test/run.py --trace bin/trace` | Line history, shared notes and editor client using simulated hooks | When the line dashboard or [editor extension](editors/vscode/README.md) changes |
 | `make perf` | Hook latency gate | When you touch hooks or the daemon's intake |
 | `GOOS=windows GOARCH=amd64 go build ./... && GOOS=windows GOARCH=amd64 go vet ./...` | Cross-compiles for Windows and type-checks the tests for it | When you touch `internal/platform` or any file with an operating-system suffix or build constraint |
 | `make test-install-ps1`, `make lint-install-ps1` | Fixture release tests and PSScriptAnalyzer for `scripts/install.ps1` | When you touch `scripts/install.ps1` or its tests |

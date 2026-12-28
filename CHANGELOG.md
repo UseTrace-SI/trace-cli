@@ -11,6 +11,11 @@ flags and file formats.
 
 ### Added
 
+- **Inspect a line in VS Code.** The optional [Trace Line History
+  extension](editors/vscode/README.md) shows the saved line, its recorded
+  turn, a handoff and a file revert preview. A separate committed view
+  reads shared notes and their signatures. Available from source.
+
 - **Trace a line in the local dashboard.** Start at `trace dashboard --line
   FILE:LINE`, read the evidence, open the matching handoff and preview
   removing a step's edit to the selected file. Changes still require the CLI.

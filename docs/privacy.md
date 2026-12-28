@@ -66,13 +66,19 @@ of issue reports and chat. History is displayed as text, and copying a
 brief puts it on your device's clipboard. Stop the server with Ctrl+C.
 
 [Line history](cli.md#line-history) can show working source, including
-unsaved changes, from a file edited in a saved turn. Opening a handoff
+saved but uncommitted changes, from a file edited in a saved turn. Opening a handoff
 alone does not load that source. Trace applies the current exclusions
 and masks recognized secrets across the complete file before it selects
 lines or builds a displayed patch. A short recorded request can still
 contain private text. The source and patch stay out of the copied brief.
 The launch URL omits the selected path. Requests for a file travel to the
 local server and may include its name. The browser cannot apply a revert.
+
+The optional [VS Code extension](../editors/vscode/README.md) starts the
+same server in a trusted workspace. The extension host holds the launch
+token and cookie in memory. The panel receives the selected line, its
+evidence, recent edit summaries and any requested preview or handoff.
+Closing the panel stops the server. Keep private text out of screenshots.
 
 Shared review uses a temporary database of locally available Trace notes.
 It reads committed source and the committed trust list. It does not open

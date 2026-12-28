@@ -24,6 +24,10 @@ live agents or the full test suite.
 | The PowerShell installer | Tested on `windows-latest` with PowerShell 7 and Windows PowerShell 5.1 against a fixture release. The live `install.ps1 against usetrace.si` job is started by hand and was skipped for 0.0.2 |
 | The companions `trace-brain` and `trace-graph` on Windows | Not covered here; they are built in their own repositories |
 
+The 0.0.4 source preview also exercises line history and the editor client
+with simulated events in the Windows job. This check covers the CLI and
+Node client. The interactive VS Code host is a separate test.
+
 Treat live agent behavior and the full test suite on Windows as unverified.
 
 ## Requirements

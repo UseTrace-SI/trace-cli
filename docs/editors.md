@@ -1,13 +1,17 @@
 # Ask from your editor
 
-Trace has no editor extension. The tasks below run
+In the 0.0.4 source preview, the optional [Trace Line History extension](../editors/vscode/README.md)
+opens a read-only panel in VS Code. Save the file, put the cursor on
+a line and run **Trace: Inspect Working Line**. Choose **Trace: Review
+Committed Line** to read a teammate's claims from local Git notes.
+
+You can also use terminal tasks without installing an extension. They run
 [`trace explain`](cli.md#why-a-line-is-there) for the line under the cursor and
 show the answer in the editor's terminal. They need `trace` on the `PATH` of the
 editor. The answer comes from the file on disk, so save it first.
 
 The settings follow the editors' documentation of 23 December 2026. A test runs
-the commands from this page with the variables filled in. Nobody has run the
-tasks inside the editors yet.
+the commands from this page with the variables filled in.
 
 ## VS Code
 
@@ -60,9 +64,9 @@ and choose one of the following.
   line, verify the displayed code before relying on the claim.
 
 Open the private localhost URL in the task terminal. Stop the task with
-Ctrl+C when finished. These are manual tasks. The CLI arguments have
-been exercised with substituted variables on Linux. The commands have
-not been run inside VS Code.
+Ctrl+C when finished. Both dashboard tasks were run in VS Code 1.151.1
+on Linux with a checkout containing spaces in its name. The task tests
+checked the working directory, relative path, line number and review flag.
 
 ## Cursor
 

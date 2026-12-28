@@ -3,6 +3,8 @@
 bin/
 /trace
 /dist/
+/editors/vscode/*.vsix
+/editors/vscode/node_modules/
 .gocache/
 .gomodcache/
 .env

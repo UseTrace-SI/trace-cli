@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'nonce-@@nonce@@'; script-src 'nonce-@@nonce@@'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Trace line history</title>
+  <style nonce="@@nonce@@">@@style@@</style>
+</head>
+<body>
+  <header>
+    <div class="identity">
+      <svg role="img" aria-label="Trace" width="22" height="22" viewBox="0 0 32 32">
+        <path d="M9.9 2.3a14.8 14.8 0 0 0-3 1.8l6.5 26.4c1.2.3 2.4.4 3.6.3zM4.5 6.5a15 15 0 0 0 5.7 23zM13.1 1.3 20.2 30a13.3 13.3 0 0 0 3.1-1.3L16.5 1c-1.1-.1-2.3 0-3.4.3ZM20 1.6l6 24.9a15 15 0 0 0-6-24.9Z" fill="currentColor"/>
+      </svg>
+      <strong>Trace</strong><span id="mode"></span>
+    </div>
+    <button id="refresh" class="secondary">Refresh</button>
+  </header>
+  <main>
+    <p id="busy" role="status">Reading history…</p>
+    <p id="error" class="warning" role="alert" hidden></p>
+    <article id="inspection" hidden>
+      <h1 id="path"></h1>
+      <div id="code"><span id="number"></span><pre id="line"></pre></div>
+      <section id="origin"></section>
+      <section id="detail" aria-live="polite" hidden></section>
+      <section id="edits" hidden></section>
+      <footer id="footnote"></footer>
+    </article>
+  </main>
+  <script nonce="@@nonce@@">@@script@@</script>
+</body>
+</html>

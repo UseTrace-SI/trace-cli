@@ -18,6 +18,8 @@ open the matching step before sharing a brief with another agent. A
 revert preview covers that step's edit to the selected file. For committed
 code shared by a teammate, `trace dashboard --review` reads local Git
 notes without opening personal conversations or starting an agent.
+In VS Code the optional [line inspector](../editors/vscode/README.md)
+offers both views. It never starts a coding agent or sends it a handoff.
 
 Run `trace agent-help` for a guide to the commands and MCP tools in the
 installed build. With the 0.0.4 source preview, you can save a copy with

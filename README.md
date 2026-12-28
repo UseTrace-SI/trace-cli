@@ -6,7 +6,7 @@ It is a single local program for macOS and Linux, with a [Windows preview](docs/
 
 ![trace blame names the agent turn behind each line after an amend, and trace why gives its prompt](docs/images/trace-demo.svg)
 
-The product is six pillars: **Capture** (`trace` records every agent turn), **Memory** (Trace Brain), **Code map** (Trace Graph), **Review** (`trace review` and the Trace VS Code extension), **Skills** (Trace Skills for agents) and **Distribution** (install script, Homebrew, Scoop, dev container feature, `setup-trace`).
+Trace combines turn capture and review with [Trace Brain](https://github.com/UseTrace-SI/trace-brain) for memory, [Trace Graph](https://github.com/UseTrace-SI/trace-graph) for code navigation and [Trace Skills](https://github.com/UseTrace-SI/trace-skills) for agents.
 
 > **Project status:** 0.0.3 is the current public version and is early software. Claude Code, Codex, Factory Droid, OpenCode and Antigravity CLI passed live checks with the real agents on Linux; every other integration is a Preview. Windows is a Preview with published archives: its CLI smoke test passes in CI, but live agent capture and the full test suite on Windows are not verified. [Status](docs/status.md) lists what has and has not been verified.
 
@@ -147,6 +147,11 @@ conflicts with later edits. The browser leaves your files alone.
 For a teammate's [shared notes](#share-attribution-with-your-team), use
 `trace dashboard --review` to inspect committed lines and signatures
 without opening your own sessions. See [line history](docs/cli.md#line-history).
+
+In VS Code, the optional [Trace Line History extension](editors/vscode/README.md)
+opens the same evidence beside your code. Build it from source and choose
+**Trace: Inspect Working Line** on a saved line. Use **Trace: Review Committed
+Line** for a teammate's signed notes. Both views are read-only.
 
 ### Resume and hand off between agents
 

@@ -50,6 +50,10 @@ jobs:
       - run: make test-structure
       - run: make test-sync
       - run: make build e2e
+      - name: Line history and editor client with simulated hooks
+        run: |
+          node editors/vscode/test/client.test.js
+          python3 -B editors/vscode/test/run.py --trace bin/trace
   cross-compile:
     if: github.event_name != 'schedule'
     strategy:
@@ -145,6 +149,10 @@ jobs:
             sleep 0.2
           done
           test "$stopped" = 1
+      - name: Windows line history and editor client with simulated hooks
+        run: |
+          node editors/vscode/test/client.test.js
+          python -B editors/vscode/test/run.py --trace "$(cygpath -m "$RUNNER_TEMP")/trace-smoke-bin/trace.exe"
   windows-full:
     # Started by hand (Actions > CI > Run workflow > windows_full_tests) or
     # nightly by the schedule above.
