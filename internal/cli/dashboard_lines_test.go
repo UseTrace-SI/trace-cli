@@ -201,6 +201,12 @@ func TestDashboardLineFileRestrictions(t *testing.T) {
 		t.Fatalf("ignored paths exposed: %s", paths)
 	}
 	get(before.preview(1), 404)
+	// A case-insensitive checkout can resolve a second spelling of an
+	// existing file. Only the exact record can select a file or preview.
+	get("/api/lines?path=FILE.txt", 404)
+	get("/api/lines?path=dir%2Fplain.txt", 200)
+	get("/api/lines?path=dir%2F%2Fplain.txt", 404)
+	get("/api/lines?path="+strings.Repeat("z", 4097), 404)
 	for _, path := range []string{"base.txt", "unrecorded.txt", ".env", ".git/config", ".trace/trace.db", "/file.txt", "../file.txt",
 		"file.txt\x00", "./file.txt", "dir/../file.txt", "private.txt", "ignored.txt", "file.txt\n"} {
 		if body := get("/api/lines?path="+url.QueryEscape(path), 404); strings.Contains(body, marker) {

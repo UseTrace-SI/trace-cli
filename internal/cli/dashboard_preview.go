@@ -55,7 +55,7 @@ func dashboardPreview(w http.ResponseWriter, r *http.Request, e *engine.Engine, 
 		http.Error(w, "could not plan this edit", http.StatusUnprocessableEntity)
 		return
 	}
-	if dashboardVersion(token, path, string(plan.Current[path].Hash)) != version || !dashboardFileAllowed(ctx, e, path) {
+	if _, ok := dashboardRecordedFile(ctx, e, path); !ok || dashboardVersion(token, path, string(plan.Current[path].Hash)) != version {
 		http.Error(w, "reload the working file", http.StatusConflict)
 		return
 	}

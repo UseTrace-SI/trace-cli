@@ -91,8 +91,8 @@ func dashboardLineRoutes(api *http.ServeMux, e *engine.Engine, token string) {
 		case <-r.Context().Done():
 			return
 		}
-		path := q.Get("path")
-		if !dashboardFileAllowed(r.Context(), e, path) {
+		path, ok := dashboardRecordedFile(r.Context(), e, q.Get("path"))
+		if !ok {
 			http.Error(w, "file unavailable", http.StatusNotFound)
 			return
 		}
@@ -193,21 +193,32 @@ func recentDashboardFiles(ctx context.Context, e *engine.Engine) ([]string, erro
 	return visible, nil
 }
 
-func dashboardFileAllowed(ctx context.Context, e *engine.Engine, path string) bool {
+// The query string is only a lookup key. Pass the exact stored name to
+// the filesystem, Git and the preview planner. A recorded path still has
+// to pass today's policy and refer to the same regular file.
+func dashboardRecordedFile(ctx context.Context, e *engine.Engine, requested string) (string, bool) {
+	if len(requested) > 4096 || !manifest.Portable(requested) {
+		return "", false
+	}
+	var path string
+	err := e.DB.QueryRowContext(ctx, "SELECT o.path"+dashboardEdits+
+		" AND o.path=? COLLATE BINARY LIMIT 1", requested).Scan(&path)
+	if err != nil || path != requested {
+		return "", false
+	}
 	exclude, err := manifest.PathExclusions(e.Root)
 	if err != nil || !brief.VisiblePath(path, e.Redactor, exclude) {
-		return false
-	}
-	var recorded bool
-	if err := e.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1"+dashboardEdits+" AND o.path=?)", path).Scan(&recorded); err != nil || !recorded {
-		return false
+		return "", false
 	}
 	resolved, err := attribution.ResolvePath(e.Root, path)
 	if err != nil || resolved != path {
-		return false
+		return "", false
 	}
 	left, err := manifest.LeftOut(e.Root, []string{path})
-	return err == nil && !left[path]
+	if err != nil || left[path] {
+		return "", false
+	}
+	return path, true
 }
 
 var (

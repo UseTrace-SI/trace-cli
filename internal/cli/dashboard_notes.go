@@ -171,11 +171,15 @@ func (m dashboardReview) routes(src *explain.Source, policy string) http.Handler
 		case <-r.Context().Done():
 			return
 		}
-		path := q.Get("path")
+		// Resolve the lookup through the note store. Only a recorded,
+		// policy-approved name can select a Git object in the pinned tree.
+		requested := q.Get("path")
 		allowed, err := visible()
-		var recorded bool
-		if err != nil || !allowed(path) || db.QueryRowContext(r.Context(), `SELECT EXISTS(
-			SELECT 1 FROM imported_attributions WHERE source=? AND path=?)`, interop.SourceTraceNotes, path).Scan(&recorded) != nil || !recorded {
+		var path string
+		if err != nil || len(requested) > 4096 || !manifest.Portable(requested) ||
+			db.QueryRowContext(r.Context(), `SELECT path FROM imported_attributions
+			WHERE source=? AND path=? COLLATE BINARY LIMIT 1`, interop.SourceTraceNotes, requested).Scan(&path) != nil ||
+			path != requested || !allowed(path) {
 			http.Error(w, "file unavailable", http.StatusNotFound)
 			return
 		}

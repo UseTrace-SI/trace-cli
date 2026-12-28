@@ -84,6 +84,9 @@ func TestDashboardReviewClone(t *testing.T) {
 	for _, target := range []string{"/api/log", "/api/brief", "/api/stats", "/api/line-preview", "/api/lines?path=other.txt"} {
 		get(target, 404)
 	}
+	get("/api/lines?path=LIMITS.txt", 404)
+	get("/api/lines?path=.%2Flimits.txt", 404)
+	get("/api/lines?path="+strings.Repeat("z", 4097), 404)
 	if dashboardRequest(h, "GET", path, "127.0.0.1:8787", nil).Code != 403 ||
 		dashboardRequest(h, "POST", path, "127.0.0.1:8787", validDashboardCookie()).Code != 405 {
 		t.Fatal("review did not enforce the same launch and read-only rules")
