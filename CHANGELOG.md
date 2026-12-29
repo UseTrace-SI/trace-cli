@@ -189,6 +189,10 @@ flags and file formats.
 
 ### Fixed
 
+- The session-start performance check now waits for the daemon's initial
+  refresh and supplies a brief of exactly 6,144 bytes. Previously the
+  refresh could replace the fixture, which also exceeded the hook's limit.
+
 - A file saved during attribution could show the origin of a different
   line on disk. Git now checks the supplied text for supported files.
 - Revert patches for files in a new directory no longer include the

@@ -108,6 +108,26 @@ func TestBuild(t *testing.T) {
 	}
 }
 
+func TestReadAtSizeLimit(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".trace"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetEnabled(root, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, size := range []int{MaxBytes, MaxBytes + 1} {
+		body := strings.Repeat("x", size-1) + "\n"
+		if err := os.WriteFile(filepath.Join(root, ".trace", File), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		got, ok := Read(root, time.Now())
+		if size == MaxBytes && (!ok || got != body) || size > MaxBytes && (ok || got != "") {
+			t.Errorf("read %d bytes: got length %d, available %v", size, len(got), ok)
+		}
+	}
+}
+
 func TestReadAndCap(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, ".trace"), 0700); err != nil {

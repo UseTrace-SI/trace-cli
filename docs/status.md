@@ -32,6 +32,9 @@ per binary returned the expected JSON. Median child CPU fell from 16.25 to
 20 ms target. This paired diagnostic does not qualify a release.
 
 `make perf` uses the median of three elapsed p95 measurements per hook.
+The session-start fixture waits for the daemon's initial refresh, then
+supplies exactly 6,144 bytes. A boundary test checks that one more byte
+suppresses the entire brief.
 Child CPU is a diagnostic for separating process work from wait time.
 The elapsed measurements determine whether the Linux performance gate passes.
 After the builds and tests finished, a separate local `make perf` run
