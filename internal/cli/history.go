@@ -357,7 +357,11 @@ func rewindCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		e, err := engine.Open(root)
+		open := engine.Open
+		if dryRun {
+			open = engine.OpenReadOnly
+		}
+		e, err := open(root)
 		if err != nil {
 			return err
 		}

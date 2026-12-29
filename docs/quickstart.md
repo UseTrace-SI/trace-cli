@@ -84,6 +84,26 @@ Git branch, commits and staged index stay as they are. See the
 
 ## 5. Fork a step or hand it to another agent
 
+With the 0.0.4 source preview, inspect the handoff first. These commands
+leave the current files and open requests alone.
+
+```sh
+trace brief --step 2
+trace dashboard --port 0
+```
+
+Open the printed local URL, choose a turn and select **Preview brief**.
+Review for private information before copying. Press Ctrl+C to stop the
+server. Agents can call [`get_brief`](mcp.md#read-a-handoff) directly.
+
+For a regression, choose **Trace a line**. Select the affected line and
+check the evidence before opening its step. **Preview revert** shows
+what removing that step's change to this file would do. See
+[line history and shared review](cli.md#line-history).
+
+The commands below **create a worktree or restore files**. Use only the
+one that matches how you want to continue.
+
 ```sh
 trace fork 2 --no-launch
 trace resume 2 --agent codex --no-launch

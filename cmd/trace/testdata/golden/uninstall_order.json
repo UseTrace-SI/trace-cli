@@ -500,7 +500,8 @@
       "root/.trace/integrations/trace_aider.py": "\u003cdeleted\u003e",
       "root/.trace/integrations/trace_codebuff.mjs": "\u003cdeleted\u003e",
       "root/.trace/integrations/trace_crewai.py": "\u003cdeleted\u003e",
-      "root/.trace/integrations/trace_langgraph.py": "\u003cdeleted\u003e"
+      "root/.trace/integrations/trace_langgraph.py": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "intact/01 --json uninstall": {

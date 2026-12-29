@@ -42,12 +42,36 @@ const Columns = `id,trail_id,name,status,exit_code,duration_ms,command,head,step
 // Querier reads history.
 type Querier interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+// EvalSource returns a fixed SQL source for reading evals. Read-only sessions
+// can open a 0.0.3 database without the migrations that add input_state (32)
+// and results (34). Use the same empty defaults as the migrations. An empty
+// input_state cannot certify that a passing run covered the committed files.
+func EvalSource(ctx context.Context, db Querier) (string, error) {
+	var version int
+	if err := db.QueryRowContext(ctx, "SELECT max(version) FROM schema_version").Scan(&version); err != nil {
+		return "", fmt.Errorf("reading eval schema: %w", err)
+	}
+	switch {
+	case version < 32:
+		return "(SELECT *, '' AS input_state, '' AS results FROM trail_evals)", nil
+	case version < 34:
+		return "(SELECT *, '' AS results FROM trail_evals)", nil
+	default:
+		return "trail_evals", nil
+	}
 }
 
 // List returns a trail's evals, oldest first, or those of all trails when
 // trailID is empty.
 func List(ctx context.Context, db Querier, trailID string) ([]Eval, error) {
-	rows, err := db.QueryContext(ctx, `SELECT `+Columns+` FROM trail_evals WHERE ?='' OR trail_id=? ORDER BY created_at,id`, trailID, trailID)
+	source, err := EvalSource(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, `SELECT `+Columns+` FROM `+source+` WHERE ?='' OR trail_id=? ORDER BY created_at,id`, trailID, trailID)
 	if err != nil {
 		return nil, fmt.Errorf("reading evals: %w", err)
 	}

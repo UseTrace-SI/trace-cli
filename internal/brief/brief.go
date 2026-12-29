@@ -1,6 +1,5 @@
-// Package brief writes a short summary of a repository's recent recorded
-// history to .trace/brief.md, which an agent's session-start hook can hand
-// to a new session as context. The hook only reads the file.
+// Package brief reads a handoff for one session on demand and produces
+// a separate cached summary across sessions for session-start hooks.
 package brief
 
 import (
@@ -62,7 +61,7 @@ func SetEnabled(root string, on bool) error {
 
 // clean makes recorded text safe to show as one Markdown line.
 func clean(red redact.Redactor, s string, limit int) string {
-	s = red.Text(s)
+	s = textutil.Printable(red.Text(s))
 	s = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || r == '`' {
 			return ' '
@@ -95,11 +94,17 @@ type Decision struct {
 // Extras are the parts of the brief that come from outside the history
 // database.
 type Extras struct {
+	// Exclude applies the current project policy to paths in older records.
+	Exclude func(string) bool
 	// Todos are the open items of the last finished turn's handoff.
 	Todos []string
 	// Decisions, when set, returns recorded decisions matching query words
 	// taken from recently changed paths.
 	Decisions func(query string) []Decision
+}
+
+func (x Extras) visible(path string) bool {
+	return manifest.Portable(path) && !manifest.Excluded(path) && (x.Exclude == nil || !x.Exclude(path))
 }
 
 // Build returns the brief: the last turns with a one-line summary of their
@@ -141,7 +146,7 @@ func Build(db Querier, red redact.Redactor, now time.Time, x Extras) (string, er
 		b.WriteString("\n## Recent turns\n\n")
 	}
 	for _, t := range turns {
-		files, err := turnFiles(db, red, t.id)
+		files, err := turnFiles(db, red, t.id, x.visible)
 		if err != nil {
 			return "", err
 		}
@@ -183,8 +188,11 @@ func Build(db Querier, red redact.Redactor, now time.Time, x Extras) (string, er
 			rows.Close()
 			return "", err
 		}
+		if file != "" && !x.visible(file) {
+			file, summary = "", "Finding on an excluded path"
+		}
 		item := "- [" + clean(red, severity, 10) + "] " + clean(red, summary, 120)
-		if file != "" && !manifest.Excluded(file) {
+		if file != "" {
 			item += " (" + clean(red, file, 80)
 			if line > 0 {
 				item += fmt.Sprintf(":%d", line)
@@ -216,7 +224,7 @@ func Build(db Querier, red redact.Redactor, now time.Time, x Extras) (string, er
 			rows.Close()
 			return "", err
 		}
-		if manifest.Excluded(path) || len(changed) == 12 {
+		if !x.visible(path) || len(changed) == 12 {
 			continue
 		}
 		paths = append(paths, path)
@@ -271,7 +279,7 @@ func QueryWords(paths []string) string {
 	return strings.Join(words, " ")
 }
 
-func turnFiles(db Querier, red redact.Redactor, turnID string) ([]string, error) {
+func turnFiles(db Querier, red redact.Redactor, turnID string, visible func(string) bool) ([]string, error) {
 	rows, err := db.Query(`SELECT DISTINCT path FROM ops WHERE turn_id=? AND path<>'' ORDER BY path LIMIT 20`, turnID)
 	if err != nil {
 		return nil, err
@@ -283,7 +291,7 @@ func turnFiles(db Querier, red redact.Redactor, turnID string) ([]string, error)
 			rows.Close()
 			return nil, err
 		}
-		if !manifest.Excluded(p) && len(out) < 4 {
+		if visible(p) && len(out) < 4 {
 			out = append(out, clean(red, p, 100))
 		}
 	}
@@ -343,6 +351,15 @@ func Read(root string, now time.Time) (string, bool) {
 	p := filepath.Join(dir(root), File)
 	info, err := os.Lstat(p)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > MaxBytes || now.Sub(info.ModTime()) > MaxAge {
+		return "", false
+	}
+	// A newly tightened policy can invalidate a cached list of names.
+	// Keep the hook cheap. The daemon will rebuild the brief after a turn.
+	ignore, err := os.Lstat(filepath.Join(root, ".traceignore"))
+	if err == nil && (!ignore.Mode().IsRegular() || ignore.ModTime().After(info.ModTime())) {
+		return "", false
+	}
+	if err != nil && !os.IsNotExist(err) {
 		return "", false
 	}
 	b, err := os.ReadFile(p)

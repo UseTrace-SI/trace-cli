@@ -243,7 +243,10 @@ func (c notesChannel) reset(root, tip string) error {
 
 // overtaken reports whether a push failed because the ref had moved.
 func overtaken(err error) bool {
-	for _, sign := range []string{"(fetch first)", "(non-fast-forward)", "cannot lock ref", "failed to update ref", "reference already exists"} {
+	for _, sign := range []string{
+		"(fetch first)", "(non-fast-forward)", "(incorrect old value provided)",
+		"cannot lock ref", "failed to update ref", "reference already exists",
+	} {
 		if strings.Contains(err.Error(), sign) {
 			return true
 		}

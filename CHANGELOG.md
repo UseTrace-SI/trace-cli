@@ -11,6 +11,35 @@ flags and file formats.
 
 ### Added
 
+- **Find lines across a file.** The local dashboard can return matching
+  line numbers for an inspector without fetching every attribution page.
+  It searches the same redacted text that appears in line history.
+
+- **Keep attribution on GitHub squash merges.** `trace notes github`
+  previews the workflow. `--write` creates it locally. The action checks the
+  target commit and bot signature, reports missing source notes, retries
+  delayed pull request lookups and skips publication on reruns.
+- Live checks recognize explicit Factory and Antigravity login failures
+  and compare file contents byte for byte.
+
+- **Inspect a line in VS Code.** The optional [Trace Line History
+  extension](editors/vscode/README.md) shows the saved line, its recorded
+  turn, a handoff and a file revert preview. A separate committed view
+  reads shared notes and their signatures. Available from source.
+
+- **Trace a line in the local dashboard.** Start at `trace dashboard --line
+  FILE:LINE`, read the evidence, open the matching handoff and preview
+  removing a step's edit to the selected file. Changes still require the CLI.
+- **Review shared attribution.** `trace dashboard --review` shows committed
+  source and local Trace note signatures without opening personal history.
+  Clones with only Trace notes open this view automatically.
+- **Read a handoff before switching agents.** `trace brief` and the MCP tool
+  `get_brief` show a session's goal, recent turns, files and possible
+  follow-ups alongside today's checkout, unfinished requests, open findings
+  and local check results. Select a step, session or path. The local
+  `trace dashboard` filters turn history and previews the text before copying.
+  Read-only handoffs also work with 0.0.3 recordings. Passing checks
+  without a record of their input files remain unverifiable.
 - **`trace agent show`.** What Trace records for each of the 31 agents, its
   main limit, and the latest live check with the real agent on each system.
   The same facts are in `docs/capabilities.json`, with the release each command
@@ -162,6 +191,28 @@ flags and file formats.
 
 ### Fixed
 
+- The session-start performance check now waits for the daemon's initial
+  refresh and supplies a brief of exactly 6,144 bytes. Previously the
+  refresh could replace the fixture, which also exceeded the hook's limit.
+
+- A file saved during attribution could show the origin of a different
+  line on disk. Git now checks the supplied text for supported files.
+- Revert patches for files in a new directory no longer include the
+  temporary restore bookkeeping file.
+- `trace agent-help --write FILE` creates a new file and refuses to replace
+  existing project instructions.
+- Simultaneous evidence and notes pushes retry after Git rejects a stale
+  reference with `incorrect old value provided`. Trace fetches and merges
+  the other writer's changes before trying again.
+- Resume previews, rewind dry runs and selective revert previews leave
+  unsaved drafts out of the repository's object store. The local dashboard
+  and MCP server open both history and recorded objects read-only.
+- Adding another integration keeps the automatic session brief off when
+  disabled. The cache respects updated path exclusions. Follow-ups skip
+  completed boxes, code fences, labelled thinking and tool output.
+- `init --if-needed` checks for the recorder and missing integrations.
+  Initialization keeps manual MCP registrations. Uninstall preserves
+  entries edited after installation.
 - A stale spool marker no longer prevents the recorder from restarting.
   During startup, `trace init` waits for fresh readiness even if the new
   process already holds the lock or has published its PID.

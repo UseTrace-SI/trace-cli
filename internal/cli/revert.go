@@ -114,7 +114,12 @@ func runRevert(c *cobra.Command, repoPath string, jsonOutput bool, o revertOptio
 	if err != nil {
 		return err
 	}
-	e, err := engine.Open(root)
+	preview := !o.apply && !o.worktree && o.branch == ""
+	open := engine.Open
+	if preview {
+		open = engine.OpenReadOnly
+	}
+	e, err := open(root)
 	if err != nil {
 		return err
 	}
@@ -145,6 +150,16 @@ func runRevert(c *cobra.Command, repoPath string, jsonOutput bool, o revertOptio
 			return err
 		}
 		r.Target = o.rev
+	}
+	if preview {
+		// Computing the merge and its patch requires both draft and proposed
+		// contents. Only an explicit restore may save them in this history.
+		scratch, err := e.Blobs.Scratch()
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(scratch.Dir())
+		e.Blobs = scratch
 	}
 	switch {
 	case o.apply:
@@ -324,6 +339,13 @@ func revertPatch(ctx context.Context, blobs *blob.Store, plan *engine.RevertPlan
 		}
 		if _, err := restore.ApplyPlanned(files, filepath.Join(dir, name), restore.Plan(nil, files), blobs); err != nil {
 			return "", fmt.Errorf("writing the patch: %w", err)
+		}
+		// Restore tracks directories it created in .trace/created-dirs.json.
+		// Git compares these two private temporary trees in their entirety.
+		// Keep the bookkeeping out of both sides, including when a nested
+		// file exists on only one side of the patch.
+		if err := os.RemoveAll(filepath.Join(dir, name, ".trace")); err != nil {
+			return "", fmt.Errorf("clearing temporary patch metadata: %w", err)
 		}
 	}
 	cmd := exec.CommandContext(ctx, "git", "diff", "--no-index", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--binary", "--no-prefix", "a", "b")

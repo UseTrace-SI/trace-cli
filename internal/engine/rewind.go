@@ -112,7 +112,7 @@ func (e *Engine) UndoRewindApproved(step int64, dryRun bool, approval *RewindApp
 	if err != nil {
 		return undo, 0, nil, fmt.Errorf("reading rewind target: %w", err)
 	}
-	current, err := manifest.Scan(e.Root, nil, e.Blobs)
+	current, err := e.rewindTree(dryRun)
 	if err != nil {
 		return undo, 0, nil, err
 	}
@@ -140,6 +140,15 @@ func (e *Engine) UndoRewindApproved(step int64, dryRun bool, approval *RewindApp
 	}
 	safety, changed, err := e.applyRewind(current, next, changed, ref, safetyID)
 	return undo, safety, changed, err
+}
+
+// rewindTree stores a safety copy only when the restore can take place.
+func (e *Engine) rewindTree(preview bool) (manifest.Manifest, error) {
+	if preview {
+		files, _, err := manifest.Inspect(e.Root)
+		return files, err
+	}
+	return manifest.Scan(e.Root, nil, e.Blobs)
 }
 
 // keepsPermissions says whether files here keep the permission bits they are

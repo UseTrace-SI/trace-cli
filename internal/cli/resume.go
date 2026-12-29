@@ -95,7 +95,11 @@ func runResume(c *cobra.Command, repoPath string, jsonOutput bool, target string
 	if err != nil {
 		return err
 	}
-	e, err := engine.Open(root)
+	open := engine.Open
+	if o.preview {
+		open = engine.OpenReadOnly
+	}
+	e, err := open(root)
 	if err != nil {
 		return err
 	}
@@ -223,7 +227,11 @@ func resumeMode(e *engine.Engine, point engine.ResumePoint, o resumeOptions) (mo
 	if o.rewind || point.Session == "" && !o.noRewind {
 		return mode, nil, nil
 	}
-	now, err := e.WorkingTree()
+	readTree := e.WorkingTree
+	if o.fork && !o.preview {
+		readTree = e.CaptureWorkingTree
+	}
+	now, err := readTree()
 	if err != nil {
 		return "", nil, err
 	}

@@ -103,7 +103,8 @@ func notesCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		}}
 
 	cmd.AddCommand(write, show, notesFetchCommand(repoPath, jsonOutput), notesPushCommand(repoPath, jsonOutput),
-		notesSetupCommand(repoPath, jsonOutput), notesVerifyCommand(repoPath, jsonOutput), notesCarryCommand(repoPath, jsonOutput))
+		notesSetupCommand(repoPath, jsonOutput), notesVerifyCommand(repoPath, jsonOutput), notesCarryCommand(repoPath, jsonOutput),
+		notesGitHubCommand(repoPath, jsonOutput))
 	return cmd
 }
 

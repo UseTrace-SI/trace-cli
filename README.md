@@ -6,7 +6,7 @@ It is a single local program for macOS and Linux, with a [Windows preview](docs/
 
 ![trace blame names the agent turn behind each line after an amend, and trace why gives its prompt](docs/images/trace-demo.svg)
 
-The product is six pillars: **Capture** (`trace` records every agent turn), **Memory** (Trace Brain), **Code map** (Trace Graph), **Review** (`trace review` and the Trace VS Code extension), **Skills** (Trace Skills for agents) and **Distribution** (install script, Homebrew, Scoop, dev container feature, `setup-trace`).
+Trace combines turn capture and review with [Trace Brain](https://github.com/UseTrace-SI/trace-brain) for memory, [Trace Graph](https://github.com/UseTrace-SI/trace-graph) for code navigation and [Trace Skills](https://github.com/UseTrace-SI/trace-skills) for agents.
 
 > **Project status:** 0.0.3 is the current public version and is early software. Claude Code, Codex, Factory Droid, OpenCode and Antigravity CLI passed live checks with the real agents on Linux; every other integration is a Preview. Windows is a Preview with published archives: its CLI smoke test passes in CI, but live agent capture and the full test suite on Windows are not verified. [Status](docs/status.md) lists what has and has not been verified.
 
@@ -118,6 +118,12 @@ trace policy check --rev origin/main..HEAD   # rules in a committed .trace-polic
 
 A teammate's clone answers `trace why` and `trace blame` from the notes, without `.trace/`. `trace notes carry` keeps attribution through a squash or rebase merge made by a hosting service, and the [`actions/pull-request`](actions/pull-request/README.md) GitHub Action comments the report on each pull request and runs the policy check. See [commit notes](docs/cli.md#commit-notes), [AI-share report](docs/cli.md#ai-share-report) and [policy check](docs/cli.md#policy-check).
 
+The **0.0.4 source preview** can [generate a GitHub workflow for squash
+merges](actions/notes-carry/README.md). Review the public keys, configure
+the signing key and publish the source notes before merging. A teammate
+can then fetch the new note and see the original turn on the squash
+commit. Carried matches are labeled inferred.
+
 ### Rewind and fork
 
 ```sh
@@ -129,7 +135,50 @@ trace fork 3 --no-launch   # a new Git worktree at step 3
 
 A rewind saves a safety step first and changes working files only; your branch, commits and index stay in place. See the [safe restore workflow](docs/cli.md#safe-restore-workflow).
 
+### Find the turn behind a line
+
+In the **0.0.4 source preview**, open a line in the local dashboard.
+Run this from a repository with saved Trace turns, using your own file
+and line number.
+
+```sh
+trace dashboard --line src/parser.go:42 --port 0
+```
+
+Select a line to see the recorded request, agent and strength of the
+match. Open the step to read its handoff. **Preview revert** shows what
+removing that step's edit to the whole file would change, including
+conflicts with later edits. The browser leaves your files alone.
+
+For a teammate's [shared notes](#share-attribution-with-your-team), use
+`trace dashboard --review` to inspect committed lines and signatures
+without opening your own sessions. A connected local inspector can
+search the whole redacted file in either view and jump to a matching
+line. See [line history](docs/cli.md#line-history).
+
+In VS Code, the optional [Trace Line History extension](editors/vscode/README.md)
+opens the same evidence beside your code. Build it from source and choose
+**Trace: Inspect Working Line** on a saved line. Use **Trace: Review Committed
+Line** for a teammate's signed notes. Both views are read-only.
+
 ### Resume and hand off between agents
+
+In the **0.0.4 source preview**, catch up before switching agents. The local
+dashboard lets you filter turns, inspect work in progress and preview the
+exact brief you can copy. The MCP tool `get_brief` gives an agent the same
+context. Neither closes an active turn or rewrites the checkout.
+You can inspect recordings made with 0.0.3 without upgrading their
+database. A passing check from 0.0.3 lacks a record of its input files
+and appears as unverifiable in the brief.
+
+```sh
+trace brief
+trace brief --path src/parser.go --json
+trace dashboard --port 0
+```
+
+See [read a handoff](docs/cli.md#read-a-handoff) for selectors and privacy.
+To **restore files and start Codex** at a particular step, use
 
 ```sh
 trace resume 7 --agent codex

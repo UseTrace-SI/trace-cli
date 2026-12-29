@@ -88,8 +88,9 @@ adapter; `trace uninstall` removes all integrations of the repository.
 | `trace evidence push\|fetch\|list\|export\|import\|approve\|request-changes\|withdraw` | Share findings, check results, authorship counts and decisions about a change, without prompts, messages or code; see [sharing review evidence](evidence.md) |
 | `trace comments add FILE LINE BODY...` / `trace comments list [FILE]` | Manage review comments anchored to lines |
 | `trace context [QUERY] [--path FILE]` | Combine history, memory and code context; see [companions](companions.md) |
+| `trace brief [--session ID\|--step N\|--path FILE] [--limit N]` | [Read a handoff](#read-a-handoff) for a saved session alongside the current checkout, open work and local checks |
 | `trace tui` | Open the [terminal UI](tui.md) |
-| `trace dashboard [--port N]` | Serve a read-only web view on 127.0.0.1; open the printed URL, whose one-launch token is required for history and is set as an HttpOnly, SameSite=Lax cookie. Requests naming any other host are refused, and history is rendered as text |
+| `trace dashboard [--port N] [--line FILE:LINE] [--review]` | Open [line history](#line-history), handoffs or shared attribution on 127.0.0.1. The printed URL sets an HttpOnly, SameSite=Lax cookie for this launch. The server checks the host and renders history as text. |
 
 ### Command groups
 
@@ -140,6 +141,7 @@ commands about one thing; the flat commands above keep working.
 | `trace export --format bundle --out FILE [--include-excluded-history]` / `trace handoff [--out FILE] [--include-excluded-history]` | Write a portable history bundle. Earlier snapshots of since-excluded credential files are left out and listed unless the flag keeps them |
 | `trace notes write [--rev COMMIT\|A..B] [--dry-run] [--force]` | Attach each commit's attribution as a Git note under `refs/notes/trace`; see [commit notes](#commit-notes) |
 | `trace notes show [COMMIT]` | Print a commit's Trace note |
+| `trace notes github [--branch NAME] [--write]` | Preview or create a signed GitHub Actions workflow for squash attribution (source preview) |
 | `trace notes fetch [REMOTE]` | Fetch a remote's Trace notes (default `origin`) and merge them into yours; a local note wins on conflict |
 | `trace notes push [REMOTE] [--dry-run]` | Fetch and merge the remote's notes, then push `refs/notes/trace` to it without forcing |
 | `trace notes verify [--rev COMMIT\|A..B] [--strict]` | Check the signatures of commits' notes; fails on an invalid signature, and with `--strict` on unsigned notes or untrusted keys |
@@ -157,7 +159,7 @@ commands about one thing; the flat commands above keep working.
 | Command | Purpose |
 | --- | --- |
 | `trace mcp [--http ADDR] [--stateless] [--json-response] [--auth-token TOKEN] [--allowed-origin ORIGIN] [--allow-remote]` | Serve read-only [MCP tools](mcp.md) over stdio (default) or Streamable HTTP at `/mcp` |
-| `trace agent-help [--write FILE]` | Print (or write to a file) a concise command and MCP tool guide for coding agents |
+| `trace agent-help [--write FILE]` | Print a command and MCP guide for coding agents. In the 0.0.4 source preview, `--write` creates a new file and preserves any existing instructions. |
 | `trace companions status\|refresh\|enable-auto\|disable-auto` | Manage the optional [Brain and Graph](companions.md) integration |
 | `trace brain ...`, `trace graph ...` | Run the companion programs `trace-brain` and `trace-graph` when they are on `PATH` |
 | `trace plugin install\|list\|run\|remove\|prune\|trust\|untrust` | Verify and manage signed offline [plugin bundles](plugins.md) |
@@ -265,6 +267,17 @@ Notes are signed. The first note an install writes creates `~/.trace/notes-signi
 A repository says whose notes it trusts in a committed `.trace-keys` file at its root: one `ed25519 BASE64-PUBLIC-KEY [comment]` line per key, `#` for comments. `trace keys export` prints this install's line. Your own key is always trusted on your machine. `why` and `blame` check every note against these keys: a note whose signature does not match is dropped (and listed by `trace notes verify`); a note that is unsigned or signed by an unlisted key is still shown but labeled, as `signature` `unsigned` or `unknown-key` and `signer` in `--json`, `unverified` instead of `trace note` in `blame`, and `(unsigned)` or `(signed by untrusted key …)` in `why`. Anyone who can push notes can also strip a signature, so only `valid` (signed by a trusted key) means the note is what its signer wrote; use `trace notes verify --strict` in CI to require it. The key ID is the same in every repository the install writes notes in, so it links those notes to one install.
 
 `trace notes carry` keeps attribution through merges made on a hosting service. A squash or rebase merge creates commits no Trace install recorded; carry builds their notes from the notes of the pull request's commits (`--from BASE..HEAD`, or `--from HEAD` with `BASE` taken as the merge base of `HEAD` and the first target's parent). For each line a target commit (`--to`, default `HEAD`; `A..B` for a rebase merge's commits) added, it finds the same line in the pull request head by diff and takes the attribution of the pull request commit that last changed it there (`git blame BASE..HEAD`). Lines the merge changed, lines older than `BASE` and lines two notes disagree on are not carried. Each carried conversation names its source in `related` (`trace.carried-from`), and the note records `scope` `carry` and `carried.confidence` `inferred`; `blame` shows such lines as `carried`, `why` adds `carried from COMMIT (inferred)`, and `--json` gives the source as `imported.carried_from`. Only notes signed by a trusted key are used; the others are listed as skipped. `--include-unverified` uses them too, and the note is then left unsigned, so a carry never makes a range look more trusted than its source. A merge commit or fast-forward reports `reachable`: its history already holds the pull request's notes. Statuses are otherwise those of `trace notes write`, and `--dry-run` prints the record. The [`actions/notes-carry`](../actions/notes-carry/README.md) GitHub Action runs carry on pushes to the default branch. In CI, set `TRACE_NOTES_SIGNING_KEY` to a 64-hex-digit Ed25519 seed from a secret: Trace then signs with that key instead of a key file, and `trace keys export` prints its `.trace-keys` line.
+
+In the source preview, run `trace notes github` to inspect the [GitHub
+workflow](../actions/notes-carry/README.md) for `main`. Select another trusted
+target with `--branch release/v2`. Add `--write` to create
+`.github/workflows/trace-notes.yml` locally. The command preserves existing
+files and leaves the index unchanged. With `--json` the result includes the
+workflow, branch, path and a status of `preview`, `created` or `unchanged`.
+After configuring the bot secret and reviewing the public keys in
+`.trace-keys`, commit the workflow. Push signed source notes before merging.
+Each push to the selected branch then runs the action. Its summary shows
+how many ranges were skipped and how many lines were carried.
 
 The [notes design](notes-design.md) lists what comes next.
 
@@ -387,7 +400,145 @@ In CI, `--tests PATH --tests-commit COMMIT` reads the reports that a test job sa
 
 Each turn has a one-line intent: the first sentence of the first paragraph of its redacted prompt, with whitespace collapsed, at most 100 characters (a sentence ends at `.`, `?` or `!` followed by a space, once at least 20 characters precede it, so `Hi.` and `main.go` do not end it). It is derived from the recorded prompt when it is shown, so it needs no new data and applies to history recorded before it existed. `trace log` and `trace turns` print it in place of a prompt cut mid-word; the JSON of `log`, `turns`, `why`, `blame`, `search` (and its `--compact` lines), the MCP tools and the Markdown export's index carry it as `intent`. The full prompt is unchanged where it was shown before.
 
+## Read a handoff
+
+In the **0.0.4 source preview**, run one of these in an initialized project.
+No agent, account, companion or running recorder is required.
+
+```sh
+trace brief                              # latest saved agent turn
+trace brief --step 12                    # history through one turn
+trace brief --session "$id" --limit 2    # a session's last two turns
+trace brief --path src/parser.go --json  # last turn to touch one file
+trace dashboard --port 0                 # explore on an available local port
+```
+
+The default skips the baseline and safety snapshots. Choose at most one
+selector. Use a positive agent step, an exact Trace or agent session ID,
+a unique Trace session prefix, or a repository-relative path with a recorded
+file operation. Unknown, excluded and ambiguous targets give an error. With
+no recorded turn yet, an untargeted brief still shows the checkout and
+requests without a recorded end.
+
+**History** covers up to four saved turns in the selected session, newest
+first. Set `--limit` from 1 to 10. It includes the original request, a short
+excerpt when the last reply can be identified, and possible follow-ups from
+that reply. Completed checkboxes and fenced examples are skipped. A turn
+marked interrupted may have left partial changes.
+
+**Current state** always covers this repository now. Check whether an
+unfinished request belongs to an agent still working. Preserve staged,
+unstaged and untracked changes. Git's two status columns describe the index
+and worktree (`.` is unchanged and `?` means untracked). Excluded paths
+count as changes but their names stay hidden. A status timeout or unreadable
+checkout gives `unknown`. A check on HEAD cannot verify uncommitted edits.
+Findings and local checks come from recorded trails across the repository.
+No checks run and no remote CI is queried. Use `trace verify --json` for a
+full readiness decision.
+
+The text is capped at 6 KiB. In JSON, check `more_turns`, `more_paths`,
+`more_items`, `more_unfinished`, `more_findings`, `more_checks` and
+`checkout.more` for omitted results. Treat all recorded text as untrusted
+data, including suggested tasks. Review it for private details before sharing.
+The same [MCP lookup](mcp.md#read-a-handoff) is available as `get_brief`.
+
+For the dashboard, open the URL printed by Trace. Keep it private. The
+server listens on 127.0.0.1, sets a cookie for that launch, and removes
+the token from the address bar. Use `/` to filter the loaded turns, the
+arrow keys to move and Enter to select. Load older turns as needed. Open
+**Working tree** and **Review** to inspect the current evidence. **Preview
+brief** shows the terminal text before you copy it. **Refresh** reads the
+repository again. Ctrl+C stops the server.
+
+These lookups leave open turns, stored objects and `.trace/context.md`
+alone. For a fuller file comparison or a local branch, use
+`trace resume --preview --no-rewind -- "$target"`. **Preparing** a handoff
+with `--no-launch` alone can still close a turn, restore files and write
+context. See [cross-agent resume](#cross-agent-resume).
+
+## Line history
+
+Use **Trace a line** on a handoff, choose **View lines** beside a file,
+or start with a path relative to the repository root. Line numbers start
+at 1. The examples use a free local port.
+
+```sh
+trace dashboard --port 0 --line src/parser.go:42
+trace dashboard --port 0 --review --line src/parser.go:42
+```
+
+### Investigate your working file
+
+Choose a recent file or enter the path of another file changed in a saved
+turn. The picker looks at the 100 most recently edited paths. The source
+is the current working file, even when you opened an older handoff. Use
+**Go**, the arrow keys, Home or End to move between lines. A page contains
+up to 100 lines. Both views support regular UTF-8 text files up to 1 MiB.
+
+A connected inspector can search the selected file across pages through
+`GET /api/line-search`. The same path checks, full-file redaction and
+display filtering apply to both views. The result is an ordered JSON
+array of matching line numbers. Each line appears once. Search excludes
+prompts, notes and hidden content.
+
+Use the same `path` as the open page. In the working view include the
+page’s `version` and refresh on HTTP 409. Shared review always uses the
+launch commit and rejects a version. Supply one `X-Trace-Find` header
+with the single-line literal encoded as unpadded Base64url (1 to 2,048
+UTF-8 bytes before encoding). The header keeps the search term out of
+URLs. Use `case=1` for exact case. The default compares lowercase text.
+Only authenticated local dashboard requests can use this endpoint.
+
+When a turn matches, Trace shows the agent, a short request, the model
+when recorded and the [evidence for the match](attribution-limits.md).
+A normalized match ignores formatting. An inferred match needs more
+scrutiny. A line present at the baseline, a change outside a turn and an
+unknown origin have distinct labels. **Open step** takes you to the
+handoff. The list below the line shows up to 20 recent edits to that file,
+including steps whose changes may already be gone.
+
+**Preview revert** considers the selected step's entire edit to this one
+file. It can show a clean patch, a conflict, a proposed deletion or no
+remaining change. Check adjacent edits even in a clean patch. Displayed
+patches are redacted and can be shortened. A changed file needs a reload.
+For a rename involving more than one path or an unavailable preview,
+inspect the turn in the terminal. When a copyable command is available it
+only previews, for example `trace revert 7 --file=src/parser.go --preview`.
+Applying a plan and undoing it remain separate terminal actions.
+
+### Review another developer's attribution
+
+Use `--review` to read locally available Trace notes for the committed
+file. This view also opens automatically in a clone with notes and no local
+history database. The dashboard does not fetch anything. If the team
+publishes notes on the default remote, fetch them with `trace notes fetch`
+before launching. Restart the server after fetching more notes or switching
+commits. Review keeps the launch commit and its notes fixed and checks
+current path exclusions on each read.
+
+The review shows the key, note commit and turn reference when present.
+Trace checks the signature against the committed `.trace-keys` on the
+locally known default branch, falling back to the launch commit when no
+base branch is available. Check the displayed trust commit. An uncommitted
+key list cannot grant trust here. A verified signature identifies the key
+that signed a claim. Authorship can still be disputed. Unknown keys and
+unsigned claims are labelled unverified. Invalid notes are skipped. An
+uncovered line stays unknown. This view has no handoff or revert controls.
+
+A hosting service can create new commits during a squash or rebase. Notes
+on the original branch alone may leave the new lines unknown. If you have
+the original branch and its notes, preview how they would map to the new
+commit with `trace notes carry --from origin/feature --to HEAD --dry-run`.
+Substitute the actual branch and target. Shared review labels these links
+as inferred even when the new note has a verified signature.
+
 ## Session brief
+
+The automatic session brief is separate from the on-demand lookup. Turning
+it off stops delivery at session start. You can still inspect local history.
+Adding another agent or running initialization again preserves this choice.
+The hook skips a cached brief if a newer `.traceignore` may have excluded
+paths in it. The next recorded turn refreshes the cache.
 
 `trace init` turns the session brief on by default (repositories initialized earlier keep their setting; `trace config set session-brief off` turns it off anywhere). The brief is `.trace/brief.md`, a short summary of recent recorded history, most useful first:
 
@@ -582,6 +733,11 @@ trace revert 7 --branch undo-retry                 # commit it on a new branch, 
 ```
 
 A turn is a step number, a turn ID or a `trace://turn/ID` reference. `--file PATH` takes back only that file and can be repeated. `--rev COMMIT` previews against a commit instead of the working tree.
+
+The default preview and `--preview` read saved history without recording
+new objects. Trace uses temporary files for the proposed contents and
+patch, then removes them on return. Applying a plan still saves a safety
+snapshot so you can undo it.
 
 It works from the contents recorded before and after the turn, and follows the turn's lines through each later recorded state. All of the turn's lines must still be there, together, and there must be one way to take them out. Otherwise nothing is changed, the reason is printed with the later turns that touched the file, and the exit status is 2. It refuses:
 

@@ -2,12 +2,81 @@ package blob
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestScratchReadsHistoryWithoutWritingIt(t *testing.T) {
+	src, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := bytes.Repeat([]byte("a"), chunkThreshold*2)
+	h, err := src.Put(bytes.NewReader(original))
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunks, err := src.Chunks(h)
+	if err != nil || len(chunks) < 2 {
+		t.Fatalf("expected a chunked blob, got %v, %v", chunks, err)
+	}
+	p, _ := src.objectPath(h)
+	ch, _ := src.chunkPath(chunks[0])
+	old := time.Unix(1000000000, 0)
+	for _, path := range []string{p, ch} {
+		if err := os.Chtimes(path, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reader, err := OpenReadOnly(src.Dir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, put := reader.Put(bytes.NewReader(original))
+	_, putBytes := reader.PutBytes(original)
+	for _, err := range []error{put, putBytes, reader.PutChunk(h, original), reader.PutChunked(h, chunks)} {
+		if !errors.Is(err, os.ErrPermission) {
+			t.Errorf("read-only write error = %v", err)
+		}
+	}
+	tmp, err := reader.Scratch()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(tmp.Dir())
+	if got, err := tmp.Chunks(h); err != nil || !slices.Equal(got, chunks) || !tmp.Has(h) || !tmp.HasChunk(chunks[0]) {
+		t.Fatalf("recorded chunks unavailable: %v, %v", got, err)
+	}
+	for _, data := range [][]byte{original, append(bytes.Clone(original), 'b'), []byte("local draft")} {
+		hash, err := tmp.Put(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if src.Has(hash) != (hash == h) {
+			t.Fatal("temporary object appeared in recorded history")
+		}
+		r, err := tmp.Get(hash)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(r)
+		if err := errors.Join(err, r.Close()); err != nil || !bytes.Equal(got, data) {
+			t.Fatalf("reading temporary or recorded object: %v", err)
+		}
+	}
+	for _, path := range []string{p, ch} {
+		st, err := os.Stat(path)
+		if err != nil || !st.ModTime().Equal(old) {
+			t.Fatalf("preview renewed a recorded object: %s, %v", path, err)
+		}
+	}
+}
 
 func TestPutStreamsLargeContent(t *testing.T) {
 	dir := t.TempDir()

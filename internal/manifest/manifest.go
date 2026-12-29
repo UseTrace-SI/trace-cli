@@ -224,6 +224,25 @@ func Scan(root string, ig Ignorer, bs *blob.Store) (Manifest, error) {
 
 // ScanSkipping is Scan that also returns the files it could not store.
 func ScanSkipping(root string, ig Ignorer, bs *blob.Store) (Manifest, []Skipped, error) {
+	return scan(root, ig, bs.Put)
+}
+
+// Inspect computes the same manifest as ScanSkipping without storing new
+// objects or touching existing ones. Only use it for comparisons. Restores
+// and forks need a stored copy of any files they will write back.
+func Inspect(root string) (Manifest, []Skipped, error) {
+	sum := sha256.New()
+	buf := make([]byte, 32<<10)
+	return scan(root, nil, func(r io.Reader) (blob.Hash, error) {
+		sum.Reset()
+		if _, err := io.CopyBuffer(sum, r, buf); err != nil {
+			return "", err
+		}
+		return blob.Hash(hex.EncodeToString(sum.Sum(nil))), nil
+	})
+}
+
+func scan(root string, ig Ignorer, save func(io.Reader) (blob.Hash, error)) (Manifest, []Skipped, error) {
 	paths, err := listRepoFiles(root)
 	if err != nil {
 		return nil, nil, err
@@ -232,7 +251,7 @@ func ScanSkipping(root string, ig Ignorer, bs *blob.Store) (Manifest, []Skipped,
 	if err != nil {
 		return nil, nil, err
 	}
-	store := fileStore{root: root, policy: policy, blobs: bs}
+	store := fileStore{root: root, policy: policy, save: save}
 	m := Manifest{}
 	checked := map[string]bool{}
 	for _, rel := range paths {
@@ -275,7 +294,7 @@ func UpdateSkipping(prev Manifest, root string, dirty []string, ig Ignorer, bs *
 	if err != nil {
 		return nil, nil, err
 	}
-	store := fileStore{root: root, policy: policy, blobs: bs}
+	store := fileStore{root: root, policy: policy, save: bs.Put}
 	m := clone(prev)
 	// Old checkpoints may contain state written before an exclusion existed.
 	// Drop it from new snapshots without modifying historical checkpoints.
@@ -375,7 +394,7 @@ const (
 type fileStore struct {
 	root    string
 	policy  capturePolicy
-	blobs   *blob.Store
+	save    func(io.Reader) (blob.Hash, error)
 	total   int64
 	skipped []Skipped
 }
@@ -400,7 +419,7 @@ func (s *fileStore) put(m Manifest, rel string, info fs.FileInfo) error {
 		return fmt.Errorf("opening %s: %w", rel, err)
 	}
 	reader := &boundedFile{Reader: f, remaining: min(s.policy.fileBytes, s.policy.totalBytes-s.total)}
-	h, err := s.blobs.Put(reader)
+	h, err := s.save(reader)
 	s.total += reader.read
 	if err := errors.Join(err, f.Close()); err != nil {
 		if errors.Is(err, errGrew) && reader.read > s.policy.fileBytes {

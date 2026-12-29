@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/UseTrace-SI/trace-cli/internal/platform"
@@ -48,7 +50,7 @@ func resolveMCPTarget(root, path string) (string, error) {
 // staying inside root, the resolved target is replaced instead so the symlink
 // itself is preserved; symlinks escaping root are rejected. An existing file's
 // permissions are kept; new files are private (0600).
-func atomicWriteMCP(root, path string, data []byte) error {
+func atomicWriteMCP(root, path string, original, data []byte) error {
 	target, err := resolveMCPTarget(root, path)
 	if err != nil {
 		return err
@@ -80,10 +82,59 @@ func atomicWriteMCP(root, path string, data []byte) error {
 	if err := file.Close(); err != nil {
 		return fmt.Errorf("closing temporary %s: %w", target, err)
 	}
+	if err := checkMCPFile(target, original); err != nil {
+		return err
+	}
 	if err := platform.ReplaceFile(temporary, target); err != nil {
 		return fmt.Errorf("replacing %s: %w", target, err)
 	}
 	return nil
+}
+
+// An editor or another installer may have changed the file while Trace
+// prepared the replacement. Leave that edit alone and retry from a new read.
+func checkMCPFile(path string, original []byte) error {
+	current, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if os.IsNotExist(err) != (original == nil) || !bytes.Equal(current, original) {
+		return fmt.Errorf("%s changed during setup, please retry", path)
+	}
+	return nil
+}
+
+// Only an unmodified registration that also has our receipt is ours to
+// remove. A manually configured server with extra settings can still serve
+// this repository, so installation should not add a duplicate.
+func matchesMCPServer(raw json.RawMessage, root string, exact bool) bool {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil || (exact && len(fields) != 2) {
+		return false
+	}
+	var command string
+	var args []string
+	return json.Unmarshal(fields["command"], &command) == nil && command == "trace" &&
+		json.Unmarshal(fields["args"], &args) == nil && slices.Equal(args, []string{"--repo", root, "mcp"})
+}
+
+func (cfg mcpConfig) registered(root string) bool {
+	for _, raw := range cfg.Servers {
+		if matchesMCPServer(raw, root, false) {
+			return true
+		}
+	}
+	return false
+}
+
+func mcpRegistered(root string) bool {
+	target, err := resolveMCPTarget(root, filepath.Join(root, ".mcp.json"))
+	if err != nil {
+		return false
+	}
+	data, err := os.ReadFile(target)
+	var cfg mcpConfig
+	return err == nil && json.Unmarshal(data, &cfg) == nil && cfg.registered(root)
 }
 
 func installMCP(root string) error {
@@ -105,16 +156,14 @@ func installMCP(root string) error {
 	if cfg.Servers == nil {
 		cfg.Servers = map[string]json.RawMessage{}
 	}
-	if installedName, err := os.ReadFile(filepath.Join(root, ".trace", "mcp-server-name")); err == nil {
-		if _, exists := cfg.Servers[string(installedName)]; exists {
-			return nil
-		}
+	if cfg.registered(root) {
+		return nil
 	}
 	name := "trace"
 	if _, exists := cfg.Servers[name]; exists {
 		name = "trace-usetrace"
 		if _, exists := cfg.Servers[name]; exists {
-			return nil
+			return fmt.Errorf("cannot register Trace in .mcp.json: both trace and trace-usetrace are in use")
 		}
 	}
 	server, err := json.Marshal(map[string]any{"command": "trace", "args": []string{"--repo", root, "mcp"}})
@@ -136,18 +185,29 @@ func installMCP(root string) error {
 		return err
 	}
 	top["mcpServers"] = servers
-	b, err = json.MarshalIndent(top, "", "  ")
+	data, err := json.MarshalIndent(top, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := atomicWriteMCP(root, p, append(b, '\n')); err != nil {
+	// Write the receipt first. An interrupted install can then be retried,
+	// and uninstall verifies the actual command before removing anything.
+	receipt := filepath.Join(root, ".trace", "mcp-server-name")
+	previous, err := os.ReadFile(receipt)
+	if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("reading MCP registration: %w", err)
+	}
+	if err := atomicWriteMCP(root, receipt, previous, []byte(name)); err != nil {
+		return fmt.Errorf("recording MCP registration: %w", err)
+	}
+	if err := atomicWriteMCP(root, p, b, append(data, '\n')); err != nil {
 		return fmt.Errorf("writing MCP config: %w", err)
 	}
-	return os.WriteFile(filepath.Join(root, ".trace", "mcp-server-name"), []byte(name), 0600)
+	return nil
 }
 
 func uninstallMCP(root string) error {
-	nameBytes, err := os.ReadFile(filepath.Join(root, ".trace", "mcp-server-name"))
+	receipt := filepath.Join(root, ".trace", "mcp-server-name")
+	nameBytes, err := os.ReadFile(receipt)
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -161,7 +221,7 @@ func uninstallMCP(root string) error {
 	}
 	b, err := os.ReadFile(target)
 	if os.IsNotExist(err) {
-		return nil
+		return os.Remove(receipt)
 	}
 	if err != nil {
 		return err
@@ -171,25 +231,40 @@ func uninstallMCP(root string) error {
 		return err
 	}
 	var servers map[string]json.RawMessage
-	if err := json.Unmarshal(top["mcpServers"], &servers); err != nil {
-		return err
+	if raw, ok := top["mcpServers"]; ok {
+		if err := json.Unmarshal(raw, &servers); err != nil {
+			return err
+		}
 	}
-	delete(servers, string(nameBytes))
+	name := string(nameBytes)
+	if (name != "trace" && name != "trace-usetrace") || !matchesMCPServer(servers[name], root, true) {
+		return os.Remove(receipt)
+	}
+	delete(servers, name)
 	if len(servers) == 0 {
 		delete(top, "mcpServers")
 	} else {
-		b, err = json.Marshal(servers)
+		data, err := json.Marshal(servers)
 		if err != nil {
 			return err
 		}
-		top["mcpServers"] = b
+		top["mcpServers"] = data
 	}
-	if len(top) == 0 {
-		return os.Remove(p)
+	if len(top) == 0 && target == p {
+		if err := checkMCPFile(p, b); err != nil {
+			return err
+		}
+		if err := os.Remove(p); err != nil {
+			return err
+		}
+	} else {
+		data, err := json.MarshalIndent(top, "", "  ")
+		if err != nil {
+			return err
+		}
+		if err := atomicWriteMCP(root, p, b, append(data, '\n')); err != nil {
+			return err
+		}
 	}
-	b, err = json.MarshalIndent(top, "", "  ")
-	if err != nil {
-		return err
-	}
-	return atomicWriteMCP(root, p, append(b, '\n'))
+	return os.Remove(receipt)
 }

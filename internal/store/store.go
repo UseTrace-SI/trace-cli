@@ -13,6 +13,27 @@ import (
 
 type DB struct{ *sql.DB }
 
+// OpenReadOnly opens an existing history, including uncheckpointed WAL
+// entries, without creating or migrating a database. Don't use immutable=1
+// here: the recorder may be writing while a client reads.
+func OpenReadOnly(path string) (*DB, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("resolving database path: %w", err)
+	}
+	parameters := url.Values{"mode": {"ro"}, "_pragma": {"busy_timeout(3000)"}}
+	db, err := sql.Open("sqlite", platform.FileURI(absolute, parameters.Encode()))
+	if err != nil {
+		return nil, fmt.Errorf("opening history for reading: %w", err)
+	}
+	db.SetMaxOpenConns(8)
+	if err := db.Ping(); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("reading history: %w", err)
+	}
+	return &DB{db}, nil
+}
+
 func Open(path string) (*DB, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return nil, fmt.Errorf("creating database directory: %w", err)

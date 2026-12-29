@@ -26,7 +26,7 @@ func mcpCommand(repoPath *string, version string) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		e, err := engine.Open(root)
+		e, err := engine.OpenReadOnly(root)
 		if err != nil {
 			return err
 		}

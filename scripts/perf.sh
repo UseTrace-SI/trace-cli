@@ -66,9 +66,6 @@ fi
 
 # A session start with the session brief on, at its largest, stays inside the
 # same hook budget: the hook only reads .trace/brief.md.
-./bin/trace --repo "$perf_repo" config set session-brief on >/dev/null
-python3 -c 'import sys; open(sys.argv[1], "w").write(("brief line of recorded history " * 3 + "\n") * 66)' "$perf_repo/.trace/brief.md"
-
 python3 -u - "$perf_repo" <<'PY'
 import os
 import json
@@ -78,6 +75,25 @@ import time
 
 root = sys.argv[1]
 failures = []
+
+# New repos enable the brief by default. Wait for the daemon's atomic
+# startup write before installing the fixture. A config set would itself
+# write the file, masking whether the startup refresh had finished.
+brief_path = os.path.join(root, ".trace", "brief.md")
+deadline = time.monotonic() + 30
+while not os.path.isfile(brief_path):
+    if time.monotonic() >= deadline:
+        raise SystemExit("daemon did not produce its startup brief")
+    time.sleep(0.05)
+
+# Exercise the largest accepted brief. internal/brief.Read deliberately
+# skips files over MaxBytes, even if the excess is only one byte.
+max_brief_bytes = 6 * 1024
+line = b"brief line of recorded history " * 3 + b"\n"
+brief = (line * (1 + max_brief_bytes // len(line)))[:max_brief_bytes - 1] + b"\n"
+with open(brief_path, "wb") as fixture:
+    fixture.write(brief)
+brief_text = brief.decode("ascii")
 
 def child_cpu():
     times = os.times()
@@ -121,10 +137,10 @@ cases = [
      '{"permission":"allow"}'),
     ("agy session start with the brief", "agy", "SessionStart",
      {"cwd": root, "conversationId": "perf-agy", "hookEventName": "SessionStart"},
-     json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": open(os.path.join(root, ".trace", "brief.md")).read()}}]}, separators=(",", ":"))),
+     json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": brief_text}}]}, separators=(",", ":"))),
     ("claude session start with the brief", "claude-code", "SessionStart",
      {"cwd": root, "session_id": "perf-brief", "hook_event_name": "SessionStart", "source": "startup"},
-     json.dumps({"hookSpecificOutput": {"additionalContext": open(os.path.join(root, ".trace", "brief.md")).read(),
+     json.dumps({"hookSpecificOutput": {"additionalContext": brief_text,
                                         "hookEventName": "SessionStart"}}, separators=(",", ":"))),
 ]
 for label, agent, hook_event, body, expected in cases:
@@ -143,6 +159,9 @@ for label, agent, hook_event, body, expected in cases:
             durations.append((time.perf_counter() - start) * 1000)
         samples.append(sorted(durations)[94])
     report(f"{label} hook", samples, start_cpu, 300)
+with open(brief_path, "rb") as fixture:
+    if fixture.read() != brief:
+        raise SystemExit("session brief changed during the hook checks")
 if failures:
     raise SystemExit("20 ms p95 limit missed: " + ", ".join(failures))
 PY

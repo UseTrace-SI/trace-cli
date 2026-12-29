@@ -1472,7 +1472,8 @@
       "root/.agents/hooks.json": "\u003cdeleted\u003e",
       "root/.git/hooks/post-commit": "\u003cdeleted\u003e",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
-      "root/.mcp.json": "\u003cdeleted\u003e"
+      "root/.mcp.json": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "clean/agy/07 --json agent add agy": {
@@ -1601,7 +1602,8 @@
       "root/.git/hooks/post-commit": "\u003cdeleted\u003e",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
       "root/.mcp.json": "\u003cdeleted\u003e",
-      "root/.trace/integrations/trace_aider.py": "\u003cdeleted\u003e"
+      "root/.trace/integrations/trace_aider.py": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "clean/aider/07 --json agent add aider": {
@@ -1731,7 +1733,8 @@
       "root/.amp/plugins/trace.ts": "\u003cdeleted\u003e",
       "root/.git/hooks/post-commit": "\u003cdeleted\u003e",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
-      "root/.mcp.json": "\u003cdeleted\u003e"
+      "root/.mcp.json": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "clean/amp/07 --json agent add amp": {
@@ -1860,7 +1863,8 @@
       "root/.claude/settings.local.json": "\u003cdeleted\u003e",
       "root/.git/hooks/post-commit": "\u003cdeleted\u003e",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
-      "root/.mcp.json": "\u003cdeleted\u003e"
+      "root/.mcp.json": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "clean/claude-code/07 --json agent add claude-code": {
@@ -2018,7 +2022,8 @@
       "root/.cline/hooks/UserPromptSubmit": "\u003cdeleted\u003e",
       "root/.git/hooks/post-commit": "\u003cdeleted\u003e",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
-      "root/.mcp.json": "\u003cdeleted\u003e"
+      "root/.mcp.json": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "clean/cline/07 --json agent add cline": {
@@ -2161,7 +2166,8 @@
       "root/.git/hooks/post-commit": "\u003cdeleted\u003e",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
       "root/.mcp.json": "\u003cdeleted\u003e",
-      "root/.trace/integrations/trace_codebuff.mjs": "\u003cdeleted\u003e"
+      "root/.trace/integrations/trace_codebuff.mjs": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "clean/codebuff/07 --json agent add codebuff": {
@@ -2289,7 +2295,8 @@
       "root/.git/hooks/post-commit": "\u003cdeleted\u003e",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
       "root/.mcp.json": "\u003cdeleted\u003e",
-      "root/.trace/codex.enabled": "\u003cdeleted\u003e"
+      "root/.trace/codex.enabled": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "clean/codex/07 --json agent add codex": {
@@ -2419,7 +2426,8 @@
       "root/.git/hooks/post-commit": "\u003cdeleted\u003e",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
       "root/.github/hooks/usetrace.json": "[0600] {\n  \"version\": 1\n}\n",
-      "root/.mcp.json": "\u003cdeleted\u003e"
+      "root/.mcp.json": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "clean/copilot/07 --json agent add copilot": {
@@ -2548,7 +2556,8 @@
       "root/.git/hooks/post-commit": "\u003cdeleted\u003e",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
       "root/.mcp.json": "\u003cdeleted\u003e",
-      "root/.trace/integrations/trace_crewai.py": "\u003cdeleted\u003e"
+      "root/.trace/integrations/trace_crewai.py": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "clean/crewai/07 --json agent add crewai": {
@@ -2677,7 +2686,8 @@
       "root/.cursor/hooks.json": "[0600] {\n  \"version\": 1\n}\n",
       "root/.git/hooks/post-commit": "\u003cdeleted\u003e",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
-      "root/.mcp.json": "\u003cdeleted\u003e"
+      "root/.mcp.json": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "clean/cursor/07 --json agent add cursor": {
@@ -2806,7 +2816,8 @@
       "root/.factory/hooks.json": "\u003cdeleted\u003e",
       "root/.git/hooks/post-commit": "\u003cdeleted\u003e",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
-      "root/.mcp.json": "\u003cdeleted\u003e"
+      "root/.mcp.json": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "clean/factory/07 --json agent add factory": {
@@ -2942,7 +2953,8 @@
       "root/.agents/plugins/trace/plugin.json": "\u003cdeleted\u003e",
       "root/.git/hooks/post-commit": "\u003cdeleted\u003e",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
-      "root/.mcp.json": "\u003cdeleted\u003e"
+      "root/.mcp.json": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "clean/goose/07 --json agent add goose": {
@@ -3074,7 +3086,8 @@
       "root/.git/hooks/post-commit": "\u003cdeleted\u003e",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
       "root/.grok/hooks/trace.json": "\u003cdeleted\u003e",
-      "root/.mcp.json": "\u003cdeleted\u003e"
+      "root/.mcp.json": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "clean/grok/07 --json agent add grok": {
@@ -3204,7 +3217,8 @@
       "root/.git/hooks/post-commit": "\u003cdeleted\u003e",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
       "root/.kilo/plugin/trace.ts": "\u003cdeleted\u003e",
-      "root/.mcp.json": "\u003cdeleted\u003e"
+      "root/.mcp.json": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "clean/kilo/07 --json agent add kilo": {
@@ -3334,7 +3348,8 @@
       "root/.git/hooks/post-commit": "\u003cdeleted\u003e",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
       "root/.kiro/hooks/trace.json": "\u003cdeleted\u003e",
-      "root/.mcp.json": "\u003cdeleted\u003e"
+      "root/.mcp.json": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "clean/kiro/07 --json agent add kiro": {
@@ -3463,7 +3478,8 @@
       "root/.git/hooks/post-commit": "\u003cdeleted\u003e",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
       "root/.mcp.json": "\u003cdeleted\u003e",
-      "root/.trace/integrations/trace_langgraph.py": "\u003cdeleted\u003e"
+      "root/.trace/integrations/trace_langgraph.py": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "clean/langgraph/07 --json agent add langgraph": {
@@ -3594,7 +3610,8 @@
       "root/.git/hooks/post-commit": "\u003cdeleted\u003e",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
       "root/.mcp.json": "\u003cdeleted\u003e",
-      "root/.omp/extensions/trace/index.ts": "\u003cdeleted\u003e"
+      "root/.omp/extensions/trace/index.ts": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "clean/omp/07 --json agent add omp": {
@@ -3723,7 +3740,8 @@
       "root/.git/hooks/post-commit": "\u003cdeleted\u003e",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
       "root/.mcp.json": "\u003cdeleted\u003e",
-      "root/.openclaude/settings.local.json": "\u003cdeleted\u003e"
+      "root/.openclaude/settings.local.json": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "clean/openclaude/07 --json agent add openclaude": {
@@ -3850,7 +3868,8 @@
     "files": {
       "root/.git/hooks/post-commit": "\u003cdeleted\u003e",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
-      "root/.mcp.json": "\u003cdeleted\u003e"
+      "root/.mcp.json": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "clean/opencode/07 --json agent add opencode": {
@@ -4077,7 +4096,8 @@
       "root/.git/hooks/post-commit": "\u003cdeleted\u003e",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
       "root/.mcp.json": "\u003cdeleted\u003e",
-      "root/.pi/extensions/trace/index.ts": "\u003cdeleted\u003e"
+      "root/.pi/extensions/trace/index.ts": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "clean/pi/07 --json agent add pi": {
@@ -4206,7 +4226,8 @@
       "root/.git/hooks/post-commit": "\u003cdeleted\u003e",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
       "root/.mcp.json": "\u003cdeleted\u003e",
-      "root/.qwen/settings.json": "\u003cdeleted\u003e"
+      "root/.qwen/settings.json": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "clean/qwen/07 --json agent add qwen": {
@@ -4335,7 +4356,8 @@
       "root/.devin/hooks.json": "\u003cdeleted\u003e",
       "root/.git/hooks/post-commit": "\u003cdeleted\u003e",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
-      "root/.mcp.json": "\u003cdeleted\u003e"
+      "root/.mcp.json": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "clean/windsurf/07 --json agent add windsurf": {
@@ -4672,7 +4694,8 @@
       "root/.agents/hooks.json": "\u003cdeleted\u003e",
       "root/.git/hooks/post-commit": "[0755] #!/bin/sh\necho user-hook\n",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
-      "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n"
+      "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "seeded/agy/07 --json agent add agy": {
@@ -4801,7 +4824,8 @@
       "root/.git/hooks/post-commit": "[0755] #!/bin/sh\necho user-hook\n",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
       "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n",
-      "root/.trace/integrations/trace_aider.py": "\u003cdeleted\u003e"
+      "root/.trace/integrations/trace_aider.py": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "seeded/aider/07 --json agent add aider": {
@@ -4931,7 +4955,8 @@
       "root/.amp/plugins/trace.ts": "\u003cdeleted\u003e",
       "root/.git/hooks/post-commit": "[0755] #!/bin/sh\necho user-hook\n",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
-      "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n"
+      "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "seeded/amp/07 --json agent add amp": {
@@ -5060,7 +5085,8 @@
       "root/.claude/settings.local.json": "[0644] {\n  \"hooks\": {\n    \"Stop\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"echo user-stop\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ]\n  },\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(ls)\"\n    ]\n  }\n}\n",
       "root/.git/hooks/post-commit": "[0755] #!/bin/sh\necho user-hook\n",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
-      "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n"
+      "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "seeded/claude-code/07 --json agent add claude-code": {
@@ -5218,7 +5244,8 @@
       "root/.cline/hooks/UserPromptSubmit": "\u003cdeleted\u003e",
       "root/.git/hooks/post-commit": "[0755] #!/bin/sh\necho user-hook\n",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
-      "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n"
+      "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "seeded/cline/07 --json agent add cline": {
@@ -5361,7 +5388,8 @@
       "root/.git/hooks/post-commit": "[0755] #!/bin/sh\necho user-hook\n",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
       "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n",
-      "root/.trace/integrations/trace_codebuff.mjs": "\u003cdeleted\u003e"
+      "root/.trace/integrations/trace_codebuff.mjs": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "seeded/codebuff/07 --json agent add codebuff": {
@@ -5489,7 +5517,8 @@
       "root/.git/hooks/post-commit": "[0755] #!/bin/sh\necho user-hook\n",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
       "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n",
-      "root/.trace/codex.enabled": "\u003cdeleted\u003e"
+      "root/.trace/codex.enabled": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "seeded/codex/07 --json agent add codex": {
@@ -5619,7 +5648,8 @@
       "root/.git/hooks/post-commit": "[0755] #!/bin/sh\necho user-hook\n",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
       "root/.github/hooks/usetrace.json": "[0600] {\n  \"version\": 1\n}\n",
-      "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n"
+      "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "seeded/copilot/07 --json agent add copilot": {
@@ -5748,7 +5778,8 @@
       "root/.git/hooks/post-commit": "[0755] #!/bin/sh\necho user-hook\n",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
       "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n",
-      "root/.trace/integrations/trace_crewai.py": "\u003cdeleted\u003e"
+      "root/.trace/integrations/trace_crewai.py": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "seeded/crewai/07 --json agent add crewai": {
@@ -5877,7 +5908,8 @@
       "root/.cursor/hooks.json": "[0644] {\n  \"hooks\": {\n    \"stop\": [\n      {\n        \"command\": \"echo user-stop\"\n      }\n    ]\n  },\n  \"version\": 1\n}\n",
       "root/.git/hooks/post-commit": "[0755] #!/bin/sh\necho user-hook\n",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
-      "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n"
+      "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "seeded/cursor/07 --json agent add cursor": {
@@ -6006,7 +6038,8 @@
       "root/.factory/hooks.json": "[0644] {\n  \"Stop\": [\n    {\n      \"hooks\": [\n        {\n          \"command\": \"echo user\",\n          \"type\": \"command\"\n        }\n      ]\n    }\n  ]\n}\n",
       "root/.git/hooks/post-commit": "[0755] #!/bin/sh\necho user-hook\n",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
-      "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n"
+      "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "seeded/factory/07 --json agent add factory": {
@@ -6142,7 +6175,8 @@
       "root/.agents/plugins/trace/plugin.json": "\u003cdeleted\u003e",
       "root/.git/hooks/post-commit": "[0755] #!/bin/sh\necho user-hook\n",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
-      "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n"
+      "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "seeded/goose/07 --json agent add goose": {
@@ -6274,7 +6308,8 @@
       "root/.git/hooks/post-commit": "[0755] #!/bin/sh\necho user-hook\n",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
       "root/.grok/hooks/trace.json": "\u003cdeleted\u003e",
-      "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n"
+      "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "seeded/grok/07 --json agent add grok": {
@@ -6404,7 +6439,8 @@
       "root/.git/hooks/post-commit": "[0755] #!/bin/sh\necho user-hook\n",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
       "root/.kilo/plugin/trace.ts": "\u003cdeleted\u003e",
-      "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n"
+      "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "seeded/kilo/07 --json agent add kilo": {
@@ -6534,7 +6570,8 @@
       "root/.git/hooks/post-commit": "[0755] #!/bin/sh\necho user-hook\n",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
       "root/.kiro/hooks/trace.json": "\u003cdeleted\u003e",
-      "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n"
+      "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "seeded/kiro/07 --json agent add kiro": {
@@ -6663,7 +6700,8 @@
       "root/.git/hooks/post-commit": "[0755] #!/bin/sh\necho user-hook\n",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
       "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n",
-      "root/.trace/integrations/trace_langgraph.py": "\u003cdeleted\u003e"
+      "root/.trace/integrations/trace_langgraph.py": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "seeded/langgraph/07 --json agent add langgraph": {
@@ -6794,7 +6832,8 @@
       "root/.git/hooks/post-commit": "[0755] #!/bin/sh\necho user-hook\n",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
       "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n",
-      "root/.omp/extensions/trace/index.ts": "\u003cdeleted\u003e"
+      "root/.omp/extensions/trace/index.ts": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "seeded/omp/07 --json agent add omp": {
@@ -6923,7 +6962,8 @@
       "root/.git/hooks/post-commit": "[0755] #!/bin/sh\necho user-hook\n",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
       "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n",
-      "root/.openclaude/settings.local.json": "[0644] {\n  \"hooks\": {\n    \"Stop\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"echo user-stop\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ]\n  },\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(ls)\"\n    ]\n  }\n}\n"
+      "root/.openclaude/settings.local.json": "[0644] {\n  \"hooks\": {\n    \"Stop\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"echo user-stop\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ]\n  },\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(ls)\"\n    ]\n  }\n}\n",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "seeded/openclaude/07 --json agent add openclaude": {
@@ -7050,7 +7090,8 @@
     "files": {
       "root/.git/hooks/post-commit": "[0755] #!/bin/sh\necho user-hook\n",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
-      "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n"
+      "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "seeded/opencode/07 --json agent add opencode": {
@@ -7281,7 +7322,8 @@
       "root/.git/hooks/post-commit": "[0755] #!/bin/sh\necho user-hook\n",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
       "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n",
-      "root/.pi/extensions/trace/index.ts": "\u003cdeleted\u003e"
+      "root/.pi/extensions/trace/index.ts": "\u003cdeleted\u003e",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "seeded/pi/07 --json agent add pi": {
@@ -7410,7 +7452,8 @@
       "root/.git/hooks/post-commit": "[0755] #!/bin/sh\necho user-hook\n",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
       "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n",
-      "root/.qwen/settings.json": "[0644] {\n  \"hooks\": {\n    \"PostToolUse\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"echo user\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ]\n  },\n  \"theme\": \"Dark\"\n}\n"
+      "root/.qwen/settings.json": "[0644] {\n  \"hooks\": {\n    \"PostToolUse\": [\n      {\n        \"hooks\": [\n          {\n            \"command\": \"echo user\",\n            \"type\": \"command\"\n          }\n        ]\n      }\n    ]\n  },\n  \"theme\": \"Dark\"\n}\n",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "seeded/qwen/07 --json agent add qwen": {
@@ -7539,7 +7582,8 @@
       "root/.devin/hooks.json": "\u003cdeleted\u003e",
       "root/.git/hooks/post-commit": "[0755] #!/bin/sh\necho user-hook\n",
       "root/.git/hooks/post-rewrite": "\u003cdeleted\u003e",
-      "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n"
+      "root/.mcp.json": "[0644] {\n  \"mcpServers\": {\n    \"user\": {\n      \"command\": \"user-mcp\"\n    }\n  }\n}\n",
+      "root/.trace/mcp-server-name": "\u003cdeleted\u003e"
     }
   },
   "seeded/windsurf/07 --json agent add windsurf": {

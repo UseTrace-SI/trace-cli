@@ -1,0 +1,69 @@
+:root {
+  --border: var(--vscode-panel-border, #8886);
+  --muted: var(--vscode-descriptionForeground, currentColor);
+  --accent: var(--vscode-textLink-foreground);
+  --shade: var(--vscode-textCodeBlock-background, #8881);
+  --good: var(--vscode-testing-iconPassed, #58b97f);
+  --warn: var(--vscode-editorWarning-foreground);
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { padding: 0 20px 32px; color: var(--vscode-foreground); line-height: 1.5; overflow-wrap: anywhere }
+main, header { max-width: 680px; margin-inline: auto }
+header, .identity, .inline, .actions, .detail-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+header, .detail-head { justify-content: space-between }
+header { padding: 18px 0 14px; border-bottom: 1px solid var(--border) }
+.identity { font-size: 1.15em; letter-spacing: -.2px }
+#mode { color: var(--muted); font-size: .85em; padding-left: 9px; border-left: 1px solid var(--border) }
+button { font: inherit; color: var(--vscode-button-foreground); background: var(--vscode-button-background);
+  padding: 5px 12px; border: 1px solid var(--vscode-contrastBorder, transparent); border-radius: 4px;
+  cursor: pointer; min-height: 29px; overflow-wrap: anywhere }
+button:hover { background: var(--vscode-button-hoverBackground) }
+button:focus-visible, [tabindex="0"]:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 3px }
+button:disabled { opacity: .6; cursor: default }
+.secondary { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground) }
+.secondary:hover { background: var(--vscode-button-secondaryHoverBackground) }
+h1 { font-size: 1.15em; line-height: 1.4; font-weight: 600; margin: 1.2em 0 .7em }
+h2 { font-size: 1.12em; margin: 0; font-weight: 600 }
+p { margin: .6em 0 }
+pre, code, #number, .tag, dd { font-family: var(--vscode-editor-font-family, monospace); font-size: .96em }
+#code { display: flex; gap: 12px; border-left: 3px solid var(--accent); background: var(--shade); padding: 12px }
+#number { color: var(--muted); user-select: none }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; line-height: 1.55; tab-size: 4 }
+#code pre { min-width: 0 }
+section { padding: 18px 0 }
+section + section, footer { border-top: 1px solid var(--border) }
+.inline { gap: 8px; align-items: baseline }
+.tag { background: var(--vscode-badge-background, var(--shade)); color: var(--vscode-badge-foreground, currentColor); padding: 1px 6px; border-radius: 3px; font-size: .9em }
+.good { color: var(--good) }
+.caution { color: var(--warn) }
+.request { font-size: 1.08em; white-space: pre-wrap; margin: .7em 0 }
+.muted, #busy, footer { color: var(--muted); font-size: .95em }
+#busy, #error { margin-top: 18px }
+.warning { border-left: 3px solid var(--warn); padding: 8px 10px; background: var(--shade) }
+dl { display: grid; grid-template-columns: minmax(72px, max-content) minmax(0,1fr); gap: 5px 12px; margin: 12px 0 }
+dt { color: var(--muted) }
+dd { margin: 0; white-space: pre-wrap }
+.actions { margin: 15px 0 6px }
+.history { display: flex; align-items: baseline; gap: 10px; position: relative; text-align: left;
+  width: 100%; color: inherit; background: transparent; padding: 9px 6px; border-radius: 3px }
+.history:hover { color: var(--vscode-list-hoverForeground); background: var(--vscode-list-hoverBackground) }
+.history[aria-current] { color: var(--vscode-list-activeSelectionForeground); background: var(--vscode-list-activeSelectionBackground) }
+.history code { min-width: 30px; font-weight: 600 }
+#edits h2 { margin-bottom: .7em }
+#detail { scroll-margin-top: 14px }
+.detail-head { margin-bottom: 10px }
+.block, .patch { padding: 10px; background: var(--shade); border-radius: 3px; margin: 10px 0 }
+.patch span { display: block; padding: 0 6px }
+.patch .added { background: var(--vscode-diffEditor-insertedTextBackground, #338a4133) }
+.patch .removed { background: var(--vscode-diffEditor-removedTextBackground, #c7353533) }
+.patch .hunk { color: var(--accent) }
+footer { padding-top: 14px }
+@media(max-width: 330px) {
+  body { padding-inline: 12px }
+  dl { display: block }
+  dd { margin-bottom: 8px }
+  #mode { display: block; width: 100%; padding: 0; border: 0 }
+  .identity { max-width: 55%; gap: 5px }
+  .actions button { width: 100% }
+}

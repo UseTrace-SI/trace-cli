@@ -54,10 +54,18 @@ func (d Difference) Marked() []ChangedFile {
 	return files
 }
 
-// WorkingTree reads the files as they are now. It changes nothing in the
-// repository and records nothing.
+// WorkingTree compares files by content without saving them.
 func (e *Engine) WorkingTree() (Tree, error) {
-	files, skipped, err := manifest.ScanSkipping(e.Root, nil, e.Blobs)
+	return e.workingTree(manifest.Inspect(e.Root))
+}
+
+// CaptureWorkingTree also saves the files so a fork can copy the exact
+// contents that were compared, even if the source changes in the meantime.
+func (e *Engine) CaptureWorkingTree() (Tree, error) {
+	return e.workingTree(manifest.ScanSkipping(e.Root, nil, e.Blobs))
+}
+
+func (e *Engine) workingTree(files manifest.Manifest, skipped []manifest.Skipped, err error) (Tree, error) {
 	if err != nil {
 		return Tree{}, err
 	}

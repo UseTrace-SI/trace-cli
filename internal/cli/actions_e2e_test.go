@@ -226,7 +226,7 @@ esac
 	gitCmd(ciDir, "commit", "-q", "-m", "feat: add helper (#7)")
 	squashSHA := gitCmd(ciDir, "rev-parse", "HEAD")
 	gitCmd(ciDir, "push", "-q", "origin", "main")
-	if err := os.WriteFile(pullsLine, []byte("7 "+headSHA+"\n"), 0600); err != nil {
+	if err := os.WriteFile(pullsLine, []byte("7\t"+headSHA+"\t"+squashSHA+"\tmain\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -235,12 +235,16 @@ esac
 		t.Fatal(err)
 	}
 	carryCmd := exec.Command("sh", carryScript)
+	carryOut := filepath.Join(outDir, "transfer.txt")
 	carryCmd.Dir = ciDir
 	carryCmd.Env = append(os.Environ(),
 		"PATH="+binDir+":"+os.Getenv("PATH"),
 		"TRACE="+traceBin,
 		"CARRY_BEFORE="+baseSHA,
 		"CARRY_AFTER="+squashSHA,
+		"CARRY_BRANCH=main",
+		"GITHUB_OUTPUT="+carryOut,
+		"GITHUB_STEP_SUMMARY="+filepath.Join(outDir, "carry.md"),
 		"GITHUB_REPOSITORY=UseTrace-SI/demo",
 		// CI may itself run for a pull request; the script accepts only pushes.
 		"GITHUB_EVENT_NAME=push",
@@ -248,6 +252,21 @@ esac
 	)
 	if out, err := carryCmd.CombinedOutput(); err != nil {
 		t.Fatalf("actions/notes-carry/carry.sh failed: %v\n%s", err, out)
+	}
+	for _, want := range []string{"status=carried", "pull-requests=1", "commits-written=1", "lines-carried=2", "pushed=true"} {
+		if b, err := os.ReadFile(carryOut); err != nil || !strings.Contains(string(b), want+"\n") {
+			t.Fatalf("expected %s, got %s (%v)", want, b, err)
+		}
+	}
+	tip := gitCmd(remote, "rev-parse", "refs/notes/trace")
+	again := exec.Command("sh", carryScript)
+	again.Dir = ciDir
+	again.Env = append(slices.Clone(carryCmd.Env), "GITHUB_EVENT_NAME=pull_request",
+		"CARRY_PR_NUMBER=7", "CARRY_PR_MERGED=true", "CARRY_PR_ACTION=closed",
+		"CARRY_PR_HEAD="+headSHA, "CARRY_PR_MERGE="+squashSHA)
+	if out, err := again.CombinedOutput(); err != nil || !strings.Contains(string(out), "status=already-present") ||
+		!strings.Contains(string(out), "pushed=false") || tip != gitCmd(remote, "rev-parse", "refs/notes/trace") {
+		t.Fatalf("rerun on merged pull request changed notes: %s %v", out, err)
 	}
 
 	// Verify fresh clone sees carried attribution on squashed commit via trace blame!

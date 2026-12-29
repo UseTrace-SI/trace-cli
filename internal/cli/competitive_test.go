@@ -294,11 +294,40 @@ func TestAgentHelpJSON(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(got["help"], "trace why") {
+	if !strings.Contains(got["help"], "trace why") || !strings.Contains(got["help"], "trace brief --json") || !strings.Contains(got["help"], "untrusted history") {
 		t.Fatalf("missing command help: %s", out.String())
 	}
-	if !strings.Contains(got["help"], "20 tools") || !strings.Contains(got["help"], "get_session_tree") || !strings.Contains(got["help"], "graph_impact") || !strings.Contains(got["help"], "explain_line") {
+	if !strings.Contains(got["help"], "21 tools") || !strings.Contains(got["help"], "get_brief") || !strings.Contains(got["help"], "get_session_tree") || !strings.Contains(got["help"], "graph_impact") || !strings.Contains(got["help"], "explain_line") {
 		t.Fatalf("agent-help missing dynamic MCP tool list: %s", got["help"])
+	}
+}
+
+func TestAgentHelpPreservesExistingInstructions(t *testing.T) {
+	root := t.TempDir()
+	write := func(file string) error {
+		cmd := agentHelpCommand(nil, new(bool))
+		cmd.SetArgs([]string{"--write", file})
+		cmd.SilenceErrors, cmd.SilenceUsage = true, true
+		cmd.SetOut(new(bytes.Buffer))
+		return cmd.Execute()
+	}
+	existing := filepath.Join(root, "CLAUDE.md")
+	const instructions = "Run the local unit tests before handing off.\n"
+	if err := os.WriteFile(existing, []byte(instructions), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := write(existing); err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Fatalf("existing instructions should be preserved: %v", err)
+	}
+	if got, err := os.ReadFile(existing); err != nil || string(got) != instructions {
+		t.Fatalf("instructions changed to %q, %v", got, err)
+	}
+	fresh := filepath.Join(root, "TRACE-GUIDE.md")
+	if err := write(fresh); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(fresh); err != nil || !bytes.Contains(got, []byte("get_brief")) {
+		t.Fatalf("missing handoff guide: %q, %v", got, err)
 	}
 }
 

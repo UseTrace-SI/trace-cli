@@ -17,13 +17,40 @@ inputs:
     required: false
     default: ${{ github.token }}
   trace-version:
-    description: Trace release to install, such as v0.0.2, or latest.
+    description: Trace release to install, latest, or source to build the pinned action checkout with Go.
     required: false
     default: latest
   include-unverified:
     description: Also carry ranges from unsigned notes and untrusted keys (such notes are left unsigned).
     required: false
     default: "false"
+  require-signed:
+    description: Require the configured signing key in the target commit and verify each new note before publishing.
+    required: false
+    default: "false"
+  retries:
+    description: Additional attempts for delayed GitHub pull request associations or a missing remote notes ref (0 to 3).
+    required: false
+    default: "2"
+outputs:
+  status:
+    description: Transfer result, including carried, already-present, no-merge, no-rewrite, no-notes, no-match or unverified.
+    value: ${{ steps.transfer.outputs.status }}
+  pull-requests:
+    description: Number of matched pull requests.
+    value: ${{ steps.transfer.outputs.pull-requests }}
+  commits-written:
+    description: Number of commits given new notes.
+    value: ${{ steps.transfer.outputs.commits-written }}
+  lines-carried:
+    description: Number of inferred lines in the new notes.
+    value: ${{ steps.transfer.outputs.lines-carried }}
+  skipped-notes:
+    description: Number of source notes skipped by the carry planner.
+    value: ${{ steps.transfer.outputs.skipped-notes }}
+  pushed:
+    description: Whether a push of new notes succeeded.
+    value: ${{ steps.transfer.outputs.pushed }}
 runs:
   using: composite
   steps:
@@ -34,19 +61,36 @@ runs:
       run: |
         set -eu
         dir="$RUNNER_TEMP/trace-bin"
-        if [ "$TRACE_VERSION" = latest ]; then
+        if [ "$TRACE_VERSION" = source ]; then
+          cd "$GITHUB_ACTION_PATH/../.."
+          mkdir -p "$dir"
+          CGO_ENABLED=0 GOWORK=off go build -mod=readonly -trimpath -o "$dir/trace" ./cmd/trace
+        elif [ "$TRACE_VERSION" = latest ]; then
           sh "$GITHUB_ACTION_PATH/../../scripts/install.sh" --install-dir "$dir"
         else
           sh "$GITHUB_ACTION_PATH/../../scripts/install.sh" --version "$TRACE_VERSION" --install-dir "$dir"
         fi
         echo "$dir" >> "$GITHUB_PATH"
     - name: Carry notes
+      id: transfer
       shell: sh
       env:
         CARRY_BEFORE: ${{ github.event.before }}
         CARRY_AFTER: ${{ github.event.after }}
+        CARRY_BRANCH: ${{ github.ref_name }}
+        CARRY_PR_ACTION: ${{ github.event.action }}
+        CARRY_PR_MERGED: ${{ github.event.pull_request.merged }}
+        CARRY_PR_NUMBER: ${{ github.event.pull_request.number }}
+        CARRY_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        CARRY_PR_MERGE: ${{ github.event.pull_request.merge_commit_sha }}
         CARRY_INCLUDE_UNVERIFIED: ${{ inputs.include-unverified }}
+        CARRY_REQUIRE_SIGNED: ${{ inputs.require-signed }}
+        CARRY_RETRIES: ${{ inputs.retries }}
         GH_TOKEN: ${{ inputs.token }}
         TRACE_NOTES_SIGNING_KEY: ${{ inputs.signing-key }}
         TRACE_HOME: ${{ runner.temp }}/trace-home
+        TRACE: ${{ runner.temp }}/trace-bin/trace
+        TRACE_COMPANIONS: '0'
+        TRACE_NO_UPDATE_CHECK: '1'
+        TRACE_OFFLINE: '1'
       run: sh "$GITHUB_ACTION_PATH/carry.sh"

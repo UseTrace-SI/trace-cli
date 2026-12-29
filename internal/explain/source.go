@@ -148,6 +148,22 @@ func (s *Source) openNotesOnly() error {
 	return nil
 }
 
+// OpenNoteReview reads only the locally available Trace notes. It snapshots
+// them into a private temporary store, even if a recorder starts during
+// review. No local conversations or shared evaluation records are opened.
+func OpenNoteReview(ctx context.Context, root string, trust notesig.Trust) (*Source, interop.Report, error) {
+	s := newSource(root, nil, trust)
+	if err := s.openNotesOnly(); err != nil {
+		return nil, interop.Report{}, err
+	}
+	report, _, err := interop.RefreshTraceNotesWith(ctx, s.Engine.DB.DB, root, trust)
+	if err != nil {
+		return nil, report, errors.Join(err, s.Close())
+	}
+	s.Notes = attribution.TraceNotes
+	return s, report, nil
+}
+
 // Commit explains 1-based lines of a file as committed in sha.
 func (s *Source) Commit(sha, file string, lines []int) ([]attribution.Origin, error) {
 	origins, err := attribution.ExplainCommitLinesFrom(s.Engine.DB, s.Engine.Blobs, s.Root, sha, file, lines, s.Notes)

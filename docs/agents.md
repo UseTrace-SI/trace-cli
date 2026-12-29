@@ -4,6 +4,36 @@ Trace records coding agents through adapters in `internal/adapters`. This page
 lists every integration, how to enable it and what is known about its limits.
 [Status](status.md) summarizes what has been verified.
 
+The Linux live check needs a signed-in CLI. Use `droid doctor --checks auth`
+for Factory and `agy login --status` for Antigravity in the terminal running
+`scripts/live_acceptance.py`. An explicit login error produces a blocked
+receipt with `login_required`. It carries no client diagnostics. A pass
+requires a successful exit, exact file bytes, a completed turn and a keyframe.
+
+To pick up another agent's work in the **0.0.4 source preview**, start with
+[`trace brief --json`](cli.md#read-a-handoff) or the read-only MCP tool
+[`get_brief`](mcp.md#read-a-handoff). Check the selected turn, unfinished
+requests and current checkout before editing. This works with recorded
+history even when the original agent is unavailable. The dashboard offers
+the same handoff for manual review. Adding an integration preserves an
+explicitly disabled automatic session brief.
+
+If you know the affected line, open [line history](cli.md#line-history)
+with `trace dashboard --line src/parser.go:42`. Inspect the evidence and
+open the matching step before sharing a brief with another agent. A
+revert preview covers that step's edit to the selected file. For committed
+code shared by a teammate, `trace dashboard --review` reads local Git
+notes without opening personal conversations or starting an agent.
+An inspector using the dashboard’s file search receives matching line
+numbers from the redacted file. The search excludes requests and notes.
+In VS Code the optional [line inspector](../editors/vscode/README.md)
+offers both views. It never starts a coding agent or sends it a handoff.
+
+Run `trace agent-help` for a guide to the commands and MCP tools in the
+installed build. With the 0.0.4 source preview, you can save a copy with
+`trace agent-help --write TRACE-GUIDE.md`. Choose a new file. If the path
+already exists, Trace leaves it alone.
+
 For hooks, the latency target is under 20 ms at the 95th percentile,
 including process startup. `make perf` times Antigravity CLI invocations,
 Cursor global reads and two session starts with a brief. It checks the JSON

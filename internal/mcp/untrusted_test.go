@@ -18,7 +18,7 @@ import (
 var recordedTextFields = map[string]bool{
 	"prompt": true, "message": true, "messages": true, "content": true, "reasoning": true,
 	"tool_calls": true, "body": true, "markdown": true, "text": true, "memories": true,
-	"summary": true,
+	"summary": true, "last_reply": true, "request": true, "goal": true, "open_items": true,
 }
 
 // schemaProperties collects every property name in a JSON schema tree.
@@ -112,12 +112,13 @@ func TestUntrustedNoticeOnHistoryTools(t *testing.T) {
 		}
 	}
 	sort.Strings(marked)
-	for _, name := range []string{"get_context", "get_messages", "get_turn", "list_checkpoints", "list_comments", "search_history", "search", "why_line"} {
+	for _, name := range []string{"get_brief", "get_context", "get_messages", "get_turn", "list_checkpoints", "list_comments", "search_history", "search", "why_line"} {
 		if i := sort.SearchStrings(marked, name); i == len(marked) || marked[i] != name {
 			t.Errorf("%s was not recognized as returning recorded text (marked: %v)", name, marked)
 		}
 	}
 	for name, args := range map[string]map[string]any{
+		"get_brief":        {},
 		"get_messages":     {},
 		"search_history":   {"query": "anything"},
 		"search":           {"query": "anything"},

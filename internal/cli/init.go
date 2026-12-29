@@ -79,6 +79,15 @@ func initializationComplete(root, agent string) bool {
 	if err != nil || strings.TrimSpace(string(marker)) != agent {
 		return false
 	}
+	adapter, ok := adapters.ForProject(agent)
+	if !ok || !mcpRegistered(root) {
+		return false
+	}
+	_, markerEnabled := adapter.(adapters.MarkerEnabled)
+	_, hasEvidence := adapter.(adapters.ProjectEvidencer)
+	if (markerEnabled || hasEvidence) && !agentInstalledInRepo(adapter, root) {
+		return false
+	}
 	exclude, err := gitExcludePath(root)
 	if err != nil {
 		return false
@@ -111,7 +120,7 @@ func initCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 			return err
 		}
 		if ifNeeded {
-			if initializationComplete(root, agent) {
+			if initializationComplete(root, agent) && daemon.IsRunning(repo.TraceDir(root)) {
 				if *jsonOutput {
 					return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"initialized": false, "already": true, "repo": root})
 				}
@@ -137,8 +146,12 @@ func initCommand(repoPath *string, jsonOutput *bool) *cobra.Command {
 		// `trace config set session-brief off` turns it off anywhere.
 		// Set it here, before the daemon start, so a failed daemon start
 		// does not lose the default on a retry.
-		if err := brief.SetEnabled(root, true); err != nil {
-			return err
+		if _, err := os.Lstat(filepath.Join(repo.TraceDir(root), "trace.db")); os.IsNotExist(err) {
+			if err := brief.SetEnabled(root, true); err != nil {
+				return err
+			}
+		} else if err != nil {
+			return fmt.Errorf("checking for existing history: %w", err)
 		}
 		if err := addExclude(root); err != nil {
 			return err

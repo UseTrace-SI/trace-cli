@@ -224,6 +224,9 @@ func TestUpdateNoticeAllowed(t *testing.T) {
 		return c
 	}
 	log, mcp, hook, upgrade := leaf("log", false), leaf("mcp", false), leaf("hook", true), leaf("upgrade", false)
+	brief, resume, rewind := leaf("brief", false), leaf("resume", false), leaf("rewind", false)
+	resume.Flags().Bool("preview", true, "")
+	rewind.Flags().Bool("dry-run", true, "")
 	plugin := &cobra.Command{Use: "brain", Short: "plugin: brain", DisableFlagParsing: true}
 	root.AddCommand(plugin)
 	daemon := leaf("daemon", true)
@@ -253,6 +256,10 @@ func TestUpdateNoticeAllowed(t *testing.T) {
 		{"GITHUB_ACTIONS", log, false, env(map[string]string{"GITHUB_ACTIONS": "true"}), true, false},
 		{"CI=false is not CI", log, false, env(map[string]string{"CI": "false"}), true, true},
 		{"MCP", mcp, false, none, true, false},
+		{"brief", brief, false, none, true, false},
+		{"implicit revert preview", leaf("revert", false), false, none, true, false},
+		{"handoff preview", resume, false, none, true, false},
+		{"dry run", rewind, false, none, true, false},
 		{"hook", hook, false, none, true, false},
 		{"upgrade", upgrade, false, none, true, false},
 		{"plugin", plugin, false, none, true, false},

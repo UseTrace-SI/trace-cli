@@ -1,0 +1,61 @@
+{
+  "name": "trace-line-history",
+  "displayName": "Trace Line History",
+  "description": "Inspect a saved line, review signed Trace notes and preview a file revert without leaving your editor.",
+  "publisher": "usetrace-si",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/UseTrace-SI/trace-cli.git",
+    "directory": "editors/vscode"
+  },
+  "engines": { "vscode": "^1.96.0" },
+  "extensionKind": ["workspace"],
+  "categories": ["SCM Providers", "Other"],
+  "main": "./src/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": false, "description": "Trace launches the installed CLI in the selected Git repository." },
+    "virtualWorkspaces": { "supported": false, "description": "Trace requires a local Git checkout." }
+  },
+  "contributes": {
+    "configuration": {
+      "title": "Trace Line History",
+      "properties": {
+        "traceHistory.executable": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Absolute path to the trusted Trace executable. Leave empty to find trace on PATH. Restart the inspection after changing it."
+        }
+      }
+    },
+    "commands": [
+      {"command": "traceHistory.inspect", "category": "Trace", "title": "Inspect Working Line", "icon": "$(history)"},
+      {"command": "traceHistory.review", "category": "Trace", "title": "Review Committed Line", "icon": "$(verified)"},
+      {"command": "traceHistory.refresh", "category": "Trace", "title": "Refresh Line History", "icon": "$(refresh)"},
+      {"command": "traceHistory.preview", "category": "Trace", "title": "Preview Reverting Selected File Edit", "icon": "$(diff)"},
+      {"command": "traceHistory.brief", "category": "Trace", "title": "Show Handoff for Selected Edit", "icon": "$(notebook)"},
+      {"command": "traceHistory.close", "category": "Trace", "title": "Close Line History"}
+    ],
+    "menus": {
+      "editor/context": [
+        {"command":"traceHistory.inspect","when":"isWorkspaceTrusted && resourceScheme == file && editorTextFocus","group":"navigation@41"},
+        {"command":"traceHistory.review","when":"isWorkspaceTrusted && resourceScheme == file && editorTextFocus","group":"navigation@42"}
+      ],
+      "editor/title": [
+        {"command":"traceHistory.inspect","when":"isWorkspaceTrusted && resourceScheme == file && activeEditor != webviewPanel","group":"navigation@65"},
+        {"command":"traceHistory.refresh","when":"activeWebviewPanelId == traceHistory.inspector","group":"navigation"}
+      ],
+      "commandPalette": [
+        {"command":"traceHistory.preview","when":"traceHistory.hasStep"},
+        {"command":"traceHistory.brief","when":"traceHistory.hasStep"},
+        {"command":"traceHistory.close","when":"traceHistory.isOpen"},
+        {"command":"traceHistory.refresh","when":"traceHistory.isOpen"}
+      ]
+    }
+  },
+  "scripts": {
+    "test": "node --test test/client.test.js"
+  }
+}

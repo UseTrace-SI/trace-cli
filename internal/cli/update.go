@@ -284,8 +284,8 @@ func inCI(getenv func(string) string) bool {
 // protocols, wrap other programs, draw full-screen interfaces, or already
 // report versions.
 var noticeSkippedCommands = map[string]bool{
-	"acp": true, "completion": true, "daemon": true, "dashboard": true, "help": true,
-	"hook": true, "mcp": true, "run": true, "tui": true, "update-check": true,
+	"acp": true, "brief": true, "completion": true, "daemon": true, "dashboard": true, "help": true,
+	"hook": true, "mcp": true, "revert": true, "run": true, "tui": true, "update-check": true,
 	"upgrade": true, "version": true,
 }
 
@@ -295,6 +295,11 @@ var noticeSkippedCommands = map[string]bool{
 func updateNoticeAllowed(cmd *cobra.Command, jsonOutput bool, getenv func(string) string, terminal bool) bool {
 	if cmd == nil || jsonOutput || !terminal || updateChecksDisabled(getenv) || inCI(getenv) {
 		return false
+	}
+	for _, flag := range []string{"preview", "dry-run"} {
+		if enabled, _ := cmd.Flags().GetBool(flag); enabled {
+			return false
+		}
 	}
 	if !cmd.HasParent() || cmd.Parent() != cmd.Root() || cmd.Hidden || cmd.DisableFlagParsing {
 		return false

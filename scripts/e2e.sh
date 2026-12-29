@@ -128,6 +128,9 @@ done
 "$binary" --repo "$work" --json show 2 | python3 -c 'import json,re,sys; s=json.load(sys.stdin); assert re.fullmatch(r"turn 2 ⟨redacted:github-token:[0-9a-f]{8}⟩", s["prompt"]), s["prompt"]'
 "$binary" --repo "$work" --json show 5 | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["step"] == 5 and "file.txt" in s["files"] and "Finished turn 5" in s["reasoning"], s'
 "$binary" --repo "$work" --json why file.txt:1 | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s[0]["step"] == 5, s'
+"$binary" --repo "$work/nested" brief --path file.txt --limit 2 --json | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["content_trust"]=="untrusted" and s["agent"]=="claude-code" and [t["step"] for t in s["turns"]]==[5,4] and s["more_turns"] and "file.txt" in s["turns"][0]["paths"], s'
+"$binary" --repo "$work" brief --step 2 --json | python3 -c 'import json,sys; s=json.load(sys.stdin); assert "redacted" in s["turns"][0]["request"] and "ghp_abcdefghijklmnopqrstuvwxyz" not in str(s), s'
+[ ! -e "$work/.trace/context.md" ] || { echo 'brief replaced handoff context' >&2; exit 1; }
 "$binary" --repo "$work" export --format agent-trace --out "$work/.trace/e2e-agent-trace.jsonl" >/dev/null
 python3 -c 'import json,sys; rows=[json.loads(line) for line in open(sys.argv[1])]; assert len(rows)==1 and rows[0]["version"]=="0.1" and rows[0]["files"] and all(c["contributor"]["type"] in ("ai","human","mixed","unknown") for f in rows[0]["files"] for c in f["conversations"])' "$work/.trace/e2e-agent-trace.jsonl"
 "$binary" --repo "$work" rewind 2 >/dev/null

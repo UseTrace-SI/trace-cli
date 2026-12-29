@@ -6,6 +6,7 @@ import (
 	"math"
 
 	"github.com/UseTrace-SI/trace-cli/internal/attribution"
+	"github.com/UseTrace-SI/trace-cli/internal/brief"
 	"github.com/UseTrace-SI/trace-cli/internal/companions"
 	"github.com/UseTrace-SI/trace-cli/internal/engine"
 	"github.com/UseTrace-SI/trace-cli/internal/explain"
@@ -203,6 +204,38 @@ func New(e *engine.Engine) *mcp.Server {
 	return NewWithVersion(e, "")
 }
 
+// Distinguish omitted options from empty selectors. Falling back to the
+// latest session for a mistyped request could reveal unrelated work.
+type briefInput struct {
+	Session *string `json:"session,omitempty" jsonschema:"Trace session ID, unique prefix, or agent session ID. Choose at most one of session, step, path."`
+	Step    *int64  `json:"step,omitempty" jsonschema:"Saved agent step to end at (positive integer). Omit all selectors for the latest saved turn."`
+	Path    *string `json:"path,omitempty" jsonschema:"End at the last recorded turn touching this repository-relative file."`
+	Limit   *int    `json:"limit,omitempty" jsonschema:"Maximum saved turns from that session, 1 to 10. Default 4."`
+}
+
+func (in briefInput) selection() (brief.Selection, error) {
+	sel := brief.Selection{Step: in.Step}
+	if in.Session != nil {
+		sel.Session = *in.Session
+		if sel.Session == "" {
+			return sel, fmt.Errorf("expected a session ID")
+		}
+	}
+	if in.Path != nil {
+		sel.Path = *in.Path
+		if sel.Path == "" {
+			return sel, fmt.Errorf("expected a repository-relative path")
+		}
+	}
+	if in.Limit != nil {
+		sel.Limit = *in.Limit
+		if sel.Limit == 0 {
+			return sel, fmt.Errorf("limit must be between 1 and %d", brief.MaxTurns)
+		}
+	}
+	return sel, nil
+}
+
 func NewWithVersion(e *engine.Engine, version string) *mcp.Server {
 	if version == "" {
 		version = "dev"
@@ -262,6 +295,23 @@ func NewWithVersion(e *engine.Engine, version string) *mcp.Server {
 			out.Reasoning = textutil.Truncate(out.Reasoning, 4000)
 		}
 		return nil, out, nil
+	})
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "get_brief",
+		Description: "Start here when taking over. Read the latest session's goal, recent turns and possible follow-ups, plus the current Git checkout, unfinished requests, local findings and checks. Optionally focus history on a session, step or path. Runs no checks and changes no files." + untrustedNotice,
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in briefInput) (*mcp.CallToolResult, brief.Report, error) {
+		sel, err := in.selection()
+		if err != nil {
+			return nil, brief.Report{}, err
+		}
+		out, err := brief.Inspect(ctx, e, sel)
+		if err != nil {
+			return nil, out, err
+		}
+		// Clients without structured output see the same bounded handoff
+		// as the terminal, rather than a second copy of every JSON field.
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: out.Text()}}}, out, nil
 	})
 	mcp.AddTool(s, &mcp.Tool{Name: "get_context", Description: "Get recent history, recalled memories and code relationships for a path or task. Companion status reports missing or stale indexes; this tool is read-only." + untrustedNotice}, func(ctx context.Context, _ *mcp.CallToolRequest, in ContextInput) (*mcp.CallToolResult, ContextOutput, error) {
 		out, err := GetContext(ctx, e, in)

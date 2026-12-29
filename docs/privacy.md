@@ -51,6 +51,48 @@ findings and, with Trace Brain, recorded decisions. That text becomes part of th
 agent's context, so it is sent to the agent's model provider like the rest of
 the session.
 
+In the 0.0.4 source preview, `trace brief` reads local history and current
+Git status on demand, independently of the session-start setting. It can
+include excerpts of requests and replies, file names, unfinished requests
+from other sessions, local checks and review findings. Trace applies text
+redaction and the project's current path exclusions. A file exclusion
+cannot remove every mention of that file from free text. Inspect the brief
+before sharing it. The MCP tool `get_brief` returns this information to the
+calling client, which can include it in an agent conversation.
+
+The local handoff dashboard listens on 127.0.0.1. The printed launch URL
+grants access to local history while the dashboard is running. Keep it out
+of issue reports and chat. History is displayed as text, and copying a
+brief puts it on your device's clipboard. Stop the server with Ctrl+C.
+
+[Line history](cli.md#line-history) can show working source, including
+saved but uncommitted changes, from a file edited in a saved turn. Opening a handoff
+alone does not load that source. Trace applies the current exclusions
+and masks recognized secrets across the complete file before it selects
+lines or builds a displayed patch. A short recorded request can still
+contain private text. The source and patch stay out of the copied brief.
+The launch URL omits the selected path. Requests for a file travel to the
+local server and may include its name. The browser cannot apply a revert.
+
+The optional [VS Code extension](../editors/vscode/README.md) starts the
+same server in a trusted workspace. The extension host holds the launch
+token and cookie in memory. The panel receives the selected line, its
+evidence, recent edit summaries and any requested preview or handoff.
+Closing the panel stops the server. Keep private text out of screenshots.
+
+Shared review uses a temporary database of locally available Trace notes.
+It reads committed source and the committed trust list. It does not open
+the recorder's history, include note intent in the view or start a fetch.
+The active checkout and the selected commit can both exclude a path. A
+key ID and a turn reference may identify related work across repositories.
+Temporary review data is removed on normal shutdown.
+
+Resume previews and rewind dry runs can compare file contents without
+saving drafts. A selective revert preview needs the draft and proposed
+contents to prepare a patch. It uses a private temporary directory and
+removes it on return. A forced stop can leave temporary files behind.
+Applying a restore records a safety snapshot under `.trace/`.
+
 ## Text redaction
 
 Prompt text is redacted before it reaches the event spool or SQLite. Trace masks common API keys and tokens (including AWS, GitHub, GitLab, Google, OpenAI, Anthropic, Slack, Stripe, SendGrid, npm, PyPI, Hugging Face, DigitalOcean, Twilio, Shopify, Azure AD, Atlassian, Docker, xAI, Groq, Linear, Notion, Supabase, Databricks, Vault, age, Telegram and Discord formats), HTTP `Authorization` header credentials and cookies, passwords after `--password` and similar flags, `curl -u`, `mysql -p`, `machine … password` in a netrc file, `<password>` elements, `Pwd=` in connection strings and `passphrase:`, private-key blocks, credentialed URLs, high-entropy values near secret labels or directly after a masked provider credential (such as an AWS secret after its access key), and environment variable values with secret-like names, including JSON values under secret-like names when that JSON is itself escaped inside a string (`{\"password\": \"…\"}`). Provider tokens are also caught directly after a digit or underscore (`build7ghp_…`, `AUTH_AKIA…`), except Hugging Face `hf_` tokens after an underscore, which look like snake_case identifiers; a preceding letter still rules a match out. A variable reference such as `$DB_PASS` and a placeholder such as `--password VALUE` stay readable. Detection works by format, so a secret that looks like an ordinary word and has no telling name or flag beside it is not recognized. Optional PII masking covers email addresses and phone numbers.

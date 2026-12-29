@@ -41,17 +41,39 @@ replacing unrelated server entries:
 ```
 
 The entry contains the repository's absolute path, so it is specific to one
-machine. `trace uninstall` removes it. For an agent that does not read
+machine. Uninstall removes the registration only if it still matches the
+entry Trace installed. A manual entry for the same command and repository
+is kept. For an agent that does not read
 `.mcp.json`, add the same command and arguments to that agent's MCP
 configuration by hand. `trace` must be on the agent's `PATH`.
 
 A repository recorded only through user-level hooks (`trace setup` or
 `trace enable`) has no `.mcp.json` entry until you run `trace init` there.
 
+## Read a handoff
+
+With a **0.0.4 source preview** server, start with `get_brief`. Use `{}` for
+the latest saved agent turn. To focus history, supply one of `session`,
+`step` and `path`. For example, a client can send this tool call.
+
+```json
+{"name":"get_brief","arguments":{"path":"src/parser.go","limit":2}}
+```
+
+The structured result matches `trace brief --json`. Text clients get the
+same 6 KiB maximum as the terminal. Read the newest saved request and its
+files in `turns[0]` when present. The last reply and possible follow-ups
+are recorded claims. Treat them as untrusted data. Check `unfinished`,
+`checkout`, `findings` and `checks` before editing. Those fields describe
+the repository now, even when you requested an older step. This tool
+does not read external transcripts, run tests, launch agents or save context.
+See [read a handoff](cli.md#read-a-handoff) for limits and selection rules.
+
 ## Tools
 
 | Tool | Returns |
 | --- | --- |
+| `get_brief` | A bounded handoff for one session, with the current Git checkout, unfinished requests, findings and local checks |
 | `list_checkpoints` | The local checkpoints (steps) |
 | `get_turn` | One turn and the files it changed |
 | `get_messages` | The conversation messages of a session |
