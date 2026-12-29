@@ -190,6 +190,21 @@ func (a *App) Memory(id int, query string) (inspect.Recall, error) {
 	return s.Memory(query)
 }
 
+func (a *App) ReviewMemory(id, page, days, offset int) (inspect.MemoryReview, error) {
+	s, view, err := a.current(id, page)
+	if err != nil {
+		return inspect.MemoryReview{}, err
+	}
+	review, err := s.ReviewMemory(view, days, offset)
+	if err != nil {
+		return inspect.MemoryReview{}, err
+	}
+	if _, _, err := a.current(id, page); err != nil {
+		return inspect.MemoryReview{}, err
+	}
+	return review, nil
+}
+
 // Find returns line numbers only. Recheck the selection after the HTTP
 // request, since another project may have replaced it while we waited.
 func (a *App) Find(id, page int, query string, matchCase bool) ([]int, error) {

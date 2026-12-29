@@ -223,6 +223,58 @@ dialog .strip{justify-content:space-between;padding:0 10px 0 18px}
 #dialogBody{padding:12px 14px 14px}
 #dialogBody .input{margin-bottom:8px}
 #dialogBody .section{padding:12px 5px}
+.openReview{width:100%;margin-top:15px}
+dialog.memoryReview{width:min(1020px,94vw);max-height:92vh}
+.memoryReview #dialogBody{padding:0;display:flex;flex-direction:column;height:min(570px,81vh);overflow:hidden}
+.reviewToolbar,.reviewFilter,.reviewFoot,.reviewPager,.reviewHeading,.evidenceHead{display:flex;align-items:center;gap:10px}
+.reviewToolbar{padding:12px 18px;flex-wrap:wrap;gap:9px}
+.reviewFilter,.reviewSummary,.reviewFoot,.reviewStale{color:var(--soft);font-size:12px}
+.reviewFilter{gap:7px;margin-right:6px}
+.reviewFilter select{color:var(--ink);font:inherit;font-weight:550;background:var(--paper);border:1px solid var(--border);border-radius:5px;padding:6px 8px;cursor:pointer}
+.reviewFilter select:focus-visible,.reviewProvenance summary:focus-visible{outline:2px solid var(--shade);outline-offset:2px}
+.reviewSummary{margin-left:auto;font-variant-numeric:tabular-nums}
+.reviewWarnings:empty{display:none}
+.reviewWarnings{padding:0 18px 10px}
+.reviewColumns{border-block:1px solid var(--rule);display:flex;min-height:0;flex:1}
+.reviewColumns>.blank{align-self:center;margin:auto}
+.reviewRail{flex:0 0 28%;display:flex;flex-direction:column;min-width:0;border-right:1px solid var(--rule);background:var(--sidebar)}
+.reviewList{overflow:auto;flex:1;min-height:0;padding:7px}
+.reviewChoice{display:flex;align-items:stretch;flex-direction:column;padding:13px;gap:5px;width:100%;text-align:left;margin:1px 0}
+.reviewChoice[aria-pressed=true]{background:var(--tint);box-shadow:inset 3px 0 var(--accent)}
+.choiceTitle,.choiceKind{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.choiceTitle{font-weight:590}
+.choiceKind{font-size:11.5px;color:var(--soft)}
+.choiceKind.conflict,.choiceKind.uncertain{color:var(--warn)}
+.choiceKind.changed{color:var(--green)}
+.reviewPager{justify-content:space-between;gap:4px;border-top:1px solid var(--rule);padding:6px 10px}
+.reviewPanel{flex:1;min-width:0;overflow:auto;overflow-wrap:anywhere}
+.reviewDetail{padding:25px 28px 22px}
+.reviewHeading,.evidenceHead{justify-content:space-between}
+.reviewHeading small{text-align:right;max-width:54%}
+.reviewTag{font-size:11.5px;font-weight:600;line-height:1.5;padding:3px 9px;border-radius:5px;background:var(--hover);color:var(--soft)}
+.reviewTag.exception,.reviewTag.change{color:var(--shade);background:var(--tint)}
+.reviewTag.changed{color:var(--green);background:var(--pale)}
+.reviewTag.conflict,.reviewTag.uncertain{color:var(--warn);background:var(--peach)}
+.reviewTitle{font-size:21px;line-height:1.35;letter-spacing:-.035em;font-weight:620;margin:12px 0 6px}
+.reviewReason{color:var(--soft);line-height:1.6}
+.reviewPair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:21px;border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.reviewEvidence{display:flex;flex-direction:column;gap:11px;padding:16px}
+.reviewEvidence+.reviewEvidence{border-left:1px solid var(--rule)}
+.evidenceHead h4{font-size:12px;font-weight:600;margin:0}
+.evidenceHead small,.reviewOrigin{font-size:11.5px}
+.reviewClaim{color:var(--soft);font:12px/1.6 var(--mono)}
+.reviewClaim strong{font-weight:520;color:var(--ink)}
+.reviewQuote{font-size:14px;line-height:1.6;white-space:pre-wrap}
+.reviewOrigin{margin-top:auto;padding-top:4px;color:var(--soft)}
+.reviewProvenance{margin-top:17px;font-size:12px;color:var(--soft)}
+.reviewProvenance summary{width:fit-content;cursor:pointer}
+.reviewProvenance summary:hover{color:var(--ink)}
+.evidenceIDs{display:flex;flex-direction:column;gap:3px;padding-top:11px}
+.evidenceIDs code{color:var(--ink);font-size:11.5px}
+.reviewFoot{padding:12px 18px;gap:7px}
+.reviewFoot svg{width:14px;height:14px}
+@media (max-width:1050px){.reviewDetail{padding:18px}.reviewEvidence{padding:13px}.reviewChoice{padding:11px}}
+@media (max-width:760px){.reviewPair{grid-template-columns:1fr}.reviewEvidence+.reviewEvidence{border-left:none;border-top:1px solid var(--rule)}.reviewToolbar{padding:8px}.reviewSummary{margin-left:0}}
 .command{width:100%;justify-content:flex-start;padding:10px;gap:11px;font-size:13px}
 .command svg{color:var(--soft)}
 #notice{position:fixed;left:50%;bottom:48px;transform:translateX(-50%);z-index:10;max-width:500px;padding:11px 16px;color:var(--paper);background:var(--button);font-size:12.5px;border-radius:8px;box-shadow:var(--shadow);pointer-events:none}

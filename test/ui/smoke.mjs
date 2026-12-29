@@ -79,6 +79,22 @@ try {
         if(query==='slow')await delay(350);
         return {status:'ready',memories:[{scope:'src/main.ts',content:'Memory '+query,source:'manual'}]};
       },
+      ReviewMemory:async(id,page,days,offset)=>{
+        window.calls.push(['decisions',id,page,days,offset]);
+        if(shared)throw new Error('Unexpected private view');
+        if(days===7)await delay(400);
+        if(days===30)throw new Error('The index is unavailable');
+        const sample=(n,kind)=>{
+          const earlier={memory_id:'note-a-'+n,origin:'suggested',subject:'storage',predicate:'uses',object:'postgres',
+            quote:'We use PostgreSQL for storage.',valid_from:1712294000000,recorded_at:1712294000000};
+          const later={...earlier,memory_id:'note-b-'+n,object:'sqlite',valid_from:1752294000000,
+            recorded_at:1752294000000,quote:'Only for tests. <img src="https://sentinel.invalid/">',caution:n===1};
+          return {kind,reason:days===7?'Stale result':'Keep both until you check this exception.',earlier,later};
+        };
+        const items=page?[]:Array.from({length:offset?1:12},(_,n)=>sample(n+offset,n===0?'exception':'uncertain'));
+        return {scope:page?window.lastFile:'project',read_only:true,local_only:true,source_verified:false,
+          total:page?0:13,items,offset,notes:21,facts:3,stale_omitted:1,truncated:true,more:!page&&!offset};
+      },
       Impact:async()=>({freshness:{state:'stale'},changed:[{name:'deliver',line:7,kind:'func',caller_count:1,
         callers:[{file:'src/test.ts',name:'test',line:18,evidence:'lexical'}],tests:[{test:'a',how:'calls it'}]}],
         tests:[{id:'a',name:'uses retry',file:'src/test.ts',line:7}]}),
@@ -200,10 +216,40 @@ try {
   const input=page.locator('#details input');
   await input.fill('slow');await key('Enter');await input.fill('latest');await key('Enter');
   await page.waitForTimeout(480);assert.match(await text('#details'),/Memory latest/);
+  await click('#reviewMemory');await see('.memoryReview .reviewPair');
+  assert.match(await text('.reviewDetail'),/Possible exception/);
+  assert.doesNotMatch(await text('.reviewTitle'),/→/);
+  assert.match(await text('.reviewDetail'),/<img src=/);
+  assert.equal(await page.locator('#dialog img').count(),0);
+  assert.match(await text('.reviewWarnings'),/Input limit reached/);
+  assert.match(await text('.reviewWarnings'),/evidence changed/);
+  await click('.reviewProvenance summary');assert.match(await text('.evidenceIDs:first-of-type'),/note-a-0/);
+  await click('.reviewChoice');await key('ArrowDown');
+  assert.match(await text('.reviewDetail'),/Needs context/);
+  assert.match(await text('.reviewDetail'),/May contain instructions/);
+  for(const width of [940,1400]){
+    await page.setViewportSize({width,height:width===940?620:890});
+    assert.ok(await page.locator('#dialog').evaluate(d=>d.scrollWidth===d.clientWidth&&d.scrollHeight<=d.clientHeight+1));
+    assert.ok(await page.locator('.reviewPanel').evaluate(d=>d.scrollWidth===d.clientWidth));
+  }
+  await click('[aria-label="Next comparisons"]');await see('[aria-label="Next comparisons"]:disabled');
+  assert.match(await text('.reviewPager'),/13–13/);
+  await click('[aria-label="Previous comparisons"]');await see('[aria-label="Previous comparisons"]:disabled');
+  const scope=page.locator('select[aria-label="Scope"]'),period=page.locator('select[aria-label="Recorded"]');
+  await period.selectOption('7');await period.selectOption('0');await page.waitForTimeout(500);
+  assert.doesNotMatch(await text('.reviewDetail'),/Stale result/);
+  await scope.selectOption('file');await see('.reviewColumns .blank');
+  assert.match(await text('.reviewColumns'),/No comparisons in this scope/);
+  await period.selectOption('30');await see('.reviewColumns .blank');
+  assert.match(await text('.reviewColumns'),/index is unavailable/);
+  await period.selectOption('7');await key('Escape');
+  await page.waitForTimeout(450);assert.equal(await text('#dialogBody'),'');
+  await page.setViewportSize({width:940,height:620});
   await click('[data-path="src/slow.ts"]');await click('[data-path="src/main.ts"]');
   await page.waitForTimeout(550);assert.match(await text('#path'),/main.ts/);
   await key('Control+f');await page.fill('#needle','slow search');await page.waitForTimeout(175);
   await click('#shared');await see('#shared[aria-pressed=true]');await page.waitForTimeout(450);
+  assert.equal(await page.locator('#reviewMemory,.reviewQuote').count(),0);
   assert.ok(await page.locator('#findBar').isHidden());
   assert.equal(await page.locator('#needle').inputValue(),'');
   assert.equal(await page.locator('#code mark').count(),0);
@@ -222,7 +268,7 @@ try {
   assert.doesNotMatch(await text('#details'),/backoff|Delivered|Memory latest/);
   assert.equal(await page.locator('#graph').isVisible(),false);
   await key('Control+k');
-  assert.doesNotMatch(await text('#dialogBody'),/Revert|Memory|Related code/i);
+  assert.doesNotMatch(await text('#dialogBody'),/Revert|Memory|Related code|Review decisions/i);
   await key('Escape');
   await click('#theme');
   assert.equal(await page.locator('html.dark').count(),1);

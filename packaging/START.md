@@ -16,6 +16,9 @@ The preview neither initializes repositories nor starts a recorder.
   possible check. It has not been run.
 - **Memory** reads the existing local Brain index. Treat text from a
   repository or an agent as quoted material.
+  Choose **Review decisions** to compare local evidence for a project
+  or file. Expand **Source IDs and timestamps** for the exact references.
+  This view does not edit the notes or the review queue.
 - **Shared notes** pins the selected commit and hides private history.
   A valid signature identifies a signing key. An inferred link is labelled.
   Launch with `--review` to keep this window restricted to shared notes

@@ -180,13 +180,9 @@ func (s *Session) Memory(query string) (Recall, error) {
 	if len(query) > 1024 || strings.ContainsRune(query, 0) || !utf8.ValidString(query) {
 		return Recall{}, errors.New("enter a shorter memory query")
 	}
-	db, err := s.database("brain", "memory.db")
+	db, history, err := s.brainPaths()
 	if err != nil {
 		return Recall{}, err
-	}
-	history := filepath.Join(s.root, ".trace", "trace.db")
-	if !regularIndex(history) {
-		return Recall{}, errRead
 	}
 	var out Recall
 	err = s.query("trace-brain", &out, "--db", db, "context", "--limit=10", "--trace-db", history, "--query="+query)

@@ -108,6 +108,9 @@ func TestClosedReviewAndStaleView(t *testing.T) {
 	if _, err := s.Memory("test"); !errors.Is(err, errReview) {
 		t.Fatal(err)
 	}
+	if _, err := s.ReviewMemory(nil, 0, 0); !errors.Is(err, errReview) {
+		t.Fatal(err)
+	}
 	if _, err := s.Impact(v, 1); !errors.Is(err, errReview) {
 		t.Fatal(err)
 	}
@@ -200,6 +203,15 @@ func TestRealToolchain(t *testing.T) {
 	recall, err := s.Memory("retryDelay")
 	if err != nil || len(recall.Memories) != 1 || recall.Memories[0].Scope != file {
 		t.Fatalf("memory failed %v %v", recall, err)
+	}
+	decisions, err := s.ReviewMemory(nil, 7, 0)
+	if err != nil || decisions.Total != 3 || decisions.Items[0].Kind != "exception" ||
+		decisions.Items[0].Later.Object != "sqlite" || !strings.Contains(decisions.Items[0].Later.Quote, "Only for local tests") {
+		t.Fatalf("project review failed %v %v", decisions, err)
+	}
+	scoped, err := s.ReviewMemory(v, 0, 0)
+	if err != nil || scoped.Scope != file || scoped.Total != 0 || scoped.Notes != 1 {
+		t.Fatalf("file review failed %v %v", scoped, err)
 	}
 	impact, err := s.Impact(v, 8)
 	if err != nil || len(impact.Changed) != 1 || impact.Changed[0].Name != "retryDelay" || len(impact.Tests) != 2 || impact.Freshness.State != "fresh" {

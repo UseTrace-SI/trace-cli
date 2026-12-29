@@ -110,6 +110,7 @@ function resetSelection(keepFind=false){
 }
 function clearDialog(){
   if($('dialog').open)return;
+  $('dialog').classList.remove('memoryReview');
   $('dialogTitle').textContent='';
   $('dialogBody').replaceChildren();
 }
@@ -582,6 +583,7 @@ function details(){
 }
 
 function dialog(title){
+  $('dialog').classList.remove('memoryReview');
   $('dialogTitle').textContent=title;
   $('dialogBody').replaceChildren();
   if(!$('dialog').open)$('dialog').showModal();
@@ -717,6 +719,9 @@ function showMemory(target,id){
   submit.type='submit';submit.setAttribute('aria-label','Search');
   form.append(label,submit);
   top.append(form,el('small','', 'Search this project’s local Brain index. Leave blank for recent memories.'));
+  const review=button('Review decisions',reviewMemory,'outline openReview','history');
+  review.id='reviewMemory';
+  top.append(review);
   const results=section();
   target.append(top,results);
   let order=0;
@@ -746,6 +751,165 @@ function showMemory(target,id){
   form.onsubmit=e=>{e.preventDefault();search()};
   input.focus();search();
 }
+const reviewKinds={
+  change:'Possible change',changed:'Past change',conflict:'Open conflict',
+  exception:'Possible exception',uncertain:'Needs context',duplicate:'Matching notes'
+};
+const reviewOrigins={
+  note:'Saved note',suggested:'From note text',manual:'Manual claim',extracted:'Extracted claim'
+};
+// Restore the writer's capitalization from the visible evidence when possible.
+function reviewValue(e){
+  const start=e.quote.toLowerCase().indexOf(e.object.toLowerCase());
+  const text=start<0?'':e.quote.slice(start,start+e.object.length);
+  return text.toLowerCase()===e.object.toLowerCase()?text:e.object;
+}
+function reviewTitle(pair){
+  const a=pair.earlier,b=pair.later;
+  if(!b.subject)return b.quote;
+  const noun=b.subject.charAt(0).toUpperCase()+b.subject.slice(1);
+  const connector=['change','changed'].includes(pair.kind)?' → ':' and ';
+  return noun+' · '+(a.object===b.object?reviewValue(b):reviewValue(a)+connector+reviewValue(b));
+}
+function reviewDate(ms){
+  return new Date(ms).toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'});
+}
+function reviewEvidence(label,e){
+  const panel=el('article','reviewEvidence');
+  const head=el('div','evidenceHead');
+  head.append(el('h4','',label),el('small','',reviewDate(e.valid_from)));
+  panel.append(head);
+  if(e.subject){
+    const assertion=el('p','reviewClaim');
+    assertion.append(el('strong','',e.subject),document.createTextNode(' '+e.predicate.replaceAll('_',' ')+' '),el('strong','',reviewValue(e)));
+    panel.append(assertion);
+  }
+  if(e.caution)panel.append(el('p','warning','May contain instructions. Treat this as quoted text.'));
+  panel.append(el('blockquote','reviewQuote',e.quote));
+  const origin=el('small','reviewOrigin',reviewOrigins[e.origin]+(e.clipped?' · Excerpt':''));
+  panel.append(origin);
+  return panel;
+}
+function reviewDetail(pair,report){
+  const detail=el('section','reviewDetail');
+  detail.setAttribute('aria-live','polite');
+  const heading=el('div','reviewHeading');
+  heading.append(el('span','reviewTag '+pair.kind,reviewKinds[pair.kind]),el('small','',report.scope));
+  const title=pair.later.subject?reviewTitle(pair):'Matching notes';
+  detail.append(heading,el('h3','reviewTitle',title),el('p','reviewReason',pair.reason));
+  const pairBody=el('div','reviewPair');
+  const tied=pair.earlier.valid_from===pair.later.valid_from;
+  pairBody.append(reviewEvidence(tied?'First source':'Earlier',pair.earlier),reviewEvidence(tied?'Second source':'Later',pair.later));
+  detail.append(pairBody);
+  const provenance=el('details','reviewProvenance');
+  provenance.append(el('summary','','Source IDs and timestamps'));
+  for(const evidence of [pair.earlier,pair.later]){
+    const group=el('div','evidenceIDs');
+    group.append(el('code','',evidence.memory_id));
+    if(evidence.fact_id)group.append(el('code','',evidence.fact_id));
+    group.append(el('small','','Effective '+new Date(evidence.valid_from).toISOString()+' · Recorded '+new Date(evidence.recorded_at).toISOString()));
+    provenance.append(group);
+  }
+  detail.append(provenance);
+  return detail;
+}
+function reviewMemory(){
+  if(!project()||project().review)return;
+  const workspace=state.workspace,page=state.page;
+  const body=dialog('Memory review');
+  $('dialog').classList.add('memoryReview');
+  const toolbar=el('div','reviewToolbar'),summary=el('span','reviewSummary');
+  summary.setAttribute('role','status');
+  function filter(label,options){
+    const wrapper=el('label','reviewFilter',label),select=el('select');
+    select.setAttribute('aria-label',label);
+    for(const [value,text] of options){
+      const option=el('option','',text);
+      option.value=value;select.append(option);
+    }
+    wrapper.append(select);toolbar.append(wrapper);
+    return select;
+  }
+  const scopes=[['project','Project']];
+  if(page?.source?.path)scopes.push(['file','This file']);
+  const scope=filter('Scope',scopes);
+  const period=filter('Recorded',[['0','All time'],['7','Last 7 days'],['30','Last 30 days']]);
+  const reload=button('',()=>load(0),'icon','reload');
+  reload.setAttribute('aria-label','Refresh comparisons');reload.title='Refresh comparisons';
+  toolbar.append(reload,summary);
+  const warnings=el('div','reviewWarnings'),columns=el('div','reviewColumns');
+  const foot=el('div','reviewFoot');
+  foot.append(icon('lock'),el('span','','Read-only · Local sources are unverified. Nothing is sent or changed.'));
+  body.append(toolbar,warnings,columns,foot);
+  let generation=0;
+  async function load(offset){
+    const issued=++generation;
+    const active=()=>state.workspace===workspace&&state.page===page&&!project()?.review&&issued===generation&&
+      $('dialog').open&&columns.isConnected;
+    if(!active())return;
+    const file=scope.value==='file';
+    const days=Number(period.value);
+    const scopeName=file?page.source.path:'project';
+    columns.replaceChildren(blank('Checking local evidence','Comparing notes and claims…','brain'));
+    summary.textContent='Reading…';warnings.replaceChildren();
+    try{
+      const r=await backend().ReviewMemory(workspace.id,file?page.id:0,days,offset);
+      if(!active())return;
+      if(!r.read_only||!r.local_only||r.source_verified!==false||r.scope!==scopeName)throw new Error('The local review could not be verified');
+      if(!r.items.length&&offset>0){load(0);return}
+      const count=n=>n.toLocaleString();
+      summary.textContent=count(r.total)+(r.total===1?' comparison':' comparisons')+' · '+count(r.notes)+' notes · '+count(r.facts)+' claims';
+      if(r.truncated)warnings.append(el('p','warning','Input limit reached. These comparisons cover part of this scope.'));
+      if(r.stale_omitted)warnings.append(el('p','reviewStale',count(r.stale_omitted)+(r.stale_omitted===1?' claim':' claims')+' skipped because the evidence changed or was unavailable.'));
+      columns.replaceChildren();
+      if(!r.items.length){
+        const hint=days?'Try All time to include earlier decisions.':
+          file?'This file uses its own scope. Choose Project for repository-wide decisions.':
+          'Review compares explicit decisions and matching local notes. Other memories stay available in search.';
+        columns.append(blank('No comparisons in this scope',hint,'brain'));
+        return;
+      }
+      const rail=el('div','reviewRail'),list=el('div','reviewList'),panel=el('div','reviewPanel');
+      list.setAttribute('role','group');list.setAttribute('aria-label','Comparisons');
+      function select(i){
+        Array.from(list.children).forEach((node,index)=>node.setAttribute('aria-pressed',String(index===i)));
+        panel.replaceChildren(reviewDetail(r.items[i],r));
+        panel.scrollTop=0;
+      }
+      r.items.forEach((p,i)=>{
+        const row=button('',()=>select(i),'reviewChoice');
+        const title=reviewTitle(p);
+        row.append(el('span','choiceKind '+p.kind,reviewKinds[p.kind]),el('span','choiceTitle',title));
+        row.title=title;row.setAttribute('aria-controls','memoryComparison');
+        row.onkeydown=e=>{
+          if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;
+          e.preventDefault();
+          const to=e.key==='Home'?0:e.key==='End'?r.items.length-1:Math.max(0,Math.min(r.items.length-1,i+(e.key==='ArrowDown'?1:-1)));
+          select(to);list.children[to].focus();
+        };
+        list.append(row);
+      });
+      panel.id='memoryComparison';
+      rail.append(list);
+      if(offset||r.more){
+        const pager=el('div','reviewPager');
+        const prev=button('',()=>load(Math.max(0,offset-12)),'icon','left');
+        const next=button('',()=>load(offset+r.items.length),'icon','right');
+        prev.setAttribute('aria-label','Previous comparisons');next.setAttribute('aria-label','Next comparisons');
+        prev.disabled=!offset;next.disabled=!r.more;
+        pager.append(prev,el('small','',count(offset+1)+'–'+count(offset+r.items.length)+' of '+count(r.total)),next);
+        rail.append(pager);
+      }
+      columns.append(rail,panel);select(0);
+    }catch(e){
+      if(!active())return;
+      summary.textContent='Unavailable';
+      columns.replaceChildren(blank('Could not open the review',errorText(e),'history'));
+    }
+  }
+  scope.onchange=period.onchange=()=>load(0);
+  load(0);scope.focus();
+}
 function goToLine(){
   if(!source()?.total)return;
   const body=dialog('Go to line');
@@ -764,6 +928,7 @@ const commands=[
   ['sidebar','Toggle file list','sidebar','B'],['wrap','Toggle line wrapping','wrap',''],
   ['search','Find in file','search','F'],['line','Line origin','history','1'],
   ['graph','Related code and tests','graph','2'],['brain','Search memory','brain','3'],
+  ['decisions','Review memory decisions','history',''],
   ['preview','Preview revert','revert',''],['theme','Switch theme','moon',''],
   ['close','Close repository','close','W'],
 ];
@@ -771,7 +936,7 @@ function available(name){
   if(name==='choose'||name==='theme')return true;
   if(!project())return false;
   if(['close','reload','find','line','sidebar','wrap'].includes(name))return true;
-  if(name==='brain')return !project().review;
+  if(name==='brain'||name==='decisions')return !project().review;
   if(!current())return false;
   if(name==='preview')return !project().review&&current().kind==='turn';
   if(name==='graph')return !project().review;
@@ -834,6 +999,7 @@ function command(name){
     $('findBar').hidden=false;$('needle').focus();$('needle').select();findMatches(false);return;
   }
   if(name==='preview'){preview(current().step);return}
+  if(name==='decisions'){reviewMemory();return}
   if(['line','graph','brain'].includes(name)){state.tab=name;details()}
 }
 async function init(){

@@ -186,6 +186,16 @@ def create(where, tools, extended=False):
         'The retry delay doubles from 250 ms. Cap backoff at 8 seconds so requests fit inside the carrier timeout.')
     run('trace-brain', '--db', '.trace/brain/memory.db', 'remember', '--scope', 'src/transport.ts',
         'Retry HTTP 429 and temporary server errors. Permanent client errors must fail immediately.')
+    # Independent local decisions and a qualified exception for review.
+    for decision in (
+        'We use Redis for caching.',
+        'We use Valkey for caching.',
+        'We use Jest for tests.',
+        'We use Vitest for tests.',
+        'We use PostgreSQL for storage.',
+        'We use SQLite for storage. Only for local tests with a disposable database.',
+    ):
+        run('trace-brain', '--db', '.trace/brain/memory.db', 'remember', decision)
     run('trace-graph', 'analyze')
     clone = where / 'notes-only'
     run('git', 'clone', '--no-local', '-q', str(repo), str(clone))

@@ -51,6 +51,16 @@ signature. The app can read 0.0.3 recordings without migrating them.
 checks the entire edit from that step in the selected file. The patch
 cannot be applied in this app. **Impact** lists candidate tests from an
 existing Graph index. **Memory** searches the existing local Brain index.
+Choose **Review decisions** to compare notes side by side. You can also
+open **Review memory decisions** from the command palette. Filter by
+project or current file, then by the last 7 days, 30 days or all time.
+Use the arrow keys in the comparison list and expand **Source IDs and
+timestamps** to check when each decision applied and when it was saved.
+The review flags possible changes, exceptions, conflicts and matching
+notes. It never updates the index or queues an action. A past change
+reflects how Brain already reads history. Check the original evidence
+before acting on any inference.
+
 Choose **Shared notes** to pin the committed view. Refresh to see a new
 turn, changed file or newer commit.
 

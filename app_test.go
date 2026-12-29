@@ -27,6 +27,16 @@ func TestSearchAcrossPages(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if _, err := a.ReviewMemory(ws.ID+1, 0, 0, 0); !errors.Is(err, errChanged) {
+				t.Fatalf("stale workspace accepted %v", err)
+			}
+			if _, err := a.ReviewMemory(ws.ID, page.ID+1, 0, 0); !errors.Is(err, errChanged) {
+				t.Fatalf("stale page accepted %v", err)
+			}
+			review, err := a.ReviewMemory(ws.ID, 0, 30, 0)
+			if ws.Project.Review && err == nil || !ws.Project.Review && (err != nil || review.Total != 3) {
+				t.Fatalf("unexpected review %v %v", review, err)
+			}
 			matches, err := a.Find(ws.ID, page.ID, "HOLDOFF", false)
 			if err != nil || len(matches) != 3 || matches[0] > 100 || matches[2] <= 200 || matches[1]-matches[0] != 100 || matches[2]-matches[1] != 100 {
 				t.Fatalf("search across pages: %v %v", matches, err)

@@ -15,6 +15,11 @@ clone with existing Trace notes, choose **Review shared notes**. Click
 a line to see its origin, preview the corresponding change or look for
 tests and memories in existing indexes. Preview does not apply changes.
 
+Open **Memory → Review decisions** to compare project or file decisions
+against their earlier evidence. Choose a date range and expand **Source
+IDs and timestamps** to inspect the references. This view is local and
+read-only. Shared notes mode keeps private memories hidden.
+
 | Keys | Action |
 |---|---|
 | ⌘O or ⌘W | Open or close a repository |
