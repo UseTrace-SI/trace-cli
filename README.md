@@ -152,7 +152,9 @@ conflicts with later edits. The browser leaves your files alone.
 
 For a teammate's [shared notes](#share-attribution-with-your-team), use
 `trace dashboard --review` to inspect committed lines and signatures
-without opening your own sessions. See [line history](docs/cli.md#line-history).
+without opening your own sessions. A connected local inspector can
+search the whole redacted file in either view and jump to a matching
+line. See [line history](docs/cli.md#line-history).
 
 In VS Code, the optional [Trace Line History extension](editors/vscode/README.md)
 opens the same evidence beside your code. Build it from source and choose

@@ -81,7 +81,14 @@ func dashboardLineRoutes(api *http.ServeMux, e *engine.Engine, token string) {
 	inspect := func(w http.ResponseWriter, r *http.Request) {
 		q, err := url.ParseQuery(r.URL.RawQuery)
 		preview := r.URL.Path == "/api/line-preview"
-		if err != nil || !validLineQuery(q, preview) {
+		var search dashboardSearch
+		var ok bool
+		if r.URL.Path == dashboardSearchPath {
+			search, ok = parseDashboardSearch(r, q, false)
+		} else {
+			ok = validLineQuery(q, preview)
+		}
+		if err != nil || !ok {
 			http.Error(w, "invalid line selection", http.StatusBadRequest)
 			return
 		}
@@ -94,6 +101,20 @@ func dashboardLineRoutes(api *http.ServeMux, e *engine.Engine, token string) {
 		path, ok := dashboardRecordedFile(r.Context(), e, q.Get("path"))
 		if !ok {
 			http.Error(w, "file unavailable", http.StatusNotFound)
+			return
+		}
+		if search.needle != "" {
+			data, err := dashboardFileText(e.Root, path)
+			switch {
+			case errors.Is(err, errDashboardText):
+				http.Error(w, "expected UTF-8 text up to 1 MiB", http.StatusUnprocessableEntity)
+			case err != nil:
+				http.Error(w, "file unavailable", http.StatusNotFound)
+			case dashboardContentVersion(token, path, data) != q.Get("version"):
+				http.Error(w, "file changed", http.StatusConflict)
+			default:
+				search.serve(w, r, e, data)
+			}
 			return
 		}
 		if preview {
@@ -118,6 +139,7 @@ func dashboardLineRoutes(api *http.ServeMux, e *engine.Engine, token string) {
 	}
 	api.HandleFunc("/api/lines", inspect)
 	api.HandleFunc("/api/line-preview", inspect)
+	api.HandleFunc(dashboardSearchPath, inspect)
 }
 
 func validLineQuery(q url.Values, preview bool) bool {
@@ -274,8 +296,7 @@ func readDashboardSource(ctx context.Context, e *engine.Engine, path string, lin
 	if err != nil {
 		return out, err
 	}
-	sum := sha256.Sum256([]byte(data))
-	out.Version = dashboardVersion(token, path, hex.EncodeToString(sum[:]))
+	out.Version = dashboardContentVersion(token, path, data)
 	tx, err := e.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return out, err
@@ -319,11 +340,9 @@ func (out *dashboardSource) renderLines(e *engine.Engine, data string, numbers [
 		return nil
 	}
 	start := numbers[0]
-	// Redact the complete blob before selecting the page. A private block
-	// can cross both the page boundary and the lines of a later patch.
-	masked := e.Redactor.LineText(data)
-	if strings.Count(masked, "\n") != strings.Count(data, "\n") {
-		return errDashboardText
+	masked, err := dashboardMasked(e, data)
+	if err != nil {
+		return err
 	}
 	for i := 1; i < start; i++ {
 		_, masked, _ = strings.Cut(masked, "\n")
@@ -331,7 +350,7 @@ func (out *dashboardSource) renderLines(e *engine.Engine, data string, numbers [
 	for i, n := range numbers {
 		var code string
 		code, masked, _ = strings.Cut(masked, "\n")
-		row := dashboardLine{Number: n, Text: textutil.Printable(strings.TrimSuffix(code, "\r")), Kind: "unknown", Confidence: attribution.Uncertain}
+		row := dashboardLine{Number: n, Text: dashboardDisplayLine(code), Kind: "unknown", Confidence: attribution.Uncertain}
 		row.describe(e, origins[i])
 		out.Lines = append(out.Lines, row)
 	}
@@ -386,4 +405,14 @@ func (line *dashboardLine) describe(e *engine.Engine, o attribution.Origin) {
 	for _, rewrite := range o.Rewrites {
 		line.Rewrites = append(line.Rewrites, textutil.Truncate(textutil.Printable(e.Redactor.Text(rewrite.Kind)), 32))
 	}
+}
+
+func dashboardMasked(e *engine.Engine, data string) (string, error) {
+	// Redact the complete blob before selecting the page. A private block
+	// can cross both the page boundary and the lines of a later patch.
+	masked := e.Redactor.LineText(data)
+	if strings.Count(masked, "\n") != strings.Count(data, "\n") {
+		return "", errDashboardText
+	}
+	return masked, nil
 }

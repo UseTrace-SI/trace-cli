@@ -475,6 +475,20 @@ is the current working file, even when you opened an older handoff. Use
 **Go**, the arrow keys, Home or End to move between lines. A page contains
 up to 100 lines. Both views support regular UTF-8 text files up to 1 MiB.
 
+A connected inspector can search the selected file across pages through
+`GET /api/line-search`. The same path checks, full-file redaction and
+display filtering apply to both views. The result is an ordered JSON
+array of matching line numbers. Each line appears once. Search excludes
+prompts, notes and hidden content.
+
+Use the same `path` as the open page. In the working view include the
+page’s `version` and refresh on HTTP 409. Shared review always uses the
+launch commit and rejects a version. Supply one `X-Trace-Find` header
+with the single-line literal encoded as unpadded Base64url (1 to 2,048
+UTF-8 bytes before encoding). The header keeps the search term out of
+URLs. Use `case=1` for exact case. The default compares lowercase text.
+Only authenticated local dashboard requests can use this endpoint.
+
 When a turn matches, Trace shows the agent, a short request, the model
 when recorded and the [evidence for the match](attribution-limits.md).
 A normalized match ignores formatting. An inferred match needs more

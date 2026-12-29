@@ -159,9 +159,16 @@ func (m dashboardReview) routes(src *explain.Source, policy string) http.Handler
 		writeDashboardJSON(w, meta)
 	})
 	slot := make(chan struct{}, 1)
-	api.HandleFunc("/api/lines", func(w http.ResponseWriter, r *http.Request) {
+	inspect := func(w http.ResponseWriter, r *http.Request) {
 		q, err := url.ParseQuery(r.URL.RawQuery)
-		if err != nil || !validLineQuery(q, false) {
+		var search dashboardSearch
+		var ok bool
+		if r.URL.Path == dashboardSearchPath {
+			search, ok = parseDashboardSearch(r, q, true)
+		} else {
+			ok = validLineQuery(q, false)
+		}
+		if err != nil || !ok {
 			http.Error(w, "invalid line selection", http.StatusBadRequest)
 			return
 		}
@@ -192,6 +199,10 @@ func (m dashboardReview) routes(src *explain.Source, policy string) http.Handler
 			http.Error(w, "expected UTF-8 text up to 1 MiB", http.StatusUnprocessableEntity)
 			return
 		}
+		if search.needle != "" {
+			search.serve(w, r, src.Engine, string(data))
+			return
+		}
 		line, _ := strconv.Atoi(q.Get("line"))
 		file, numbers, err := dashboardLinePage(path, string(data), max(1, line))
 		if err != nil {
@@ -204,6 +215,8 @@ func (m dashboardReview) routes(src *explain.Source, policy string) http.Handler
 			return
 		}
 		writeDashboardJSON(w, file)
-	})
+	}
+	api.HandleFunc("/api/lines", inspect)
+	api.HandleFunc(dashboardSearchPath, inspect)
 	return api
 }

@@ -11,6 +11,10 @@ flags and file formats.
 
 ### Added
 
+- **Find lines across a file.** The local dashboard can return matching
+  line numbers for an inspector without fetching every attribution page.
+  It searches the same redacted text that appears in line history.
+
 - **Keep attribution on GitHub squash merges.** `trace notes github`
   previews the workflow. `--write` creates it locally. The action checks the
   target commit and bot signature, reports missing source notes, retries

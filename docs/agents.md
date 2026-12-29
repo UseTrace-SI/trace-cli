@@ -24,6 +24,8 @@ open the matching step before sharing a brief with another agent. A
 revert preview covers that step's edit to the selected file. For committed
 code shared by a teammate, `trace dashboard --review` reads local Git
 notes without opening personal conversations or starting an agent.
+An inspector using the dashboard’s file search receives matching line
+numbers from the redacted file. The search excludes requests and notes.
 In VS Code the optional [line inspector](../editors/vscode/README.md)
 offers both views. It never starts a coding agent or sends it a handoff.
 
