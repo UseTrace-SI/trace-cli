@@ -206,7 +206,8 @@ func TestRealToolchain(t *testing.T) {
 	}
 	decisions, err := s.ReviewMemory(nil, 7, 0)
 	if err != nil || decisions.Total != 3 || decisions.Items[0].Kind != "exception" ||
-		decisions.Items[0].Later.Object != "sqlite" || !strings.Contains(decisions.Items[0].Later.Quote, "Only for local tests") {
+		decisions.Items[0].Later.Object != "sqlite" || !strings.Contains(decisions.Items[0].Later.Quote, "Only for local tests") ||
+		decisions.Items[1].Earlier.Object != "jest" || decisions.Items[1].Later.Object != "vitest" {
 		t.Fatalf("project review failed %v %v", decisions, err)
 	}
 	scoped, err := s.ReviewMemory(v, 0, 0)

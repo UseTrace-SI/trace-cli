@@ -191,7 +191,7 @@ def create(where, tools, extended=False):
         'We use Redis for caching.',
         'We use Valkey for caching.',
         'We use Jest for tests.',
-        'We use Vitest for tests.',
+        'We switched from Jest to Vitest for tests.',
         'We use PostgreSQL for storage.',
         'We use SQLite for storage. Only for local tests with a disposable database.',
     ):
