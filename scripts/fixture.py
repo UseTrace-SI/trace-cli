@@ -147,11 +147,12 @@ def create(where, tools, extended=False):
     write('src/delivery.ts', ORIGINAL)
     write('src/transport.ts', TRANSPORT)
     write('src/types.ts', TYPES)
-    write('test/delivery.test.ts', TEST)
+    write('test/delivery.test.ts', TEST.replace("from 'vitest'", "from '@jest/globals'"))
     run('git', 'add', '.gitignore', '.trace-keys', 'src', 'test')
     run('git', 'commit', '-qm', 'Start a local parcel service')
     run('git', 'switch', '-qc', 'feat/retry-policy')
     run('trace', 'init', '--agent', 'claude-code')
+    run('trace-brain', '--db', '.trace/brain/memory.db', 'remember', 'We use Jest for tests.')
     try:
         hook('SessionStart')
         turn(1, 'Retry rate-limited deliveries and record the optional tracking carrier.',
@@ -159,8 +160,8 @@ def create(where, tools, extended=False):
                  'src/transport.ts': TRANSPORT.replace('response.status >= 500',
                                                       'response.status === 429 || response.status >= 500'),
                  'src/types.ts': TYPES.replace('  trackingId:', '  carrier?: string\n  trackingId:')})
-        turn(2, 'Cover the retry delay when a delivery has failed twice.',
-             'Added a test for the third delay.', {
+        turn(2, 'Switch the delivery tests to Vitest and cover the third retry.',
+             'We use Vitest for tests. Added a test for the third delay.', {
                  'test/delivery.test.ts': TEST + "\ntest('third retry waits one second', () => {\n  expect(retryDelay(2)).toBe(1000)\n})\n"
                  + (search_cases() if extended else "")})
         updated = ORIGINAL.replace('  return BASE_DELAY_MS\n',
@@ -178,6 +179,17 @@ def create(where, tools, extended=False):
         run('git', 'add', 'src', 'test')
         run('git', 'commit', '-qm', 'Add capped retries for rate-limited parcel requests')
         wait(lambda: bool(json.loads(run('trace', 'blame', 'src/delivery.ts', '--json'))['lines'][7].get('commit')))
+        # The line used in the decision example really changes in this
+        # commit. Its attribution and import history must agree with Git.
+        test_file = 'test/delivery.test.ts'
+        expected = run('git', 'rev-parse', 'HEAD').strip()
+        if (run('git', 'show', 'HEAD:'+test_file).splitlines()[0] != TEST.splitlines()[0]
+                or "from '@jest/globals'" not in run('git', 'show', 'HEAD^:'+test_file).splitlines()[0]):
+            raise RuntimeError('Test import change missing from Git')
+        def recorded_test_line():
+            row = json.loads(run('trace', 'blame', test_file, '--json'))['lines'][0]
+            return row.get('step') == 2 and row.get('confidence') == 'exact' and row.get('commit') == expected
+        wait(recorded_test_line)
         run('trace', 'notes', 'write', '--rev', 'main..HEAD')
     finally:
         run('trace', 'daemon', 'stop')
@@ -186,14 +198,15 @@ def create(where, tools, extended=False):
         'The retry delay doubles from 250 ms. Cap backoff at 8 seconds so requests fit inside the carrier timeout.')
     run('trace-brain', '--db', '.trace/brain/memory.db', 'remember', '--scope', 'src/transport.ts',
         'Retry HTTP 429 and temporary server errors. Permanent client errors must fail immediately.')
-    # Independent local decisions and a qualified exception for review.
+    # Import the actual recorded switch. The other pairs are standalone
+    # notes, including a proposal and an exception with no code link.
+    run('trace-brain', '--db', '.trace/brain/memory.db', 'refresh',
+        '--trace-db', str(repo/'.trace/trace.db'))
     for decision in (
         'We use Redis for caching.',
         'We use Valkey for caching.',
         'Our code formatter is Black.',
         'Please use Ruff instead of Black for code formatting.',
-        'We use Jest for tests.',
-        'We switched from Jest to Vitest for tests.',
         'We use PostgreSQL for storage.',
         'We use SQLite for storage. Only for local tests with a disposable database.',
     ):

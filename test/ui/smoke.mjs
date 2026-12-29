@@ -57,7 +57,7 @@ try {
             signature:'valid',contributor:'ai',inferred:number!==2&&number!==4,
             carried_from:[2,3].includes(number)?'83fe12ba'.repeat(5):''
           }};
-          if(number===8)return {number,text,kind:'turn',agent:'codex',step:1,request:'Use <b>backoff</b> for delivery',confidence:'exact'};
+          if(number===8)return {number,text,kind:'turn',agent:'codex',step:1,commit:'abc123ef'.repeat(5),request:'Use <b>backoff</b> for delivery',confidence:'exact'};
           return {number,text,kind:number===4?'human':'baseline',confidence:'exact'};
         });
         window.lastFile=path;
@@ -89,13 +89,24 @@ try {
             quote:'We use PostgreSQL for storage.',valid_from:1712294000000,recorded_at:1712294000000};
           const later={...earlier,memory_id:'note-b-'+n,object:'sqlite',valid_from:1752294000000,
             recorded_at:1752294000000,quote:'Only for tests. <img src="https://sentinel.invalid/">',caution:n===1};
+          if(n===0)Object.assign(later,{origin:'extracted',fact_id:'fact-1'});
           if(n===2)return {kind:'change',reason:'The later note requests a replacement.',earlier,
             later:{...later,requested:true,quote:'Replace Postgres with SQLite for storage.'}};
           return {kind,reason:days===7?'Stale result':'Keep both until you check this exception.',earlier,later};
         };
         const items=page?[]:Array.from({length:offset?1:12},(_,n)=>sample(n+offset,n===0?'exception':'uncertain'));
-        return {scope:page?window.lastFile:'project',read_only:true,local_only:true,source_verified:false,
+        return {review_id:12,scope:page?window.lastFile:'project',read_only:true,local_only:true,source_verified:false,
           total:page?0:13,items,offset,notes:21,facts:3,stale_omitted:1,truncated:true,more:!page&&!offset};
+      },
+      CheckDecision:async(...args)=>{
+        window.calls.push(['check',...args]);
+        if(shared)throw new Error('Private action from shared review');
+        const mode=window.decisionMode;
+        if(mode==='slow')await delay(350);
+        if(mode==='error')throw new Error('Refresh the comparison');
+        if(mode==='no-source'||mode==='no-match')return {status:mode};
+        return {status:'match',side:'later',step:1,path:window.lastFile,
+          number:mode==='wrong-line'?9:8,commit:mode==='uncommitted'?'':'abc123ef'.repeat(5)};
       },
       Impact:async()=>({freshness:{state:'stale'},changed:[{name:'deliver',line:7,kind:'func',caller_count:1,
         callers:[{file:'src/test.ts',name:'test',line:18,evidence:'lexical'}],tests:[{test:'a',how:'calls it'}]}],
@@ -225,6 +236,41 @@ try {
   assert.equal(await page.locator('#dialog img').count(),0);
   assert.match(await text('.reviewWarnings'),/Input limit reached/);
   assert.match(await text('.reviewWarnings'),/evidence changed/);
+  assert.equal(await page.evaluate(()=>window.calls.some(c=>c[0]==='check')),false);
+  await click('.checkDecision');await see('.codeMatch');
+  const checked=await page.evaluate(()=>window.calls.find(c=>c[0]==='check'));
+  assert.equal(checked[1],1);
+  assert.ok(Number.isSafeInteger(checked[2])&&checked[2]>=1);
+  assert.deepEqual(checked.slice(3),[12,0,8]);
+  assert.match(await text('.codeMatch'),/Later source and line 8 share step 1/);
+  assert.match(await text('.codeCommit'),/abc123ef/);
+  assert.match(await text('.codeHint'),/before treating a proposal as adopted/);
+  for(const width of [940,1400]){
+    await page.setViewportSize({width,height:width===940?620:890});
+    await click('.checkDecision');await see('.codeOrigin');
+    assert.ok(await page.locator('.reviewPanel').evaluate(e=>{
+      const panel=e.getBoundingClientRect(),btn=e.querySelector('.codeOrigin').getBoundingClientRect();
+      return e.scrollWidth===e.clientWidth && btn.top>=panel.top && btn.bottom<=panel.bottom &&
+        btn.left>=panel.left && btn.right<=panel.right;
+    }),'Open line origin must be visible after checking the line');
+  }
+  await click('.codeOrigin');await see('#line[aria-pressed=true]');
+  await see('#l8[aria-selected=true]');
+  await click('#brain');await click('#reviewMemory');await see('.checkDecision');
+  for(const [mode,label] of [['no-match',/No single source/],['no-source',/Neither eligible source/],
+      ['uncommitted',/No commit/],['wrong-line',/Refresh/],['error',/Refresh/]]){
+    await page.evaluate(s=>window.decisionMode=s,mode);
+    await click('.checkDecision');
+    await see('.checkDecision:enabled');
+    assert.match(await text('.codeOutcome'),label);
+    assert.equal(await page.locator('.codeCommit code').count(),0);
+  }
+  await page.evaluate(()=>window.decisionMode='slow');
+  await click('.checkDecision');await see('.checkDecision:disabled');
+  await click('.reviewChoice');await key('ArrowDown');await page.waitForTimeout(420);
+  assert.equal(await page.locator('.codeMatch,.codeOrigin,.checkDecision').count(),0);
+  await key('ArrowUp');await see('.checkDecision');
+  await page.evaluate(()=>window.decisionMode='normal');
   await click('.reviewProvenance summary');assert.match(await text('.evidenceIDs:first-of-type'),/note-a-0/);
   await click('.reviewChoice');await key('ArrowDown');
   assert.match(await text('.reviewDetail'),/Needs context/);
@@ -261,7 +307,7 @@ try {
   await page.waitForTimeout(550);assert.match(await text('#path'),/main.ts/);
   await key('Control+f');await page.fill('#needle','slow search');await page.waitForTimeout(175);
   await click('#shared');await see('#shared[aria-pressed=true]');await page.waitForTimeout(450);
-  assert.equal(await page.locator('#reviewMemory,.reviewQuote').count(),0);
+  assert.equal(await page.locator('#reviewMemory,.reviewQuote,.checkDecision,.codeOrigin').count(),0);
   assert.ok(await page.locator('#findBar').isHidden());
   assert.equal(await page.locator('#needle').inputValue(),'');
   assert.equal(await page.locator('#code mark').count(),0);

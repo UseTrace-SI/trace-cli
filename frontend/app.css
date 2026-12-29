@@ -297,3 +297,19 @@ dialog.memoryReview{width:min(1020px,94vw);max-height:92vh}
 }
 @media (max-width:990px){#private{display:none}.tabs{gap:15px}.foot{padding-left:9px}}
 @media (max-width:1240px){#files .input kbd{display:none}}
+
+.decisionCode{border-block:1px solid var(--border);padding:15px 0;margin-top:18px;line-height:1.5;overflow-wrap:anywhere}
+.codeHeading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:9px 14px}
+.codeHeading h4{font-size:13px;line-height:1.4;font-weight:620;margin:0}
+.decisionCode button.outline{font-size:12px;min-height:30px;padding:5px 10px}
+.decisionLocation{display:block;margin-top:6px;font-size:12px;color:var(--soft)}
+.codeOutcome:empty{display:none}
+.codeOutcome:not(:empty){margin-top:12px}
+.codeMatch{display:block;font-size:13px;font-weight:610}
+.decisionCode .codeHint,.codeCommit{margin:6px 0 0;color:var(--soft);font-size:12px}
+.codeCommit code{font-size:11px;color:var(--ink);user-select:text}
+.codeAnswer{display:flex;align-items:center;gap:9px 16px;flex-wrap:wrap}
+.codeSource{flex:1 1 280px;min-width:0}
+.codeOrigin{flex:none}
+.codeOutcome{scroll-margin-block:10px}
+@media(max-width:760px){.decisionCode{padding:12px 0}.codeHeading{align-items:flex-start}}

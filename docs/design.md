@@ -49,6 +49,8 @@ Windows and macOS use the platform webview defaults.
 | Turn | `/api/brief` | A step on the selected page or in its file history. |
 | Revert preview | `/api/line-preview` | The CLI checks the inspected version first. No apply action. |
 | Memory | `trace-brain context` | Project database, local keyword search, at most ten results. |
+| Decision review | `trace-brain consolidate preview` | One project or file scope at a time, twelve comparisons per page. |
+| Check selected line | `trace-brain get`, `/api/brief`, `/api/lines` | An explicit local action checks one selected line against one pair. |
 | Impact | `trace-graph tests` | Existing project index. Reports freshness, callers, candidate tests and unknown calls. |
 
 Go starts the tools beside the application or in a directory explicitly
@@ -72,6 +74,30 @@ URL. The CLI applies whole-file redaction and display filtering before
 matching. The working view checks the displayed revision for both the
 search and the subsequent page jump. The shared view stays at the pinned
 commit. A stale result cannot silently select a line from a newer file.
+
+## Checking a recorded turn
+
+Desktop retains a copy of the active comparison page in Go. The window
+accepts only numeric project, page, review, pair and line selections.
+Changing the project, file page or review invalidates the previous
+selection. The renderer cannot supply a memory ID or file revision.
+
+A check reopens the same scoped Brain review and compares the current
+pair with the displayed one. Only extracted claims without a caution
+flag are eligible. Brain checks the import against the local history
+database. Imported turns live in the `turns` collection. Only claims
+that Brain connects to the selected project can use those records.
+Go uses `trace-brain get --metadata-only` for up to two sources and
+reads a step brief from the local recorder. It decodes only the
+identifiers, paths and flags needed to compare them. No memory body, turn text or session ID is
+returned by the check.
+
+An exact attribution, a completed step touching the current path and
+one matching imported session and turn are all required. The code
+checks the file version and line attribution again before returning.
+Only the line's own commit can be displayed. A step's checkout head
+can predate the edit. The check does not infer merge status, change a
+claim, rewrite a memory or run in the shared view.
 
 ## Scope of this preview
 

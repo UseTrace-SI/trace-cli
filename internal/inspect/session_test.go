@@ -205,12 +205,18 @@ func TestRealToolchain(t *testing.T) {
 		t.Fatalf("memory failed %v %v", recall, err)
 	}
 	decisions, err := s.ReviewMemory(nil, 7, 0)
-	if err != nil || decisions.Total != 4 || decisions.Items[0].Kind != "exception" ||
-		decisions.Items[0].Later.Object != "sqlite" || !strings.Contains(decisions.Items[0].Later.Quote, "Only for local tests") ||
-		decisions.Items[1].Earlier.Object != "jest" || decisions.Items[1].Later.Object != "vitest" ||
-		decisions.Items[1].Later.Requested || !decisions.Items[2].Later.Requested ||
-		decisions.Items[2].Earlier.Object != "black" || decisions.Items[2].Later.Object != "ruff" {
+	if err != nil || decisions.Total != 4 {
 		t.Fatalf("project review failed %v %v", decisions, err)
+	}
+	byTool := map[string]MemoryPair{}
+	for _, pair := range decisions.Items {
+		byTool[pair.Later.Object] = pair
+	}
+	if byTool["sqlite"].Kind != "exception" || !strings.Contains(byTool["sqlite"].Later.Quote, "Only for local tests") ||
+		byTool["vitest"].Earlier.Object != "jest" || byTool["vitest"].Later.Requested ||
+		byTool["vitest"].Later.Origin != "extracted" || !byTool["ruff"].Later.Requested ||
+		byTool["ruff"].Earlier.Object != "black" {
+		t.Fatalf("unexpected decision evidence: %v", decisions.Items)
 	}
 	scoped, err := s.ReviewMemory(v, 0, 0)
 	if err != nil || scoped.Scope != file || scoped.Total != 0 || scoped.Notes != 1 {

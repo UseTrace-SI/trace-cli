@@ -18,7 +18,11 @@ The preview neither initializes repositories nor starts a recorder.
   repository or an agent as quoted material.
   Choose **Review decisions** to compare local evidence for a project
   or file. Expand **Source IDs and timestamps** for the exact references.
-  This view does not edit the notes or the review queue.
+  Select an attributed line and choose **Check selected line** on a
+  comparison with an extracted claim. A matching source shares a
+  recorded turn with that line. Choose **Open line origin** to inspect
+  the code. A match alone cannot prove that a change was merged.
+  The check leaves the original notes and review queue intact.
 - **Shared notes** pins the selected commit and hides private history.
   A valid signature identifies a signing key. An inferred link is labelled.
   Launch with `--review` to keep this window restricted to shared notes

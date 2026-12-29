@@ -797,7 +797,75 @@ function reviewEvidence(label,e){
   panel.append(origin);
   return panel;
 }
-function reviewDetail(pair,report){
+// Compare only the selected line and one pair from the active review page.
+// A shared turn does not establish that a requested change was adopted.
+function decisionCode(pair,report,index){
+  const workspace=state.workspace,page=state.page,row=current();
+  const panel=el('section','decisionCode');
+  const title=el('h4','','Recorded code');
+  const heading=el('div','codeHeading');
+  heading.append(title);
+  panel.append(heading);
+  const hint=text=>{panel.append(el('p','codeHint',text));return panel};
+  if(![pair.earlier,pair.later].some(e=>e.origin==='extracted'&&e.fact_id&&!e.caution))
+    return hint('To check a line, one of these sources needs a claim from a recorded turn.');
+  if(!page||!row)
+    return hint('Select a line in a recorded file, then reopen this comparison.');
+  if(row.kind!=='turn'||row.confidence!=='exact'||row.step<=0)
+    return hint('The selected line has no exact turn attribution. Choose an attributed line to check.');
+  if(!Number.isSafeInteger(report.review_id)||report.review_id<1)
+    return hint('Refresh this review to check the source.');
+  const path=page.source.path;
+  const live=()=>panel.isConnected&&$('dialog').open&&state.workspace===workspace&&state.page===page&&
+    current()===row&&!project()?.review;
+  const output=el('div','codeOutcome');
+  output.setAttribute('role','status');
+  const action=button('Check selected line',async()=>{
+    if(!live()||action.disabled)return;
+    action.disabled=true;
+    output.replaceChildren(el('p','codeHint','Checking the recorded turn…'));
+    try{
+      const link=await backend().CheckDecision(workspace.id,page.id,report.review_id,index,row.number);
+      if(!live())return;
+      const messages={
+        'no-source':'Neither eligible source has a direct link to an imported turn.',
+        'no-line':'No exact turn is recorded for this line.',
+        'no-match':'No single source matches this line, step and session. The decision stays open for review.'
+      };
+      if(Object.hasOwn(messages,link.status)){
+        output.replaceChildren(el('p','codeHint',messages[link.status]));
+        return;
+      }
+      if(link.status!=='match'||!['earlier','later'].includes(link.side)||link.path!==path||
+          link.number!==row.number||link.step!==row.step)throw new Error('The selection changed. Refresh the comparison.');
+      const tied=pair.earlier.valid_from===pair.later.valid_from;
+      const side=link.side==='earlier'?(tied?'First source':'Earlier source'):(tied?'Second source':'Later source');
+      const stamp=el('strong','codeMatch',side+' and line '+row.number+' share step '+link.step);
+      const commit=el('p','codeCommit',link.commit?'Line commit ':'No commit is recorded for this line.');
+      if(link.commit)commit.append(el('code','',link.commit));
+      const show=button('Open line origin',()=>{
+        if(!live())return;
+        $('dialog').close();
+        state.tab='line';details();scrollToLine(row.number);
+        $('line').focus();
+      },'outline codeOrigin','history');
+      const answer=el('div','codeAnswer'),source=el('div','codeSource');
+      source.append(stamp,commit);
+      answer.append(source,show);
+      output.replaceChildren(answer,
+        el('p','codeHint','A shared turn links the records. Check the code before treating a proposal as adopted or merged.'));
+    }catch(e){
+      if(live())output.replaceChildren(el('p','warning',errorText(e)));
+    }finally{
+      action.disabled=false;
+      if(live())output.scrollIntoView({block:'nearest',inline:'nearest'});
+    }
+  },'outline checkDecision','history');
+  heading.append(action);
+  panel.append(el('code','decisionLocation',path+':'+row.number),output);
+  return panel;
+}
+function reviewDetail(pair,report,index){
   const detail=el('section','reviewDetail');
   detail.setAttribute('aria-live','polite');
   const heading=el('div','reviewHeading');
@@ -820,7 +888,7 @@ function reviewDetail(pair,report){
     group.append(el('small','',dates));
     provenance.append(group);
   }
-  detail.append(provenance);
+  detail.append(decisionCode(pair,report,index),provenance);
   return detail;
 }
 function reviewMemory(){
@@ -883,7 +951,7 @@ function reviewMemory(){
       list.setAttribute('role','group');list.setAttribute('aria-label','Comparisons');
       function select(i){
         Array.from(list.children).forEach((node,index)=>node.setAttribute('aria-pressed',String(index===i)));
-        panel.replaceChildren(reviewDetail(r.items[i],r));
+        panel.replaceChildren(reviewDetail(r.items[i],r,i));
         panel.scrollTop=0;
       }
       r.items.forEach((p,i)=>{

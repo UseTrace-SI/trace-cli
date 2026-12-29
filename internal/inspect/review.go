@@ -32,6 +32,7 @@ type MemoryPair struct {
 }
 
 type MemoryReview struct {
+	ReviewID       int          `json:"review_id,omitempty"` // Assigned by Desktop to the active result page.
 	Protocol       int          `json:"protocol"`
 	Scope          string       `json:"scope"`
 	AsOf           int64        `json:"as_of"`

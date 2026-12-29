@@ -41,6 +41,7 @@ type View struct {
 	total         int
 	steps         map[int64]bool
 	lines         map[int]bool
+	origins       map[int]lineOrigin
 }
 
 var launchPattern = regexp.MustCompile(`^dashboard listening on http://127\.0\.0\.1:([1-9]\d{0,4})/\?token=([a-zA-Z0-9_-]{43}) \(Ctrl-C to stop\)$`)
@@ -290,7 +291,7 @@ func (s *Session) Read(path string, line int) (Source, *View, error) {
 	} else if !digest.MatchString(result.Version) {
 		return Source{}, nil, errFormat
 	}
-	v := &View{owner: s, path: path, version: result.Version, total: result.Total, steps: map[int64]bool{}, lines: map[int]bool{}}
+	v := &View{owner: s, path: path, version: result.Version, total: result.Total, steps: map[int64]bool{}, lines: map[int]bool{}, origins: map[int]lineOrigin{}}
 	for _, row := range result.Lines {
 		if row.Number < 1 || row.Number > result.Total || v.lines[row.Number] {
 			return Source{}, nil, errFormat
@@ -299,6 +300,9 @@ func (s *Session) Read(path string, line int) (Source, *View, error) {
 			return Source{}, nil, errFormat
 		}
 		v.lines[row.Number] = true
+		if !s.project.Review && row.Kind == "turn" && row.Confidence == "exact" && row.Step > 0 {
+			v.origins[row.Number] = lineOrigin{Step: row.Step, Commit: row.Commit}
+		}
 		if row.Kind == "turn" && row.Step > 0 {
 			v.steps[row.Step] = true
 		}

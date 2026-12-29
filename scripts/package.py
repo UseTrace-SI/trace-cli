@@ -20,7 +20,7 @@ VERSION = (ROOT/'VERSION').read_text().strip()
 # The coordinated CLI embeds the stack timestamp in its version string.
 # Match these values to stack.json when refreshing tools.lock.json.
 STACK_VERSION = '0.0.4'
-BUILD_TIME = '2026-12-29T07:33:42.000Z'
+BUILD_TIME = '2026-12-29T12:47:16.000Z'
 if not re.fullmatch(r'\d+\.\d+\.\d+(?:-preview\.\d+)?', VERSION):
     raise SystemExit('Invalid desktop version')
 GO_LICENSE = re.compile(r'^(licen[cs]e|notice|copying|unlicense|patents)([._-][A-Za-z0-9._-]*)?$', re.I)

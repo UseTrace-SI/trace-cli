@@ -182,3 +182,87 @@ func TestWindowLifecycle(t *testing.T) {
 		t.Fatal("session survived close")
 	}
 }
+
+func TestRecordedDecisionLine(t *testing.T) {
+	base, tools := os.Getenv("TRACE_DESKTOP_FIXTURE"), os.Getenv("TRACE_DESKTOP_TOOLS")
+	if base == "" || tools == "" {
+		t.Skip("use make integration for the local fixture")
+	}
+	root := filepath.Join(base, "parcel-service")
+	a := &App{ctx: t.Context(), initial: root, tools: tools}
+	t.Cleanup(a.Close)
+	ws, err := a.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const file = "test/delivery.test.ts"
+	page, err := a.Read(ws.ID, file, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	load := func() (int, int) {
+		view, err := a.ReviewMemory(ws.ID, 0, 0, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		index := -1
+		for i, p := range view.Items {
+			if p.Earlier.Object == "jest" && p.Later.Object == "vitest" {
+				index = i
+			}
+		}
+		if index < 0 || view.ReviewID <= 0 {
+			t.Fatalf("missing recorded comparison: %+v", view.Items)
+		}
+		// Changing the renderer's copy cannot alter the native selection.
+		view.Items[index].Later.MemoryID = "unrelated"
+		return view.ReviewID, index
+	}
+	ticket, index := load()
+	link, err := a.CheckDecision(ws.ID, page.ID, ticket, index, 1)
+	row := page.Source.Lines[0]
+	if err != nil || link.Status != "match" || link.Side != "later" || link.Commit == "" ||
+		link.Commit != row.Commit || link.Path != file || link.Number != 1 || link.Step != 2 ||
+		!strings.Contains(row.Text, "vitest") {
+		t.Fatalf("expected the recorded Vitest import, got %+v (%v), line %+v", link, err, row)
+	}
+	t.Logf("Matched the Vitest change at %s:%d, step %d, commit %s", link.Path, link.Number, link.Step, link.Commit)
+	for _, args := range [][5]int{
+		{ws.ID + 1, page.ID, ticket, index, 1}, {ws.ID, page.ID + 1, ticket, index, 1}, {ws.ID, 0, ticket, index, 1},
+		{ws.ID, page.ID, ticket, -1, 1}, {ws.ID, page.ID, ticket, 999, 1}, {ws.ID, page.ID, ticket, index, 0},
+	} {
+		if _, err := a.CheckDecision(args[0], args[1], args[2], args[3], args[4]); err == nil {
+			t.Fatalf("accepted wrong selection %v", args)
+		}
+	}
+	next, nextIndex := load()
+	if _, err := a.CheckDecision(ws.ID, page.ID, ticket, index, 1); !errors.Is(err, errChanged) {
+		t.Fatal("retired result accepted")
+	}
+	other, err := a.Read(ws.ID, "src/delivery.ts", 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.CheckDecision(ws.ID, other.ID, next, nextIndex, 8); !errors.Is(err, errChanged) {
+		t.Fatal("retired file accepted")
+	}
+	next, nextIndex = load()
+	wrong, err := a.CheckDecision(ws.ID, other.ID, next, nextIndex, 8)
+	if err != nil || wrong.Status != "no-match" || wrong.Commit != "" {
+		t.Fatalf("unrelated file %+v %v", wrong, err)
+	}
+	human, err := a.CheckDecision(ws.ID, other.ID, next, nextIndex, 4)
+	if err != nil || human.Status != "no-line" {
+		t.Fatalf("human line %+v %v", human, err)
+	}
+	shared, err := a.Reload(ws.ID, true)
+	if err != nil || !shared.Project.Review {
+		t.Fatal("shared reload", err)
+	}
+	if _, err := a.CheckDecision(ws.ID, other.ID, next, nextIndex, 8); !errors.Is(err, errChanged) {
+		t.Fatal("accepted an old private result")
+	}
+	if _, err := a.ReviewMemory(shared.ID, 0, 0, 0); err == nil {
+		t.Fatal("memory visible in shared view")
+	}
+}

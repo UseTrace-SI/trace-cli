@@ -62,6 +62,23 @@ earlier tool. The requested tool stays a proposal until there is
 separate evidence of a change. It never updates the index or queues
 an action. Check the original evidence before acting on any inference.
 
+**Check a decision against code**
+
+Select a line with exact turn attribution and open **Memory → Review
+decisions**. If the pair has an eligible extracted claim, choose **Check
+selected line**. Desktop compares the recorded session, turn, step and
+path. When one source matches, **Open line origin** returns you to the
+same line. A commit appears only when Trace has one for that line. There
+may be a shared turn even when no commit is available.
+
+A match connects records. Review the code and the destination branch
+separately before concluding that the change was implemented or merged.
+Manual notes, missing imports, ambiguous matches and interrupted turns
+cannot establish the link. A changed file or comparison needs a refresh.
+The check runs on demand in the local view and leaves the indexes intact.
+The disposable example uses line 1 of `test/delivery.test.ts`. Look for
+the Jest and Vitest comparison.
+
 This preview includes Brain's second set of extraction rules. Older
 versions could treat “Use X instead of Y for formatting” as proof of
 an existing decision. Review ignores those older automatic claims.

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 
 	"github.com/UseTrace-SI/trace-desktop/internal/inspect"
@@ -22,6 +23,7 @@ type App struct {
 	project, selection int
 	active             *inspect.Session
 	view               *inspect.View
+	decisions          decisionWindow
 	cancel             context.CancelFunc
 	activeCancel       context.CancelFunc
 }
@@ -101,6 +103,7 @@ func (a *App) load(dir string, review bool) (*Workspace, error) {
 	a.active = next
 	a.project++
 	a.view = nil
+	a.clearDecisions()
 	res := &Workspace{ID: a.project, Project: next.Project()}
 	a.mu.Unlock()
 	if old != nil {
@@ -119,6 +122,7 @@ func (a *App) Close() {
 	a.activeCancel = nil
 	a.active = nil
 	a.view = nil
+	a.clearDecisions()
 	a.project++
 	a.mu.Unlock()
 	if old != nil {
@@ -136,6 +140,7 @@ func (a *App) Read(id int, path string, line int) (Page, error) {
 	a.selection++
 	index := a.selection
 	a.view = nil
+	a.clearDecisions()
 	a.mu.Unlock()
 	src, v, err := s.Read(path, line)
 	if err != nil {
@@ -153,6 +158,10 @@ func (a *App) Read(id int, path string, line int) (Page, error) {
 func (a *App) current(project, selection int) (*inspect.Session, *inspect.View, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	return a.currentLocked(project, selection)
+}
+
+func (a *App) currentLocked(project, selection int) (*inspect.Session, *inspect.View, error) {
 	if a.project != project || a.active == nil || selection != 0 && (a.selection != selection || a.view == nil) {
 		return nil, nil, errChanged
 	}
@@ -190,19 +199,59 @@ func (a *App) Memory(id int, query string) (inspect.Recall, error) {
 	return s.Memory(query)
 }
 
+// Hold only the last native comparison page. A file or project change, a
+// new review, or a refresh invalidates the old selection.
+type decisionWindow struct {
+	id, page, days, offset int
+	items                  []inspect.MemoryPair
+}
+
+// Caller holds a.mu.
+func (a *App) clearDecisions() {
+	a.decisions = decisionWindow{id: a.decisions.id + 1}
+}
+
 func (a *App) ReviewMemory(id, page, days, offset int) (inspect.MemoryReview, error) {
-	s, view, err := a.current(id, page)
+	a.mu.Lock()
+	s, view, err := a.currentLocked(id, page)
 	if err != nil {
+		a.mu.Unlock()
 		return inspect.MemoryReview{}, err
 	}
+	a.clearDecisions()
+	ticket := a.decisions.id
+	a.mu.Unlock()
 	review, err := s.ReviewMemory(view, days, offset)
 	if err != nil {
 		return inspect.MemoryReview{}, err
 	}
-	if _, _, err := a.current(id, page); err != nil {
-		return inspect.MemoryReview{}, err
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.active != s || a.decisions.id != ticket {
+		return inspect.MemoryReview{}, errChanged
 	}
+	a.decisions = decisionWindow{id: ticket, page: page, days: days, offset: offset, items: slices.Clone(review.Items)}
+	review.ReviewID = ticket
 	return review, nil
+}
+
+func (a *App) CheckDecision(id, page, review, index, line int) (inspect.DecisionLine, error) {
+	a.mu.Lock()
+	s, v, err := a.currentLocked(id, page)
+	snapshot := a.decisions
+	a.mu.Unlock()
+	if err != nil || v == nil || snapshot.id != review || (snapshot.page != 0 && snapshot.page != page) ||
+		index < 0 || index >= len(snapshot.items) {
+		return inspect.DecisionLine{}, errChanged
+	}
+	result, err := s.CheckDecision(v, line, inspect.DecisionCheck{Pair: snapshot.items[index],
+		FileScope: snapshot.page != 0, Days: snapshot.days, Offset: snapshot.offset, Index: index})
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.active != s || a.view != v || a.decisions.id != review {
+		return inspect.DecisionLine{}, errChanged
+	}
+	return result, err
 }
 
 // Find returns line numbers only. Recheck the selection after the HTTP
@@ -239,5 +288,6 @@ func (a *App) ReadMatch(id, page, line int) (Page, error) {
 	}
 	a.selection++
 	a.view = next
+	a.clearDecisions()
 	return Page{ID: a.selection, Source: source}, nil
 }
