@@ -2,6 +2,7 @@ package engine
 
 import (
 	"cmp"
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/UseTrace-SI/trace-cli/internal/blob"
+	"github.com/UseTrace-SI/trace-cli/internal/checks"
 	"github.com/UseTrace-SI/trace-cli/internal/manifest"
 	"github.com/UseTrace-SI/trace-cli/internal/textutil"
 )
@@ -455,7 +457,11 @@ func (e *Engine) projectInstructions() []string {
 // handoffChecks says how each check recorded with `trace trail eval` last
 // ended, and whether that was on commit head.
 func (e *Engine) handoffChecks(head string) ([]string, error) {
-	rows, err := e.DB.Query(`SELECT name,status,head,input_state FROM trail_evals v
+	source, err := checks.EvalSource(context.Background(), e.DB)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := e.DB.Query(`SELECT name,status,head,input_state FROM `+source+` v
 		WHERE NOT EXISTS (SELECT 1 FROM trail_evals n WHERE n.trail_id=v.trail_id AND n.name=v.name AND (n.created_at>v.created_at OR (n.created_at=v.created_at AND n.id>v.id)))
 		ORDER BY created_at DESC LIMIT ?`, handoffMaxChecks)
 	if err != nil {
@@ -474,8 +480,10 @@ func (e *Engine) handoffChecks(head string) ([]string, error) {
 			line += ", on an unknown commit"
 		case on != head:
 			line += " on " + shortHead(on) + ", an older or different commit"
-		case input != "clean":
+		case input == "dirty":
 			line += " on this commit, with files that were not committed"
+		case input != "clean":
+			line += " on this commit, with unverified file contents"
 		default:
 			line += " on this commit"
 		}

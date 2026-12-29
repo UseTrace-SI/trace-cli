@@ -137,6 +137,36 @@ func TestInspectLocalBrief(t *testing.T) {
 	}
 }
 
+func TestBriefReadsReleasedHistoryWithoutMigrating(t *testing.T) {
+	e, _ := historyFixture(t)
+	exec(t, e, `ALTER TABLE trail_evals DROP COLUMN results;
+		ALTER TABLE trail_evals DROP COLUMN input_state;
+		DELETE FROM schema_version WHERE version>31`)
+	reader, err := engine.OpenReadOnly(e.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	step := int64(1)
+	got, err := Inspect(t.Context(), reader, Selection{Step: &step})
+	if err != nil {
+		t.Fatal(err)
+	}
+	states := map[string]string{}
+	for _, check := range got.Checks {
+		states[check.Name] = string(check.State)
+	}
+	if len(got.Turns) != 1 || got.Turns[0].Step != step || !reflect.DeepEqual(states, map[string]string{
+		"unit": "failed", "lint": "stale", "docs": "unverifiable", "build": "unverifiable",
+	}) {
+		t.Fatalf("legacy checks = %v, turns = %v", states, got.Turns)
+	}
+	var latest int
+	if err := e.DB.QueryRow("SELECT max(version) FROM schema_version").Scan(&latest); err != nil || latest != 31 {
+		t.Fatalf("read changed the schema to %d: %v", latest, err)
+	}
+}
+
 func TestBriefKeepsFailingHeadCheckVisible(t *testing.T) {
 	e, head := historyFixture(t)
 	for i := range maxItems + 2 {

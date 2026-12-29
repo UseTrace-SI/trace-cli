@@ -111,6 +111,36 @@ func TestImportGitAIIsReadOnlyAndIdempotent(t *testing.T) {
 	}
 }
 
+func TestSourceHintsReadReleasedDatabase(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "trace.db")
+	db, err := store.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`ALTER TABLE imported_attributions DROP COLUMN evidence;
+		DELETE FROM schema_version WHERE version>31;
+		INSERT INTO imported_attributions(source,commit_sha,path,start_line,end_line,contributor,tool,imported_at,signature)
+		VALUES('git-ai','h','a.go',1,1,'ai','codex',1,'unsigned')`); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := store.OpenReadOnly(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	got, err := HintsFor(reader, "h", "a.go")
+	if err != nil || len(got) != 1 || got[0].Tool != "codex" || got[0].Evidence != "" || got[0].Signature != "unsigned" {
+		t.Fatalf("legacy hints = %+v, %v", got, err)
+	}
+	if _, err := db.Exec("INSERT INTO schema_version VALUES(33)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := HintsFor(reader, "h", "a.go"); err == nil {
+		t.Fatal("ignored a missing evidence column on a current database")
+	}
+}
+
 func TestImportGitAIReconcilesCorrectedAndRemovedNotes(t *testing.T) {
 	root := t.TempDir()
 	git(t, root, "init", "-q", "-b", "main")

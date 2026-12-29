@@ -192,6 +192,7 @@ func HintsFor(db querier, commit, path string) ([]Hint, error) {
 
 type querier interface {
 	Query(string, ...any) (*sql.Rows, error)
+	QueryRow(string, ...any) *sql.Row
 }
 
 // SourceHintsFor returns source's imported hints for path as committed in commit.
@@ -199,8 +200,18 @@ func SourceHintsFor(db querier, source, commit, path string) ([]Hint, error) {
 	if !safeNoteText(path) {
 		return nil, nil
 	}
-	rows, err := db.Query(`SELECT start_line,end_line,contributor,tool,model,conversation,signature,signer,carried_from,intent,evidence FROM imported_attributions
-		WHERE source=? AND commit_sha=? AND path=? ORDER BY start_line,end_line LIMIT ?`, source, commit, path, MaxHintsPerPath+1)
+	const fields = `SELECT start_line,end_line,contributor,tool,model,conversation,signature,signer,carried_from,intent,`
+	const query = ` FROM imported_attributions WHERE source=? AND commit_sha=? AND path=? ORDER BY start_line,end_line LIMIT ?`
+	rows, err := db.Query(fields+"evidence"+query, source, commit, path, MaxHintsPerPath+1)
+	if err != nil {
+		// A read-only dashboard on 0.0.3 has no timing evidence column.
+		// Keep the common path to a single query. Never omit the field if
+		// the schema claims to have it, even when that query failed.
+		var version int
+		if db.QueryRow("SELECT max(version) FROM schema_version").Scan(&version) == nil && version < 33 {
+			rows, err = db.Query(fields+"''"+query, source, commit, path, MaxHintsPerPath+1)
+		}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("reading hints: %w", err)
 	}

@@ -83,6 +83,27 @@ func lastStep(t *testing.T, e *Engine) int64 {
 	return step
 }
 
+func TestHandoffWithReleasedChecks(t *testing.T) {
+	e, root := handoffRepo(t)
+	if _, err := e.DB.Exec(`ALTER TABLE trail_evals DROP COLUMN results;
+		ALTER TABLE trail_evals DROP COLUMN input_state;
+		DELETE FROM schema_version WHERE version>31;
+		INSERT INTO trails(id,title,kind,base_step,head_step,created_at) VALUES('tr','Build','review',1,1,1);
+		INSERT INTO trail_evals(id,trail_id,name,status,exit_code,duration_ms,command,head,created_at)
+		VALUES('a','tr','build','pass',0,4,'build','head',2)`); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := OpenReadOnly(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	got, err := reader.handoffChecks("head")
+	if err != nil || len(got) != 1 || !strings.Contains(got[0], "unverified file contents") {
+		t.Fatalf("legacy checks = %v, %v", got, err)
+	}
+}
+
 func TestHandoffContent(t *testing.T) {
 	e, _ := handoffRepo(t)
 	step := lastStep(t, e)

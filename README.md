@@ -167,6 +167,9 @@ In the **0.0.4 source preview**, catch up before switching agents. The local
 dashboard lets you filter turns, inspect work in progress and preview the
 exact brief you can copy. The MCP tool `get_brief` gives an agent the same
 context. Neither closes an active turn or rewrites the checkout.
+You can inspect recordings made with 0.0.3 without upgrading their
+database. A passing check from 0.0.3 lacks a record of its input files
+and appears as unverifiable in the brief.
 
 ```sh
 trace brief

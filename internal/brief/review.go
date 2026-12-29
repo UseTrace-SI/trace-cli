@@ -67,10 +67,14 @@ func (r reader) review(ctx context.Context, out *Report) error {
 	// Within each trail and check, prefer required runs and then the latest
 	// attempt on HEAD. Apply the limit only after surfacing current failures
 	// and uncertain inputs, so a series of new passes cannot hide a failure.
+	source, err := checks.EvalSource(ctx, r.tx)
+	if err != nil {
+		return err
+	}
 	rows, err = r.tx.QueryContext(ctx, `SELECT trail_id,name,head,status,required,created_at,input_state
 		FROM (SELECT trail_id,name,head,status,required,created_at,input_state,id,
 		row_number() OVER (PARTITION BY trail_id,name ORDER BY required DESC,(head=?1 AND head<>'') DESC,created_at DESC,id DESC) AS n
-		FROM trail_evals) WHERE n=1
+		FROM `+source+`) WHERE n=1
 		ORDER BY (head=?1 AND head<>'') DESC, (status<>'pass') DESC, (input_state<>'clean') DESC,
 			required DESC,created_at DESC,id DESC LIMIT ?2`,
 		out.Checkout.Head, maxItems+1)

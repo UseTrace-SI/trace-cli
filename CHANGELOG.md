@@ -38,6 +38,8 @@ flags and file formats.
   follow-ups alongside today's checkout, unfinished requests, open findings
   and local check results. Select a step, session or path. The local
   `trace dashboard` filters turn history and previews the text before copying.
+  Read-only handoffs also work with 0.0.3 recordings. Passing checks
+  without a record of their input files remain unverifiable.
 - **`trace agent show`.** What Trace records for each of the 31 agents, its
   main limit, and the latest live check with the real agent on each system.
   The same facts are in `docs/capabilities.json`, with the release each command
