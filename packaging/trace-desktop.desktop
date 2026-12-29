@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Trace Desktop
+Comment=Inspect the origin of a line of code
+Exec=/opt/trace-desktop/trace-desktop
+Icon=trace-desktop
+Terminal=false
+Categories=Development;RevisionControl;
+StartupWMClass=trace-desktop
+Keywords=Git;Trace;History;Review;

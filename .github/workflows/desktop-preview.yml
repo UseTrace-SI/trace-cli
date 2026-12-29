@@ -1,0 +1,129 @@
+name: Trace Desktop native preview
+on:
+  push:
+    branches: [build/trace-desktop-preview-2-20261229]
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: local
+  TRACE_OFFLINE: '1'
+  TRACE_NO_UPDATE_CHECK: '1'
+
+jobs:
+  universal:
+    name: Build universal macOS app
+    runs-on: macos-15
+    timeout-minutes: 35
+    outputs:
+      digest: ${{ steps.bundle.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - run: go mod download
+      - id: bundle
+        name: Build and ad hoc sign both architectures
+        run: |
+          python3 -B scripts/native.py --output dist/mac
+          echo "digest=$(shasum -a 256 dist/mac/*.zip | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: macos-universal
+          path: dist/mac/*.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
+
+  mac:
+    needs: universal
+    name: Test macOS ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: amd64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: macos-universal
+          path: dist/mac
+      - name: Verify the app and exercise a visible native window
+        env:
+          EXPECTED: ${{ needs.universal.outputs.digest }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          test "$(go env GOHOSTARCH)" = "$ARCH"
+          test "$(shasum -a 256 dist/mac/*.zip | cut -d' ' -f1)" = "$EXPECTED"
+          temp=$(mktemp -d /tmp/trace.XXXXXX)
+          export TMPDIR="$(cd "$temp" && pwd -P)"
+          make check
+          python3 -B scripts/native_smoke.py dist/mac "dist/darwin-$ARCH.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: macos-${{ matrix.arch }}-checks
+          path: dist/darwin-*.json
+          if-no-files-found: error
+          retention-days: 3
+
+  linux:
+    name: Test Linux ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+          - runner: ubuntu-24.04
+            arch: amd64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Install GTK, WebKit and virtual display dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev xvfb xauth xdotool dbus-daemon
+      - name: Check the build, open a project and close the window
+        env:
+          ARCH: ${{ matrix.arch }}
+          GDK_BACKEND: x11
+        run: |
+          test "$(go env GOHOSTARCH)" = "$ARCH"
+          make check
+          python3 -B scripts/native.py --output dist/native
+          xvfb-run -a -s "-screen 0 1480x960x24 -nolisten tcp" dbus-run-session -- \
+            python3 -B scripts/native_smoke.py dist/native "dist/linux-$ARCH.json"
+          tar -czf "dist/linux-$ARCH.tar.gz" -C dist/native trace-desktop
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: linux-${{ matrix.arch }}
+          path: |
+            dist/linux-*.json
+            dist/linux-*.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3

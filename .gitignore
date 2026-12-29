@@ -1,0 +1,7 @@
+/dist/
+/build/
+/bin/
+/test/ui/node_modules/
+*.test
+__pycache__/
+.DS_Store

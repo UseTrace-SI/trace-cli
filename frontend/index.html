@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+  <title>Trace Desktop</title>
+  <link rel="stylesheet" href="app.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="bar">
+    <span class="brand"><img src="trace.svg" width="24" height="24" alt="">Trace</span>
+    <span class="divider"></span>
+    <button id="folder" class="plain" title="Choose repository (Ctrl+O)">
+      <i data-icon="folder"></i><span id="name">Open repository</span><i data-icon="chevron"></i>
+    </button>
+    <div id="modes" class="segmented" hidden>
+      <button id="local" aria-pressed="true"><i data-icon="local"></i>Working tree</button>
+      <button id="shared" aria-pressed="false"><i data-icon="branch"></i>Shared notes</button>
+    </div>
+    <span class="spacer"></span>
+    <span id="private" class="quiet"><i data-icon="lock"></i>Local only</span>
+    <button class="icon" id="reload" title="Refresh history (Ctrl+R)" aria-label="Refresh history" hidden><i data-icon="reload"></i></button>
+    <button class="icon" id="palette" title="Commands (Ctrl+K)" aria-label="Commands"><i data-icon="command"></i></button>
+    <button class="icon" id="theme" title="Switch theme" aria-label="Switch theme"><i data-icon="moon"></i></button>
+  </header>
+  <main id="welcome">
+    <section class="intro">
+      <img src="trace.svg" width="48" height="48" alt="">
+      <p class="eyebrow">Trace Desktop</p>
+      <h1>Why did this line change?</h1>
+      <p id="introText">Pick a recorded Git repository to follow a line back to its agent turn, check related tests and preview a revert.</p>
+      <div class="actions">
+        <button class="primary" id="open"><i data-icon="folder"></i>Open repository <kbd>⌘ O</kbd></button>
+        <button class="outline" id="openReview"><i data-icon="branch"></i>Review shared notes</button>
+      </div>
+      <div id="startError" role="alert" hidden></div>
+      <div class="disclosures">
+        <div><i data-icon="lock"></i><span>Your history stays on this device. Trace reads existing recordings or locally available Git notes.</span></div>
+        <div><i data-icon="eye"></i><span>Opening a project leaves your files and Git history alone. Capture runs separately.</span></div>
+      </div>
+    </section>
+  </main>
+  <main id="workspace" hidden>
+    <nav id="files" aria-label="Recorded files">
+      <div class="paneTitle"><h2 id="fileLabel">Recent files</h2><span class="count" id="fileCount"></span></div>
+      <label class="input"><i data-icon="search"></i><input id="filter" type="search" placeholder="File or file:line" aria-label="Filter by file or file and line number" autocomplete="off" spellcheck="false"><kbd>⌘ P</kbd></label>
+      <div class="tree" id="tree"></div>
+      <div id="projectInfo" class="navFoot"></div>
+    </nav>
+    <section id="center" aria-label="Source">
+      <div class="strip">
+        <button id="sidebar" class="icon" title="Toggle file list (Ctrl+B)" aria-label="File list" aria-controls="files" aria-expanded="true"><i data-icon="sidebar"></i></button>
+        <button id="back" class="icon" title="Go back (Alt+Left)" aria-label="Go back" disabled><i data-icon="left"></i></button>
+        <button id="forward" class="icon" title="Go forward (Alt+Right)" aria-label="Go forward" disabled><i data-icon="right"></i></button>
+        <div id="path"></div>
+        <span class="spacer"></span>
+        <button id="wrap" class="icon" title="Wrap long lines (Alt+Z)" aria-label="Wrap long lines" aria-controls="code" aria-pressed="false"><i data-icon="wrap"></i></button>
+        <button id="search" class="icon" title="Find in file (Ctrl+F)" aria-label="Find in file" aria-controls="findBar"><i data-icon="search"></i></button>
+        <button id="jump" class="icon" title="Go to line (Ctrl+G)" aria-label="Go to line"><i data-icon="jump"></i></button>
+      </div>
+      <div id="findBar" role="search" aria-label="Find in file" hidden>
+        <label class="input"><i data-icon="search"></i><input id="needle" type="search" autocomplete="off" spellcheck="false" maxlength="512" placeholder="Find in file" aria-label="Find in file"></label>
+        <button id="matchCase" class="icon" aria-label="Match case" aria-pressed="false" title="Match case">Aa</button>
+        <span id="found" role="status" aria-live="polite"></span>
+        <button class="icon" id="previous" aria-label="Previous matching line" title="Previous matching line (Shift+Enter)"><i data-icon="up"></i></button>
+        <button class="icon" id="next" aria-label="Next matching line" title="Next matching line (Enter)"><i data-icon="down"></i></button>
+        <button class="icon" id="dismissFind" aria-label="Close find"><i data-icon="close"></i></button>
+      </div>
+      <div id="code" tabindex="0" role="listbox" aria-label="Source lines"></div>
+      <aside id="drawer" aria-label="Revert preview" hidden></aside>
+      <div class="foot">
+        <div id="legend"></div>
+        <span class="spacer"></span>
+        <button class="icon" id="prevPage" title="Previous 100 lines" aria-label="Previous page"><i data-icon="left"></i></button>
+        <button class="plain" id="range" title="Go to line (Ctrl+G)"></button>
+        <button class="icon" id="nextPage" title="Next 100 lines" aria-label="Next page"><i data-icon="right"></i></button>
+      </div>
+    </section>
+    <aside id="inspector" aria-label="Selection">
+      <div class="tabs">
+        <button aria-pressed="true" id="line">Origin</button>
+        <button aria-pressed="false" id="graph">Impact</button>
+        <button aria-pressed="false" id="brain">Memory</button>
+      </div>
+      <div id="details" aria-live="polite"></div>
+    </aside>
+  </main>
+  <dialog id="dialog" aria-labelledby="dialogTitle">
+    <div class="strip"><h2 id="dialogTitle">Commands</h2><button id="closeDialog" class="icon" aria-label="Close"><i data-icon="close"></i></button></div>
+    <div id="dialogBody"></div>
+  </dialog>
+  <div id="notice" role="status" hidden></div>
+  <div id="busy" role="progressbar" aria-label="Reading history" hidden></div>
+</body>
+</html>
