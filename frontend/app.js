@@ -528,7 +528,7 @@ function details(){
   if(state.tab==='graph'&&!project().review){showGraph(target,id,r);return}
   const k=kind(r),note=r.note;
   const block=section(),location=el('div','location');
-  const quality=note?.inferred?'inferred':note?'shared claim':r.confidence||'uncertain';
+  const quality=note?.inferred||note?.carried_from?'inferred':note?'shared claim':r.confidence||'uncertain';
   location.append(el('span','', 'Line '+r.number),status(quality.charAt(0).toUpperCase()+quality.slice(1),
     quality==='exact'?'good':['uncertain','inferred'].includes(quality)?'warn':''));
   block.append(location);
@@ -547,7 +547,11 @@ function details(){
   if(note){
     block.append(facts([['Contributor',note.contributor],['Signature',note.signature],['Signer',note.signer,true],
       ['Turn ID',note.turn,true],['Carried from',short(note.carried_from),true]]));
-    block.append(el('p','supplement',(note.inferred?'Trace inferred this link after a rewrite. ':'')+'A signature identifies a signing key. Authorship remains a claim.'));
+    const evidence=[];
+    if(note.carried_from)evidence.push('Trace matched this line to an earlier commit after a merge.');
+    if(note.inferred)evidence.push('The link to the original turn is based on timing.');
+    evidence.push('A signature identifies a signing key. Authorship remains a claim.');
+    block.append(el('p','supplement',evidence.join(' ')));
   }
   if(k==='turn'&&!project().review&&r.step){
     const actions=el('div','controls');

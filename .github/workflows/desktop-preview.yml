@@ -13,7 +13,7 @@ env:
 
 jobs:
   universal:
-    name: Build universal macOS app
+    name: Build universal app and test macOS arm64
     runs-on: macos-15
     timeout-minutes: 35
     outputs:
@@ -39,20 +39,30 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 3
+      # Use the build host for the first launch test. Both architectures
+      # open the exact ZIP produced above, including the bundled helpers.
+      - name: Verify the app and exercise a visible Apple Silicon window
+        env:
+          EXPECTED: ${{ steps.bundle.outputs.digest }}
+        run: |
+          test "$(go env GOHOSTARCH)" = arm64
+          test "$(shasum -a 256 dist/mac/*.zip | cut -d' ' -f1)" = "$EXPECTED"
+          temp=$(mktemp -d /tmp/trace.XXXXXX)
+          export TMPDIR="$(cd "$temp" && pwd -P)"
+          make check
+          python3 -B scripts/native_smoke.py dist/mac dist/darwin-arm64.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: macos-arm64-checks
+          path: dist/darwin-arm64.json
+          if-no-files-found: error
+          retention-days: 3
 
   mac:
     needs: universal
-    name: Test macOS ${{ matrix.arch }}
-    runs-on: ${{ matrix.runner }}
+    name: Test macOS amd64
+    runs-on: macos-15-intel
     timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-15
-            arch: arm64
-          - runner: macos-15-intel
-            arch: amd64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -68,7 +78,7 @@ jobs:
       - name: Verify the app and exercise a visible native window
         env:
           EXPECTED: ${{ needs.universal.outputs.digest }}
-          ARCH: ${{ matrix.arch }}
+          ARCH: amd64
         run: |
           test "$(go env GOHOSTARCH)" = "$ARCH"
           test "$(shasum -a 256 dist/mac/*.zip | cut -d' ' -f1)" = "$EXPECTED"
@@ -78,8 +88,8 @@ jobs:
           python3 -B scripts/native_smoke.py dist/mac "dist/darwin-$ARCH.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: macos-${{ matrix.arch }}-checks
-          path: dist/darwin-*.json
+          name: macos-amd64-checks
+          path: dist/darwin-amd64.json
           if-no-files-found: error
           retention-days: 3
 

@@ -43,7 +43,11 @@ press Enter or Shift+Enter to jump between matching lines. The count is
 by line. Navigation wraps at either end. Search covers the same redacted
 text as the viewer. When the working file changes, refresh before continuing.
 
-**Origin** shows where a selected line came from. **Preview revert**
+**Origin** shows where a selected line came from. A shared note can
+show a match to a commit before a merge, a link to a turn based on
+timing, or both. Each is labelled as an inference even for a valid
+signature. The app can read 0.0.3 recordings without migrating them.
+**Preview revert**
 checks the entire edit from that step in the selected file. The patch
 cannot be applied in this app. **Impact** lists candidate tests from an
 existing Graph index. **Memory** searches the existing local Brain index.

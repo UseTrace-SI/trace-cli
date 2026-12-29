@@ -53,7 +53,10 @@ try {
         const lines=Array.from({length:Math.min(total-offset,100)},(_,index)=>{
           const number=offset+index+1;
           const text=textAt(number);
-          if(review)return {number,text,kind:'note',agent:'codex',note:{signature:'valid',contributor:'ai',inferred:true}};
+          if(review)return {number,text,kind:'note',agent:'codex',note:{
+            signature:'valid',contributor:'ai',inferred:number!==2&&number!==4,
+            carried_from:[2,3].includes(number)?'83fe12ba'.repeat(5):''
+          }};
           if(number===8)return {number,text,kind:'turn',agent:'codex',step:1,request:'Use <b>backoff</b> for delivery',confidence:'exact'};
           return {number,text,kind:number===4?'human':'baseline',confidence:'exact'};
         });
@@ -205,7 +208,17 @@ try {
   assert.equal(await page.locator('#needle').inputValue(),'');
   assert.equal(await page.locator('#code mark').count(),0);
   assert.equal(await page.locator('#matchCase').getAttribute('aria-pressed'),'false');
-  assert.match(await text('#details'),/inferred/i);
+  await click('#l1');
+  assert.match(await text('#details'),/inferred.*based on timing/is);
+  assert.doesNotMatch(await text('#details'),/after a merge/);
+  await click('#l2');
+  assert.match(await text('#details'),/inferred.*83fe12b.*after a merge/is);
+  assert.doesNotMatch(await text('#details'),/based on timing/);
+  await click('#l3');
+  assert.match(await text('#details'),/after a merge.*based on timing/is);
+  await click('#l4');
+  assert.match(await text('#details'),/shared claim/i);
+  assert.doesNotMatch(await text('#details'),/inferred|after a merge|based on timing/i);
   assert.doesNotMatch(await text('#details'),/backoff|Delivered|Memory latest/);
   assert.equal(await page.locator('#graph').isVisible(),false);
   await key('Control+k');
