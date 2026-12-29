@@ -96,7 +96,7 @@ def verify_app(app):
     run('codesign', '--verify', '--strict', '--deep', '--verbose=2', app)
     for name in PROGRAMS:
         executable = app/'Contents/MacOS'/name
-        run('lipo', '-verify_arch', 'x86_64', 'arm64', executable)
+        run('lipo', executable, '-verify_arch', 'x86_64', 'arm64')
         run('codesign', '--verify', '--strict', executable)
 
 

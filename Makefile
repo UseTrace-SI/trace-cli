@@ -9,6 +9,10 @@ LDFLAGS := -s -w
 ifeq ($(GOOS),linux)
 TAGS := $(TAGS),webkit2_41
 endif
+ifeq ($(GOOS),darwin)
+# Wails uses UTType for the native file picker on current Apple SDKs.
+export CGO_LDFLAGS := $(CGO_LDFLAGS) -framework UniformTypeIdentifiers
+endif
 ifeq ($(GOOS),windows)
 LDFLAGS := $(LDFLAGS) -H windowsgui
 EXT := .exe
