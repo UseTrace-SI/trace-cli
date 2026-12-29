@@ -11,13 +11,9 @@ import subprocess
 import tempfile
 import zipfile
 
-from package import ROOT, VERSION, check, go, licenses, linked_modules, notices, sha
+from package import BUILD_TIME, ROOT, STACK_VERSION, VERSION, check, go, licenses, linked_modules, notices, sha
 
 
-# The stable build time is part of the CLI's version string. The source commits
-# in tools.lock.json identify the actual preview code for each program.
-STACK_VERSION = '0.0.4'
-BUILD_TIME = '2026-12-29T06:27:55.000Z'
 TOOLS = {'trace-cli': 'trace', 'trace-brain': 'trace-brain', 'trace-graph': 'trace-graph'}
 PINS = json.loads((ROOT/'tools.lock.json').read_text())
 ARCH = {'arm64': 'arm64', 'amd64': 'x86_64'}

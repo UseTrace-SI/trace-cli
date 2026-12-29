@@ -17,6 +17,10 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = (ROOT/'VERSION').read_text().strip()
+# The coordinated CLI embeds the stack timestamp in its version string.
+# Match these values to stack.json when refreshing tools.lock.json.
+STACK_VERSION = '0.0.4'
+BUILD_TIME = '2026-12-29T07:33:42.000Z'
 if not re.fullmatch(r'\d+\.\d+\.\d+(?:-preview\.\d+)?', VERSION):
     raise SystemExit('Invalid desktop version')
 GO_LICENSE = re.compile(r'^(licen[cs]e|notice|copying|unlicense|patents)([._-][A-Za-z0-9._-]*)?$', re.I)
@@ -81,6 +85,11 @@ def notices(exe, target):
     for p in sorted((ROOT/'frontend/fonts').glob('*-OFL.txt')):
         text.extend([p.name, p.read_text(encoding='utf-8')])
     return '\n\n'.join(text).encode(), modules
+
+
+def check_stack(stack):
+    check(stack.get('version') == STACK_VERSION, 'Stack version differs from the native build')
+    check(stack.get('built_at') == BUILD_TIME, 'Stack timestamp differs from the native build')
 
 
 def read_cli(archive, digest, system):
@@ -169,6 +178,7 @@ def main():
     system = 'windows' if archive.name.endswith('.zip') else 'linux'
     blobs, binaries = read_cli(archive, args.sha256, system)
     stack = json.loads(blobs['stack.json'])
+    check_stack(stack)
     target = stack['target']
     osname, arch = target.split('/')
     check(osname == system and arch in ('amd64', 'arm64'), 'Unsupported archive')

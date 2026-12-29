@@ -165,7 +165,13 @@ xvfb-run -a -s "-screen 0 1480x960x24 -nolisten tcp" dbus-run-session -- \
 
 Use the matching local stack archive and its independently verified
 digest. For Linux, add `--deb` to also create a Debian preview. Packaging
-verifies the archive members, source revisions, target and module licenses.
+verifies the archive members, source revisions, stack version, timestamp,
+target and module licenses.
+
+When refreshing the pinned tools, copy `version` and `built_at` from
+the coordinated build's `stack.json` into `STACK_VERSION` and `BUILD_TIME`
+in `scripts/package.py`. Native builds use the same values. A different
+timestamp changes the CLI binary even when the commit is identical.
 
 ```sh
 python3 -B scripts/package.py --desktop dist/linux_amd64/trace-desktop \
