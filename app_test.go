@@ -34,7 +34,7 @@ func TestSearchAcrossPages(t *testing.T) {
 				t.Fatalf("stale page accepted %v", err)
 			}
 			review, err := a.ReviewMemory(ws.ID, 0, 30, 0)
-			if ws.Project.Review && err == nil || !ws.Project.Review && (err != nil || review.Total != 3) {
+			if ws.Project.Review && err == nil || !ws.Project.Review && (err != nil || review.Total != 4) {
 				t.Fatalf("unexpected review %v %v", review, err)
 			}
 			matches, err := a.Find(ws.ID, page.ID, "HOLDOFF", false)

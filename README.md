@@ -57,7 +57,10 @@ project or current file, then by the last 7 days, 30 days or all time.
 Use the arrow keys in the comparison list and expand **Source IDs and
 timestamps** to check when each decision applied and when it was saved.
 The review flags possible changes, exceptions, conflicts and matching
-notes. It never updates the index or queues an action. A past change
+notes. **Replacement request** means that a note asks to replace the
+earlier tool. The requested tool stays a proposal until there is
+separate evidence of a change. It never updates the index or queues
+an action. A past change
 reflects how Brain already reads history. Check the original evidence
 before acting on any inference.
 

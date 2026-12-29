@@ -19,6 +19,7 @@ type MemoryEvidence struct {
 	ValidFrom  int64  `json:"valid_from"`
 	RecordedAt int64  `json:"recorded_at"`
 	Quote      string `json:"quote"`
+	Requested  bool   `json:"requested,omitempty"`
 	Clipped    bool   `json:"clipped,omitempty"`
 	Caution    bool   `json:"caution,omitempty"`
 }
@@ -115,6 +116,14 @@ func (r MemoryReview) valid(scope string, offset int, since int64) bool {
 		switch p.Kind {
 		case "change", "changed", "conflict", "exception", "uncertain", "duplicate":
 		default:
+			return false
+		}
+		// Requests never supply the premise of a later comparison.
+		if p.Earlier.Requested || p.Later.Requested && (p.Later.Origin != "suggested" ||
+			(p.Kind != "change" && p.Kind != "uncertain" && p.Kind != "exception") ||
+			p.Later.Predicate != "uses" || p.Earlier.Predicate != "uses" ||
+			p.Later.Subject == "" || p.Earlier.Subject != p.Later.Subject ||
+			p.Earlier.Object == "" || p.Later.Object == "" || p.Earlier.Object == p.Later.Object) {
 			return false
 		}
 		if p.Reason == "" || p.Earlier.MemoryID == p.Later.MemoryID || p.Earlier.ValidFrom > p.Later.ValidFrom ||

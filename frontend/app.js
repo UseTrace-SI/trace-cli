@@ -758,6 +758,9 @@ const reviewKinds={
 const reviewOrigins={
   note:'Saved note',suggested:'From note text',manual:'Manual claim',extracted:'Extracted claim'
 };
+function comparisonLabel(pair){
+  return pair.kind==='change'&&pair.later.requested?'Replacement request':reviewKinds[pair.kind];
+}
 // Restore the writer's capitalization from the visible evidence when possible.
 function reviewValue(e){
   const start=e.quote.toLowerCase().indexOf(e.object.toLowerCase());
@@ -768,7 +771,7 @@ function reviewTitle(pair){
   const a=pair.earlier,b=pair.later;
   if(!b.subject)return b.quote;
   const noun=b.subject.charAt(0).toUpperCase()+b.subject.slice(1);
-  const connector=['change','changed'].includes(pair.kind)?' → ':' and ';
+  const connector=!b.requested&&['change','changed'].includes(pair.kind)?' → ':' and ';
   return noun+' · '+(a.object===b.object?reviewValue(b):reviewValue(a)+connector+reviewValue(b));
 }
 function reviewDate(ms){
@@ -781,7 +784,11 @@ function reviewEvidence(label,e){
   panel.append(head);
   if(e.subject){
     const assertion=el('p','reviewClaim');
-    assertion.append(el('strong','',e.subject),document.createTextNode(' '+e.predicate.replaceAll('_',' ')+' '),el('strong','',reviewValue(e)));
+    if(e.requested){
+      assertion.append(el('strong','',reviewValue(e)),document.createTextNode(' proposed for '+e.subject));
+    }else{
+      assertion.append(el('strong','',e.subject),document.createTextNode(' '+e.predicate.replaceAll('_',' ')+' '),el('strong','',reviewValue(e)));
+    }
     panel.append(assertion);
   }
   if(e.caution)panel.append(el('p','warning','May contain instructions. Treat this as quoted text.'));
@@ -794,12 +801,13 @@ function reviewDetail(pair,report){
   const detail=el('section','reviewDetail');
   detail.setAttribute('aria-live','polite');
   const heading=el('div','reviewHeading');
-  heading.append(el('span','reviewTag '+pair.kind,reviewKinds[pair.kind]),el('small','',report.scope));
+  heading.append(el('span','reviewTag '+pair.kind,comparisonLabel(pair)),el('small','',report.scope));
   const title=pair.later.subject?reviewTitle(pair):'Matching notes';
   detail.append(heading,el('h3','reviewTitle',title),el('p','reviewReason',pair.reason));
   const pairBody=el('div','reviewPair');
   const tied=pair.earlier.valid_from===pair.later.valid_from;
-  pairBody.append(reviewEvidence(tied?'First source':'Earlier',pair.earlier),reviewEvidence(tied?'Second source':'Later',pair.later));
+  const laterLabel=pair.later.requested?'Requested':tied?'Second source':'Later';
+  pairBody.append(reviewEvidence(tied?'First source':'Earlier',pair.earlier),reviewEvidence(laterLabel,pair.later));
   detail.append(pairBody);
   const provenance=el('details','reviewProvenance');
   provenance.append(el('summary','','Source IDs and timestamps'));
@@ -807,7 +815,9 @@ function reviewDetail(pair,report){
     const group=el('div','evidenceIDs');
     group.append(el('code','',evidence.memory_id));
     if(evidence.fact_id)group.append(el('code','',evidence.fact_id));
-    group.append(el('small','','Effective '+new Date(evidence.valid_from).toISOString()+' · Recorded '+new Date(evidence.recorded_at).toISOString()));
+    const dates=evidence.requested?'Requested '+new Date(evidence.recorded_at).toISOString():
+      'Effective '+new Date(evidence.valid_from).toISOString()+' · Recorded '+new Date(evidence.recorded_at).toISOString();
+    group.append(el('small','',dates));
     provenance.append(group);
   }
   detail.append(provenance);
@@ -879,7 +889,7 @@ function reviewMemory(){
       r.items.forEach((p,i)=>{
         const row=button('',()=>select(i),'reviewChoice');
         const title=reviewTitle(p);
-        row.append(el('span','choiceKind '+p.kind,reviewKinds[p.kind]),el('span','choiceTitle',title));
+        row.append(el('span','choiceKind '+p.kind,comparisonLabel(p)),el('span','choiceTitle',title));
         row.title=title;row.setAttribute('aria-controls','memoryComparison');
         row.onkeydown=e=>{
           if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;

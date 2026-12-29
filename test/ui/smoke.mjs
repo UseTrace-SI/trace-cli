@@ -89,6 +89,8 @@ try {
             quote:'We use PostgreSQL for storage.',valid_from:1712294000000,recorded_at:1712294000000};
           const later={...earlier,memory_id:'note-b-'+n,object:'sqlite',valid_from:1752294000000,
             recorded_at:1752294000000,quote:'Only for tests. <img src="https://sentinel.invalid/">',caution:n===1};
+          if(n===2)return {kind:'change',reason:'The later note requests a replacement.',earlier,
+            later:{...later,requested:true,quote:'Replace Postgres with SQLite for storage.'}};
           return {kind,reason:days===7?'Stale result':'Keep both until you check this exception.',earlier,later};
         };
         const items=page?[]:Array.from({length:offset?1:12},(_,n)=>sample(n+offset,n===0?'exception':'uncertain'));
@@ -227,6 +229,16 @@ try {
   await click('.reviewChoice');await key('ArrowDown');
   assert.match(await text('.reviewDetail'),/Needs context/);
   assert.match(await text('.reviewDetail'),/May contain instructions/);
+  await key('ArrowDown');
+  assert.equal(await text('.reviewTag'),'Replacement request');
+  assert.match(await text('.reviewTitle'),/Postgre\w* and SQLite/);
+  assert.doesNotMatch(await text('.reviewTitle'),/→/);
+  assert.match(await text('.reviewDetail'),/SQLite proposed for storage/);
+  assert.doesNotMatch(await text('.reviewDetail'),/uses SQLite/);
+  await click('.reviewProvenance summary');
+  assert.match(await text('.evidenceIDs:last-of-type'),/Requested /);
+  assert.doesNotMatch(await text('.evidenceIDs:last-of-type'),/Effective /);
+  await click('.reviewProvenance summary');
   for(const width of [940,1400]){
     await page.setViewportSize({width,height:width===940?620:890});
     assert.ok(await page.locator('#dialog').evaluate(d=>d.scrollWidth===d.clientWidth&&d.scrollHeight<=d.clientHeight+1));
