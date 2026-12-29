@@ -60,9 +60,14 @@ The review flags possible changes, exceptions, conflicts and matching
 notes. **Replacement request** means that a note asks to replace the
 earlier tool. The requested tool stays a proposal until there is
 separate evidence of a change. It never updates the index or queues
-an action. A past change
-reflects how Brain already reads history. Check the original evidence
-before acting on any inference.
+an action. Check the original evidence before acting on any inference.
+
+This preview includes Brain's second set of extraction rules. Older
+versions could treat “Use X instead of Y for formatting” as proof of
+an existing decision. Review ignores those older automatic claims.
+Running Brain setup, refresh or `trace-brain facts extract` separately
+can retract a mistaken automatic claim. The original note and manual
+assertions are preserved.
 
 Choose **Shared notes** to pin the committed view. Refresh to see a new
 turn, changed file or newer commit.

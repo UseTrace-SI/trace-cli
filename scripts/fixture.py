@@ -191,7 +191,7 @@ def create(where, tools, extended=False):
         'We use Redis for caching.',
         'We use Valkey for caching.',
         'Our code formatter is Black.',
-        'Replace Black with Ruff for code formatting.',
+        'Please use Ruff instead of Black for code formatting.',
         'We use Jest for tests.',
         'We switched from Jest to Vitest for tests.',
         'We use PostgreSQL for storage.',
